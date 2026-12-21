@@ -151,6 +151,8 @@ async function open(browser, www, calls) {
   await page.evaluate(() => { const B = window.__obBiz.B; B.wp = {}; B.wpAll = 0; go('oxOrd', 'o3'); }); await H.settle(page, 600); await page.evaluate(() => ACT.oxEdit({ dataset: { id: 'o3' } })); await H.settle(page, 300);
   calls.failWs = 1; await page.evaluate(() => ACT.oxEdCt({ dataset: { n: '0', v: 'ct' } })); await H.settle(page, 500); const e1 = await eS(), eT = await page.evaluate(() => document.body.innerText);
   check('25 עריכה: מחיר סיטונאי לא נטען – הודעה, והשורה נשארת "ללא קרטון" ב-10', JSON.stringify(e1) === '[["pN","5",10,0,true]]' && /מחיר הסיטונאי לא נטען/.test(eT), e1);
+  const e0 = await page.evaluate(async () => { const o = __ox.L.find((x) => x.id === 'o3'), k = o.items; o.items = [{ pid: 'pN', n: 'מים', qty: 24, price: 7 }, { pid: 'pN', n: 'מים', qty: 7, price: 7 }]; ACT.oxEdit({ dataset: { id: 'o3' } }); const r = __ox.ed.items.map((i) => [i.qty, i.ct, i.nc]); o.items = k; ACT.oxEdit({ dataset: { id: 'o3' } }); return r; });
+  check('27 עריכת הזמנה ישנה: 24 מארזים = 2 קרטונים; 7 מארזים = "ללא קרטון"', JSON.stringify(e0) === '[["2",12,false],["7",0,true]]', e0);
   calls.failWs = 0; await page.evaluate(() => { __ox.P.find((p) => p.id === 'pR').price = 23.6; return ACT.oxEdAdd({ dataset: { p: 'pR' } }); }); await H.settle(page, 400); await page.evaluate(() => ACT.oxEdCt({ dataset: { n: '0', v: 'ct' } })); await H.settle(page, 400); const e2 = await eS();
   check('26 עריכה: מוצר בלי כמות בקרטון נוסף במחיר סיטונאי 10 (לא מחיר חנות 20); מעבר לקרטון – מחיר סיטונאי 7', e2[0][2] === 7 && e2[0][3] === 12 && e2[1][0] === 'pR' && e2[1][2] === 10, e2);
   check('11 בלי שגיאות JS', page.__errors.length === 0, page.__errors);

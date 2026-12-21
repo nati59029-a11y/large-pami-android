@@ -1092,6 +1092,8 @@ async function isWs(tx, db, custId) {
 // oldCell = הניוד השמור בהזמנה: שורה ישנה שהייתה מתנה לפיו לא מקבלת פטור "שורה ישנה" – הפטור היחיד שלה הוא מתנה בבקשה הנוכחית
 // (בלי פטור כפול; ביטול הניוד/המתנה → מארז בודד נדחה, וצריך להסיר אותו או להשלים לקרטון).
 const giftCnt = (cell) => { const m = new Map(); for (const l of (cell && Array.isArray(cell.lines) ? cell.lines : [])) if (l && l.gift) m.set(l.gift, (m.get(l.gift) || 0) + 1); return m; };
+// פריטים שמורים בלי שורות המתנה (מארז בודד לפי הניוד) – מתנה לא מכשירה מארז "ללא קרטון" במחיר סיטונאי
+const noGift = (L, cell) => { const g = giftCnt(cell); return (L || []).filter((x) => { if (x && x.pid && x.qty === 1 && !x.ct && x.nc !== true && g.get(x.pid) > 0) { g.set(x.pid, g.get(x.pid) - 1); return false; } return true; }); };
 function cartons(items, prods, ws, oldItems, cell, oldCell) {
   if (!ws) { for (const it of items) delete it.nc; return items; }
   const was = giftCnt(oldCell); // מוצר → כמה שורות ישנות בכמות 1 היו מתנה
@@ -1215,6 +1217,19 @@ function freeCheck(raw, hit, old) {
 // מול המחיר הסיטונאי, כמו לפני השינוי; אותה כמות בדיוק – לא נבדקת. כל שורה ישנה מכסה שורה אחת בלבד, ושורת קרטונים (ct) לא מכסה "ללא קרטון".
 function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk, old) {
   const notes = [], left = (old || []).filter((x) => x && x.pid && !x.ct);
+  // קודם: כל שורה שאינה "ללא קרטון" באותו מוצר ומחיר תופסת את השורה הישנה שלה (הקטנה ביותר שמספיקה, ואם אין – הגדולה), בלי תלות בסדר השורות.
+  // כך אותה שורה ישנה לא מכסה גם שורת "ללא קרטון" נוספת
+  const take = (it, any) => {
+    let k = -1, b = -1;
+    left.forEach((x, j) => {
+      if (x.pid !== it.pid || AC.ag(x.price) !== AC.ag(it.price)) return;
+      if (it.qty <= x.qty && (k < 0 || x.qty < left[k].qty)) k = j;
+      if (b < 0 || x.qty > left[b].qty) b = j;
+    });
+    if (k < 0 && any) k = b;
+    return k < 0 ? null : left.splice(k, 1)[0];
+  };
+  for (const it of items) if (it.pid && it.nc !== true) take(it, true);
   items.forEach((it, i) => {
     if (!it.pid) return;
     const p = pd.get(it.pid) || {};
@@ -1228,10 +1243,9 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk, old) {
     if (w.role === 'manager' || floorOk === true || (f !== 'nc' && keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
     // סבב 2 (ליקויים 2, 3): מחיר קבוע לא מכשיר את עצמו (בודקים מול base); לקוח עסקי – לא מתחת לעלות גם בלי מגבלה
     // סבב 3 (החלטה 8): mcp = מחיר קבוע שמנהל שמר – מאושר לעובד
-    let k = -1; // השורה הישנה הקטנה ביותר שמספיקה
-    if (f === 'nc') left.forEach((x, j) => { if (x.pid === it.pid && AC.ag(x.price) === AC.ag(it.price) && it.qty <= x.qty && (k < 0 || x.qty < left[k].qty)) k = j; });
-    if (k >= 0 && left.splice(k, 1)[0].qty === it.qty) return;
-    const f1 = k >= 0 ? 'ct' : f, base1 = k >= 0 ? AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat }) : base;
+    const was = f === 'nc' ? take(it) : null;
+    if (was && was.qty === it.qty) return;
+    const f1 = was ? 'ct' : f, base1 = was ? AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat }) : base;
     const r = AC.staffOk({ price: it.price, base: base1, mcp: mcpOf(pc, it.pid, f1, p), cost: costs.get(it.pid), vm: pc.vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, pc.vm === 'ex', p.cat, p.sub), on: !!pc.cfg, biz: pc.vm === 'ex' });
     if (r.ok) return;
     const why = r.why === 'zero' ? ' – אי אפשר לתת במחיר 0' : r.why === 'below-cost' ? ' – מתחת לעלות' : r.why === 'no-cost' ? ` – למוצר אין עלות, אפשר רק ₪${r.min} ומעלה` : ` – המינימום ₪${r.min}`;
@@ -1500,7 +1514,7 @@ async function updateOrder(request) {
       items.forEach((it, i) => { const o = oldItems.find((x) => x && x.pid && x.pr && x.pid === it.pid && x.qty === it.qty && raw[i] && raw[i].price != null && AC.ag(x.price) === AC.ag(raw[i].price)); if (o) pkeep.set(i, o.pr); });
       const cellNow = cell !== undefined ? cell : d.cell;
       const ppre = !prc.biz && !cellNow ? promoPre(items, raw, prc, pd, d.br, await promosOf(db), d.at || Date.now(), pkeep) : null;
-      priceRun(w, items, ppre ? ppre.raw2 : raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)), false, oldItems);
+      priceRun(w, items, ppre ? ppre.raw2 : raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)), false, noGift(oldItems, d.cell));
       if (ppre) promoPost(items, ppre, pkeep);
       snapCosts(items, costs, oldItems);
       dlu = dealMove(items, oldItems, deals);

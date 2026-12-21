@@ -589,6 +589,22 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     assert.equal((await up([4, 7])).status, 'OK'); // הקטנה נוספת
     assert.equal((await up([4, 7], [4, 7])).reason, 'price-floor'); // שכפול השורה
   });
+  it('בדיקה עצמאית, סבב 3: שורה ישנה שנשארת לא מכסה גם שורת "ללא קרטון" נוספת במחיר סיטונאי (בכל סדר); שורת מתנה לא מכשירה מארז בודד', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 })); await prep((d) => d.doc(`b/${A}/prod/pE/p/cost`).delete());
+    const old = async (qty) => { const r = await mk('cW', [{ pid: 'pE', qty, price: 10, nc: true }]); assert.equal(r.status, 'OK', r.text); await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ items: [{ pid: 'pE', n: 'מים', qty, price: 7 }], total: qty * 7 })); return r.result.id; };
+    const up = (id, L, x) => call('updateOrder', E1, Object.assign({ id, items: L.map(([qty, nc]) => Object.assign({ pid: 'pE', qty, price: 7 }, nc === undefined ? {} : { nc })) }, x || {}));
+    let id = await old(7);
+    for (const L of [[[7], [7, true]], [[7, true], [7]], [[7], [1, true]]]) assert.equal((await up(id, L)).reason, 'price-floor', JSON.stringify(L));
+    assert.equal((await up(id, [[7]])).status, 'OK');
+    id = await old(12);
+    for (const L of [[[12, false], [11, true]], [[11, true], [12, false]], [[18, false], [11, true]]]) assert.equal((await up(id, L)).reason, 'price-floor', JSON.stringify(L));
+    assert.equal((await up(id, [[18, false]])).status, 'OK');
+    await prep(async (d) => { await d.doc('b/' + A).update({ features: Object.assign({}, ALL, { cellular: true }) }); await d.doc(`b/${A}/lineplan/lpG`).set({ name: 'מבצע מתנה', on: true, monthly: 39, promos: [{ gifts: [{ pid: 'pE', price: 0 }] }] }); });
+    const g = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, custId: 'cW', items: [{ pid: 'pE', qty: 6, price: 7 }, { pid: 'pE', qty: 1, price: 7 }], cell: { lines: [{ phone: '0521111111', plan: 'lpG', gift: 'pE' }] } }); assert.equal(g.status, 'OK', g.text);
+    assert.equal((await up(g.result.id, [[6], [1], [1, true]])).reason, 'price-floor');
+    assert.equal((await up(g.result.id, [[6], [1, true]], { cell: null })).reason, 'price-floor');
+    assert.equal((await up(g.result.id, [[6], [1]])).status, 'OK');
+  });
   it('בדיקה עצמאית, סבב 2: שורת קרטון (12 במחיר סיטונאי) שמסומנת "ללא קרטון" באותו מחיר – נדחית לעובד, כך שאי אפשר להקטין אחר כך למארזים בודדים; במחיר חנות – מותר', async () => {
     await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 })); await prep((d) => d.doc(`b/${A}/prod/pE/p/cost`).delete());
     const r = await mk('cW', [{ pid: 'pE', qty: 12, price: 7 }]); assert.equal(r.status, 'OK', r.text); const id = r.result.id;
