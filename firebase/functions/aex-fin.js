@@ -23,7 +23,7 @@
 //    st     { o, k, st, amt?, note? }– מנהל: sent (נשלח חזרה) / cr (זיכוי התקבל, amt באגורות) / rej (נדחתה) / open (פתיחה מחדש של נדחתה).
 //                                    מי שביקש (עובד): רק sent / cr כבקשה לאישור מנהל (ret[].req, היסטוריה req-sent / req-cr) – בלי מלאי ובלי כסף.
 //                                    sent: אם השורה נקלטה למלאי (הזמנת הרכש של הקנייה) – הוצאה ממלאי בתנועת rtv (lib/pos-stock.js move),
-//                                    עד הכמות שנקלטה ועוד לא הוצאה. זיכוי: עד הסכום ששולם על השורה פחות זיכויים קודמים →
+//                                    עד הכמות שנקלטה ועוד לא הוצאה (לא בסיבה nar / miss – היחידות לא הגיעו). זיכוי (בכרטיס הספק של השורה, aexo.lines[i].sup; קנייה ישנה – הספק הראשי): עד הסכום ששולם על השורה פחות זיכויים קודמים →
 //                                    שורת זיכוי בתור (amt שלילי, aexx/{o}_r_{k}) + הניצול החודשי של מי שביקש יורד (בחודש של הקנייה, לא מתחת ל-0).
 //    img    { o, k, part, np, data } – צילום (רשות) בחלקים, כמו poImg: aexo/{o}/rimg/{k}_{part}. imgGet { o, k } → { du }
 //    aexo.ret[]: { k, i, qty, why, note, st, by, byName, at, upd, out?, cr?:{ amt, at, by, name }, img?, h:[{ st, at, by, name, note?, amt?, out? }] }
@@ -272,7 +272,8 @@ async function aexRet(request) {
     if (st === 'open' && x.qty > l.qty - retQty(ret, x.i, x.k)) throw bad('bad-qty', 'הכמות בשורה כבר בהחזרה אחרת');
     // קריאות לפני כתיבות: הזמנת הרכש והמוצר (הוצאה ממלאי בשליחה חזרה)
     let mv = null;
-    if (st === 'sent' && o.po) {
+    // nar (לא הגיע) / miss (חסר בחבילה) – היחידות לא הגיעו מעולם, ולכן "נשלח חזרה" לא מוציא אותן מהמלאי
+    if (st === 'sent' && o.po && x.why !== 'nar' && x.why !== 'miss') {
       const ps = await tx.get(db.doc('po/' + o.po));
       const g = gotOf(ps.exists ? ps.data() : null, x.i);
       const q = Math.min(x.qty - (x.out || 0), Math.max(0, g.got - outSum(ret, x.i))); // תיקון סבב 1, ליקוי 3: החזרה שנפתחה מחדש לא מוציאה שוב
@@ -296,7 +297,7 @@ async function aexRet(request) {
     }
     if (st === 'cr') {
       x.cr = { amt, at: now, by: w.uid, name: w.name }; h.amt = amt;
-      tx.set(db.doc(`aexx/${id}_r_${k}`), F.xRow({ o: id, i: x.i, k: 'cr', amt: -amt, n: l.n, qty: x.qty, cat: l.cat, sup: F.supOf(cfg), br: o.br, date: F.ilDay(now), no: o.no, by: o.by, byName: o.byName, rk: k, at: now }));
+      tx.set(db.doc(`aexx/${id}_r_${k}`), F.xRow({ o: id, i: x.i, k: 'cr', amt: -amt, n: l.n, qty: x.qty, cat: l.cat, sup: l.sup && l.sup.id ? l.sup : F.supOf(cfg), br: o.br, date: F.ilDay(now), no: o.no, by: o.by, byName: o.byName, rk: k, at: now }));
       tx.set(mref, { sum: Math.max(0, R.sumIn(ms) - amt) }, { merge: true });
     }
     if (x.req) { if (x.req.st === st || st === 'rej') h.ok = x.req.name || ''; delete x.req; } // בקשת העובד טופלה

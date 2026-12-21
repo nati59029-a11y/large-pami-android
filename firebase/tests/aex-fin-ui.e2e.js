@@ -309,6 +309,65 @@ async function run() {
   await page.waitForFunction(() => window.__cs);
   assert.equal(await page.evaluate(() => window.__cs.dsp), 14);
 
+  // --- סבב 2 שלב 3: סוג מוצר ---
+  // (א) רישום: שורה בכרטיס הספק של הסוג – ההוצאה בקטגוריה של הכרטיס ("אריזות"), פעם אחת
+  const ty1 = await page.evaluate(async () => {
+    S.cats.push({ id: 'e_pack', kind: 'exp', name: 'אריזות', beh: 'sup' });
+    S.subs.push({ id: 'sPack', name: 'אליאקספרס – אריזות', cat: 'e_pack' });
+    window.__led.push({ id: 'rbtytytyty_0', o: 'rbtytytyty', i: 0, k: 'exp', amt: 1500, n: 'שקיות', qty: 1, br: '_', date: '2026-12-21', no: 'QR12345678', at: Date.now() - 864e5 * 2, cat: 'אריזות', sup: { id: 'sPack', name: 'אליאקספרס – אריזות' }, st: 'new' },
+      { id: 'rbtytytyty_1', o: 'rbtytytyty', i: 1, k: 'exp', amt: 500, n: 'כבל', qty: 1, br: '_', date: '2026-12-21', no: 'QR12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'new' });
+    window.AexLed.reset(); await window.AexLed.run(); await window.AexLed.run();
+    return ['rbtytytyty_0', 'rbtytytyty_1'].map((id) => S.tx.filter((x) => x.id === 'aex_' + id).map((x) => [x.cat, x.sub]));
+  });
+  assert.deepEqual(ty1, [[['e_pack', 'sPack']], [['e_aexq', 'sAex']]]);
+  // (ב) הגדרות: קטע "סוגי מוצרים" – שם, מילות זיהוי, כרטיס ספק מכרטיסי הספקים
+  await page.evaluate(() => { window.__cs = null; window.fnCall2 = window.fnCall; window.fnCall = async (n, d) => n === 'aexUsers' ? { cfg: { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10, ty: [{ n: 'ציוד', kw: ['מעמד'] }] }, rows: [], month: '2026-12', canSet: true } : window.fnCall2(n, d); window.AexSet.reset(); NAV = [{ v: 'aexSet' }]; render(0); });
+  await page.waitForSelector('form[data-f=aexTyF] input[name=tn1]');
+  assert.equal(await page.inputValue('input[name=tn0]'), 'ציוד');
+  assert.ok((await page.locator('select[name=ts1] option').allTextContents()).includes('אליאקספרס – אריזות'));
+  await page.fill('input[name=tn1]', 'אריזות'); await page.fill('input[name=tk1]', 'שקית, קופסה ,bag'); await page.selectOption('select[name=ts1]', 'sPack');
+  await page.click('[data-a=aexTyAdd]');
+  await page.waitForSelector('input[name=tn2]');
+  assert.equal(await page.inputValue('input[name=tn1]'), 'אריזות', 'הוספת שורה לא מוחקת את מה שהוקלד');
+  await shot('aex-ty-set.png');
+  await page.click('form[data-f=aexTyF] button:not([type=button])');
+  await page.waitForFunction(() => window.__cs && window.__cs.ty);
+  assert.deepEqual(await page.evaluate(() => window.__cs), { ty: [{ n: 'ציוד', kw: ['מעמד'] }, { n: 'אריזות', kw: ['שקית', 'קופסה', 'bag'], sup: { id: 'sPack', name: 'אליאקספרס – אריזות' } }] });
+  await page.evaluate(() => { window.fnCall = window.fnCall2; });
+  // (ג) טופס בקשה: מילת זיהוי במכשיר; בלי התאמה – הצעה מהשרת (בינה מלאכותית); בחירה של העובד לא נדרסת; נשלח cat רק מהרשימה
+  await page.evaluate(() => {
+    SY.role = 'worker';
+    Object.assign(window.__me, { ty: [{ n: 'אריזות', kw: ['שקית'] }, { n: 'כלים', kw: [] }], tyAi: true });
+    window.fnCall3 = window.fnCall;
+    window.fnCall = async (n, d) => { if (n === 'aexMe' && d.sug) { window.__calls.push([n, JSON.parse(JSON.stringify(d))]); return { on: true, sug: d.sug.map((x) => (/כוס/.test(x) ? { t: 'כלים', by: 'ai' } : { t: '', by: '' })), ai: 'ok' }; }
+      if (n === 'aexReq') { window.__rq = d; return { ok: true, id: d.reqId, st: 'ok', need: 'ok', est: 1 }; } return window.fnCall3(n, d); };
+    window.AexReq.reset(); NAV = [{ v: 'aexNew' }]; render(0);
+  });
+  await page.waitForSelector('#aexF select[name=cat0]');
+  await page.fill('#aexF input[name=n0]', 'שקית נייר'); await page.locator('#aexF input[name=n0]').blur();
+  await page.waitForFunction(() => document.querySelector('#aexF select[name=cat0]').value === 'אריזות');
+  assert.match(await page.textContent('[data-aexcb="0"]'), /מילת זיהוי/);
+  assert.equal((await calls('aexMe')).filter((c) => c[1].sug).length, 0, 'מילת זיהוי – בלי פנייה לשרת');
+  await page.fill('#aexF input[name=qty0]', '2'); await page.fill('#aexF input[name=unit0]', '3');
+  await page.click('[data-a=aexAdd]');
+  await page.waitForSelector('#aexF input[name=n1]');
+  await page.fill('#aexF input[name=n1]', 'כוסות קפה'); await page.locator('#aexF input[name=n1]').blur();
+  await page.waitForFunction(() => document.querySelector('#aexF select[name=cat1]').value === 'כלים');
+  assert.match(await page.textContent('[data-aexcb="1"]'), /בינה מלאכותית/);
+  assert.deepEqual((await calls('aexMe')).filter((c) => c[1].sug).map((c) => c[1]), [{ sug: ['כוסות קפה'] }], 'לשרת נשלח רק שם המוצר');
+  await page.fill('#aexF input[name=unit1]', '4');
+  await page.selectOption('#aexF select[name=cat0]', ''); // העובד שינה ל"ללא סוג"
+  assert.equal(await page.textContent('[data-aexcb="0"]'), '');
+  await page.fill('#aexF input[name=n0]', 'שקית גדולה'); await page.locator('#aexF input[name=n0]').blur();
+  await page.waitForTimeout(200);
+  assert.equal(await page.inputValue('#aexF select[name=cat0]'), '', 'בחירה של העובד לא נדרסת');
+  await shot('aex-ty-req.png');
+  await page.click('#aexF button:not([type=button])');
+  await page.waitForFunction(() => window.__rq);
+  assert.deepEqual(await page.evaluate(() => window.__rq.lines.map((l) => l.cat || '')), ['', 'כלים']);
+  assert.equal(await page.evaluate(() => window.AexReq.tyGuess('Paper BAG', [{ n: 'א', kw: ['bag'] }])), 'א');
+  await page.evaluate(() => { window.fnCall = window.fnCall3; });
+
   assert.deepEqual(errs, [], 'אין שגיאות JavaScript');
   await browser.close();
   console.log('aex-fin-ui: OK');

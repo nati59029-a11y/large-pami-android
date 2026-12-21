@@ -15,14 +15,14 @@ const emp = (u, c) => A.effOf(u, c || cfg(), false);
 
 describe('aex – ברירות מחדל', () => {
   it('עסק בלי הגדרות: 200/500/1000 ₪ באגורות, סף בלי אישור 500 ₪, זמן הגעה 20; בלי מתג "פעיל" של המנהל; הפעלה בלי רמה = buy', () => {
-    assert.deepEqual(cfg(null), { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10 }); // dsp – שלב F: תזכורת מחלוקת 10 ימים אחרי זמן ההגעה
+    assert.deepEqual(cfg(null), { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10, ty: [] }); // ty – סבב 2 שלב 3 (אין סוגים); dsp – שלב F: תזכורת מחלוקת 10 ימים אחרי זמן ההגעה
     assert.equal(cfg({ on: true }).on, undefined); // שדה on ישן – לא נקרא
     assert.equal(A.SET_BY, 'mgr');
     assert.equal(A.LV_DEF, 'buy');
   });
   it('ערכים לא תקינים במסמך – נשארת ברירת המחדל', () => {
     const c = cfg({ on: 'yes', defItem: -1, defBuy: 1.5, defMon: '100', noAprMax: NaN, lead: 0 });
-    assert.deepEqual(c, A.DEF);
+    assert.deepEqual(c, Object.assign({}, A.DEF, { ty: [] }));
   });
   it('עובד: שדה חסר = ברירת המחדל של העסק; מנהל = free בלי תקרות; בלי מסמך / רמה לא מוכרת = בלי הרשאה', () => {
     const c = cfg({ defItem: 10000 });
@@ -159,5 +159,47 @@ describe('aex – מאושר מראש', () => {
     assert.equal(A.preLim(emp({ lv: 'free' }), 0, 1), null);
     assert.equal(A.preLim(emp({ lv: 'look' }), 0, 1), null);
     assert.equal(A.preLim(A.effOf(null, cfg(), true), 0, 1), null);
+  });
+});
+
+describe('aex – סוגי מוצרים (סבב 2 שלב 3)', () => {
+  const TY = [{ n: 'אריזות', kw: ['שקית', 'קופסה', 'Bag'] }, { n: 'ציוד', kw: ['מעמד', 'stand'] }, { n: 'בלי מילים', kw: [] }];
+  it('tyGuess: מילת זיהוי בעברית ובאנגלית (בלי הבדל אותיות), הסוג הראשון שמתאים; בלי התאמה – ריק', () => {
+    assert.equal(A.tyGuess('שקיות ניילון 100 יח\'', TY), ''); // "שקיות" לא מכיל "שקית" – אין ניחוש מעבר למילים שהוגדרו
+    assert.equal(A.tyGuess('השקית הגדולה', TY), 'אריזות');
+    assert.equal(A.tyGuess('Paper BAGS 50pcs', TY), 'אריזות');
+    assert.equal(A.tyGuess('Phone Stand', TY), 'ציוד');
+    assert.equal(A.tyGuess('קופסה על מעמד', TY), 'אריזות');
+    assert.equal(A.tyGuess('כבל USB', TY), '');
+    assert.equal(A.tyGuess('', TY), '');
+    assert.equal(A.tyGuess('שקית', []), '');
+    assert.equal(A.tyGuess('a', [{ n: 'x', kw: ['a'] }]), ''); // מילה של תו אחד – לא נחשבת
+  });
+  it('cfgOf / tyList: רק סוגים תקינים, כרטיס ספק רק עם מזהה', () => {
+    const c = cfg({ ty: [{ n: 'אריזות', kw: ['שקית', 5], sup: { id: 'sPack', name: 'אליאקספרס – אריזות' } }, { n: '' }, null, { n: 'ציוד', sup: { id: '' } }] });
+    assert.deepEqual(c.ty, [{ n: 'אריזות', kw: ['שקית'], sup: { id: 'sPack', name: 'אליאקספרס – אריזות' } }, { n: 'ציוד', kw: [] }]);
+  });
+  it('tyIn: שם חובה וייחודי, מילים ייחודיות, שדות לא מוכרים / מספר כרטיס – נדחים', () => {
+    assert.deepEqual(A.tyIn([{ n: ' אריזות ', kw: ['שקית', 'שקית', ' '], sup: { id: 'sPack', name: 'אריזות' } }, { n: 'ציוד' }]),
+      [{ n: 'אריזות', kw: ['שקית'], sup: { id: 'sPack', name: 'אריזות' } }, { n: 'ציוד', kw: [] }]);
+    assert.throws(() => A.tyIn([{ n: 'אריזות' }, { n: 'אריזות' }]), /פעמיים/);
+    assert.throws(() => A.tyIn([{ n: '' }]), /חובה/);
+    assert.throws(() => A.tyIn([{ n: 'x', cat: 'y' }]));
+    assert.throws(() => A.tyIn([{ n: 'x', kw: ['4580123456781234'] }]));
+    assert.throws(() => A.tyIn(new Array(A.TY_MAX + 1).fill(0).map((_, i) => ({ n: 't' + i }))));
+    assert.deepEqual(A.tyIn([]), []);
+  });
+  it('aiName: לבינה המלאכותית נשלח רק שם המוצר – בלי קישור, מייל ורצף ספרות ארוך', () => {
+    assert.equal(A.aiName('כוסות 0541234567 https://x.aliexpress.com/item/1.html dan@x.co 50'), 'כוסות 50');
+  });
+  it('tyAi (מודל מדומה): רק שמות סוג מהרשימה; נשלחים רק השמות ורשימת הסוגים', async () => {
+    const got = [];
+    A.AIH.chat = async (o) => { got.push(o); return { text: '```json\n{"r":["אריזות","לא קיים",""]}\n```' }; };
+    try {
+      assert.deepEqual(await A.tyAi(['שקיות', 'משהו', 'עוד'], TY), ['אריזות', '', '']);
+      assert.deepEqual(JSON.parse(got[0].turns[0].text), { types: ['אריזות', 'ציוד', 'בלי מילים'], items: ['שקיות', 'משהו', 'עוד'] });
+      A.AIH.chat = async () => ({ text: 'not json' });
+      assert.deepEqual(await A.tyAi(['א'], TY), ['']);
+    } finally { A.AIH.chat = null; }
   });
 });
