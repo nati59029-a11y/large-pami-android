@@ -10,6 +10,7 @@
 //    fin    { id, dev, tid }       → { st:'ok' } – נרשם ב-S.tx במזהה הקבוע tid ('aex_' + id). רק המכשיר שתפס.
 //    man    { id, dev, why }       → { st:'man' } – לא נרשם (חסר ספק / פרט חובה בטופס). מוצג למנהל במסך אליאקספרס.
 //    retry  { id? }                → { n } – החזרה של "לא נרשם" לתור (אחרי שהמנהל תיקן, למשל בחר ספק). בלי id – כולם.
+//                                    שורה בלי כרטיס ספק (או why 'sup') – הכרטיס מחושב מחדש לפי ההגדרות הנוכחיות (supFor).
 //    סבב 2 שלב 4 (הגנה מכפילות): q מחזיר now (זמן השרת). כל שורה לבדיקה (man/rel) מחזירה גם relMine (המכשיר הזה הוא שהתחיל לרשום ולא סיים)
 //                                    ו-relSeen (המכשיר ההוא סיים סבב טיפול בתור שהתחיל אחרי שהשורה עברה לבדיקה – manAt). take מחזיר גם relSeen.
 //                                    מזהה המכשיר האחר לא נחשף. relSeen=true לא אומר "אין אצלו" – רק שהתחבר ולא אישר (אישור = fin / nohave).
@@ -128,7 +129,27 @@ async function aexLed(request) {
       const ok = await db.runTransaction(async (tx) => {
         const s = await tx.get(d.ref);
         if (!s.exists || s.get('st') !== 'man' || s.get('why') === 'rel') return false; // שוחרר מתפיסה של מכשיר אחר – רק החלטה ידנית (take / mark)
-        tx.update(d.ref, { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), retryAt: t });
+        // שורה בלי כרטיס ספק (לא נבחר, או שהכרטיס הוסר – why 'sup'): הכרטיס מחושב מחדש לפי ההגדרות הנוכחיות. אותה שורה – בלי כפילות
+        const x = s.data(), upd = { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), retryAt: t };
+        let oref = null, lines = null;
+        if (!x.sup || x.why === 'sup') {
+          const cs = await tx.get(db.doc('aexcfg/main'));
+          let sup = F.supFor(X.cfgOf(cs.exists ? cs.data() : null), x.cat);
+          if (x.k === 'cr') { // זיכוי – לכרטיס של שורת ההוצאה של אותו מוצר, אם יש לה כרטיס אחר
+            const e = await tx.get(db.doc(`aexx/${x.o}_${x.i}`)), es = e.exists ? e.get('sup') : null;
+            if (es && es.id && es.id !== (x.sup && x.sup.id)) sup = es;
+          }
+          if (sup) {
+            upd.sup = sup;
+            if (x.k === 'exp') { // נשמר גם בשורת הקנייה – זיכוי עתידי יירשם באותו כרטיס
+              oref = db.doc('aexo/' + x.o);
+              const os = await tx.get(oref);
+              if (os.exists && (os.get('lines') || [])[x.i]) lines = os.get('lines').map((l, i) => (i === x.i ? Object.assign({}, l, { sup }) : l));
+            }
+          }
+        }
+        tx.update(d.ref, upd);
+        if (lines) tx.update(oref, { lines });
         return true;
       });
       if (ok) n++;

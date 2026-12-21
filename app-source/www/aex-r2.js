@@ -70,25 +70,31 @@ const hint=ok=>ok?tag('✓ מאושר מראש – אפשר לקנות בלי א
 document.addEventListener('input',e=>{const f=e.target&&e.target.closest&&e.target.closest('#aexF');if(!f||!X.draft||!mine().length)return;
  try{match(X.draft).forEach((ok,i)=>{const el=f.querySelector(`[data-aexr2="${i}"]`);if(el)el.innerHTML=hint(ok)});const v=verdict(X.draft),b=document.getElementById('aexEst');if(v&&b)b.textContent=v}catch(x){}});
 ACT.aexR2Use=el=>{const p=mine()[+el.dataset.i],d=X.draft;if(!p||!d)return;
- const line={n:p.n||'',url:p.url,var:'',qty:'1',unit:String(p.unit/100),stock:false,pn:'',pid:''};
+ const cat=tyNames().includes(p.cat)?p.cat:'';/* סוג המוצר מהרשימה; cb='pre' – ההצעה האוטומטית (לפי אותו קישור) מחזירה את אותו סוג */
+ const line={n:p.n||'',url:p.url,var:'',qty:'1',unit:String(p.unit/100),stock:false,pn:'',pid:'',cat,cb:cat?'pre':'',cn:cat?p.url+'|'+(p.n||''):''};
  const i=d.lines.findIndex(l=>!String(l.n).trim()&&!l.url&&!l.unit);
  if(i>=0)d.lines[i]=line;else{if(d.lines.length>=30)return toast('עד 30 מוצרים בבקשה');d.lines.push(line)}
  R.saveDraft();rerender();toast('המוצר נוסף – עדכנו כמות ואת המחיר שרואים באליאקספרס')};
 
 /* ---------- ניהול "מאושר מראש" (מנהל) ---------- */
-const P={key:'',L:null,can:false,err:'',ld:0};
+const P={key:'',L:null,ty:null,can:false,err:'',ld:0};
+/* שמות סוגי המוצרים: מהגדרות העסק (מנהל, אם נטענו) ואחרת מ-aexMe */
+const tyNames=()=>((P.key===key()&&P.ty)||(X.me&&Array.isArray(X.me.ty)?X.me.ty:[])).map(t=>t.n);
 const key=()=>((SY&&SY.bizId)||'')+':'+((SY&&SY.uid)||'');
-async function loadP(force){if(P.key!==key())Object.assign(P,{key:key(),L:null,err:'',ld:0});if(P.ld||(!force&&(P.L||P.err)))return;P.ld=1;P.err='';
- try{const r=await fnCall('aexCfgGet',{});P.L=r.pre||[];P.can=r.canSet!==false}catch(e){P.L=null;P.err=msg(e)}P.ld=0;if(cur().v==='aexPre')rerender()}
+async function loadP(force){if(P.key!==key())Object.assign(P,{key:key(),L:null,ty:null,err:'',ld:0});if(P.ld||(!force&&(P.L||P.err)))return;P.ld=1;P.err='';
+ try{const r=await fnCall('aexCfgGet',{});P.L=r.pre||[];P.ty=Array.isArray(r.ty)?r.ty:null;P.can=r.canSet!==false}catch(e){P.L=null;P.err=msg(e)}P.ld=0;if(cur().v==='aexPre')rerender()}
 const brs=()=>{try{return brAll().filter(b=>b.on)}catch(e){return[]}};
 const brName=id=>{const b=brs().find(x=>x.id===id);return b?b.name:''};
 /* e – שורה קיימת (עריכה, יש k) או ערכים ממולאים להוספה */
-function preDlg(e){const set=!!e.k,B=brs();
+function preDlg(e){const set=!!e.k,B=brs(),TY=tyNames();
+ /* סוג שהוסר מהרשימה נשאר כאפשרות – כדי ששמירה לא תמחק אותו בשקט */
+ if(TY.length&&e.cat&&!TY.includes(e.cat))TY.push(e.cat);
  dlg(`<h3>${set?'עריכת מוצר מאושר מראש':'מוצר מאושר מראש'}</h3><form data-f="aexR2Pre"><input type="hidden" name="k" value="${esc(e.k||'')}">
  ${set?`<p class="note" dir="ltr" style="overflow-wrap:anywhere">${esc(e.url||'')}</p>`:`<label class="f"><span>קישור למוצר באליאקספרס</span><input name="url" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://www.aliexpress.com/item/..." value="${esc(e.url||'')}"></label>`}
  <label class="f"><span>שם המוצר</span><input name="n" maxlength="120" autocomplete="off" value="${esc(e.n||'')}"></label>
  <label class="f"><span>כמות מרבית בקנייה אחת</span><input name="max" inputmode="numeric" dir="ltr" autocomplete="off" value="${esc(String(e.max||''))}"></label>
  <label class="f"><span>מחיר מרבי ליחידה (₪)</span><input name="unit" inputmode="decimal" dir="ltr" autocomplete="off" value="${e.unit?esc(String(e.unit/100)):''}"></label>
+ ${TY.length?`<label class="f"><span>סוג מוצר (לרישום בהוצאות)</span><select name="cat"><option value="">ללא סוג</option>${TY.map(n=>`<option value="${esc(n)}"${e.cat===n?' selected':''}>${esc(n)}</option>`).join('')}</select></label>`:''}
  ${B.length>1?`<label class="f"><span>סניף / מחלקה</span><select name="br"><option value="">כל הסניפים</option>${B.map(b=>`<option value="${esc(b.id)}"${e.br===b.id?' selected':''}>${esc(b.name)}</option>`).join('')}</select></label>`:''}
  <p class="note">עובדים עם הרשאת קנייה יקנו את המוצר בלי אישור, עד הכמות והמחיר האלה. התקרה החודשית של העובד עדיין חלה.</p>
  <div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">חזרה</button></div></form>`)}
@@ -96,20 +102,20 @@ FRM.aexR2Pre=f=>{const x=fd(f),n=String(x.n||'').trim(),max=String(x.max||'').tr
  if(!x.k&&!itemKey(x.url))return toast('צריך קישור ישיר לדף המוצר באליאקספרס (…/item/<מספר>.html)');
  if(!/^\d{1,3}$/.test(max)||+max<1)return toast('כמות מרבית: מספר שלם 1 עד 999');
  if(!unit)return toast('מחיר מרבי ליחידה: סכום בשקלים, גדול מאפס');
- const p=x.k?{op:'set',k:x.k,n,max:+max,unit}:{op:'add',url:String(x.url).trim(),n,max:+max,unit};if(x.br!==undefined)p.br=x.br;
+ const p=x.k?{op:'set',k:x.k,n,max:+max,unit}:{op:'add',url:String(x.url).trim(),n,max:+max,unit};if(x.br!==undefined)p.br=x.br;if(x.cat!==undefined&&(x.k||x.cat))p.cat=x.cat;
  guard(f.querySelector('.row .btn'),async()=>{try{await fnCall('aexCfgSet',{pre:p});closeDlg();toast('נשמר ברשימת "מאושר מראש"');P.L=null;P.err='';if(cur().v==='aexPre')rerender()}catch(e){toast(msg(e))}})};
 ACT.aexR2Add=()=>preDlg({});
 ACT.aexR2Edit=el=>{const e=(P.L||[]).find(x=>x.k===el.dataset.k);if(e)preDlg(e)};
 ACT.aexR2Del=el=>{const k=el.dataset.k;ask('להסיר את המוצר מרשימת "מאושר מראש"? מעכשיו קנייה שלו תעבור את הבדיקה הרגילה.',()=>guard(null,async()=>{try{const r=await fnCall('aexCfgSet',{pre:{op:'del',k}});P.L=r.pre||[];toast('המוצר הוסר');rerender()}catch(e){toast(msg(e))}}),'כן, הסר')};
 ACT.aexR2Mark=el=>{const d=X.cards[el.dataset.id]&&X.cards[el.dataset.id].d,i=+el.dataset.i,l=d&&d.req.lines[i];if(!l)return;
  const o=d.ord&&d.ord.lines&&d.ord.lines[i];/* המחיר ששולם בפועל ליחידה (כולל חלק מהמשלוח) – כך השרת בודק בדיווח הקנייה */
- preDlg({url:l.url,n:l.n,max:l.qty,unit:o&&o.amt>0?Math.ceil(o.amt/l.qty):l.unit})};
+ preDlg({url:l.url,n:l.n,cat:l.cat,max:l.qty,unit:o&&o.amt>0?Math.ceil(o.amt/l.qty):l.unit})};
 ACT.aexR2Rel=()=>{loadP(true);rerender()};
 const needMe=()=>{if(on()&&!X.me&&!X.meLd&&!X.meErr)R.loadMe()};
 V.aexPre=()=>{const T='מאושר מראש';needMe();if(!v2()||!X.me.mgr)return{t:T,h:`<div class="empty">${!X.me&&!X.meErr&&on()?'טוען…':'המסך לא זמין'}</div>`};
  loadP();if(P.err)return{t:T,h:`<div class="card"><p>${esc(P.err)}</p><button class="btn g" data-a="aexR2Rel">נסה שוב</button></div>`};
  if(!P.L)return{t:T,h:'<div class="empty">טוען…</div>'};
- return{t:T,s:'מוצרים קבועים בלי אישור',h:(P.can?'<button class="btn w" data-a="aexR2Add">＋ הוספת מוצר</button>':'')+(P.L.length?P.L.map(e=>`<div class="card" style="margin-top:8px"><b style="overflow-wrap:anywhere">${esc(e.n||'מוצר '+e.k)}</b><p class="note" style="margin:4px 0">עד ${esc(String(e.max))} יח' בקנייה · עד ${esc(money(e.unit))} ליחידה${brs().length>1?' · '+esc(e.br?brName(e.br)||'סניף אחר':'כל הסניפים'):''}</p>${e.url?`<p class="note" dir="ltr" style="margin:4px 0;overflow-wrap:anywhere">${esc(e.url)}</p>`:''}${P.can?`<div class="row" style="gap:8px"><button class="btn g grow" style="min-height:44px" data-a="aexR2Edit" data-k="${esc(e.k)}">עריכה</button><button class="btn g grow" style="min-height:44px" data-a="aexR2Del" data-k="${esc(e.k)}">הסרה</button></div>`:''}</div>`).join(''):'<div class="empty">אין עדיין מוצרים מאושרים מראש</div>')}};
-{const f=V.aexSet;if(f)V.aexSet=function(){const r=f.apply(this,arguments);try{needMe();if(v2()&&X.me.mgr&&r&&typeof r.h==='string'&&r.h.includes('data-f="aexCF"'))r.h=`<button class="opt" data-a="go" data-v="aexPre"><span>מוצרים מאושרים מראש<small>מוצרים קבועים שהעובדים קונים בלי אישור, עד כמות ומחיר</small></span>${typeof ico==='function'?ico('chev'):''}</button>`+r.h}catch(e){}return r}}
+ return{t:T,s:'מוצרים קבועים בלי אישור',h:(P.can?'<button class="btn w" data-a="aexR2Add">＋ הוספת מוצר</button>':'')+(P.L.length?P.L.map(e=>`<div class="card" style="margin-top:8px"><b style="overflow-wrap:anywhere">${esc(e.n||'מוצר '+e.k)}</b><p class="note" style="margin:4px 0">עד ${esc(String(e.max))} יח' בקנייה · עד ${esc(money(e.unit))} ליחידה${brs().length>1?' · '+esc(e.br?brName(e.br)||'סניף אחר':'כל הסניפים'):''}${e.cat?' · סוג: '+esc(e.cat):''}</p>${e.url?`<p class="note" dir="ltr" style="margin:4px 0;overflow-wrap:anywhere">${esc(e.url)}</p>`:''}${P.can?`<div class="row" style="gap:8px"><button class="btn g grow" style="min-height:44px" data-a="aexR2Edit" data-k="${esc(e.k)}">עריכה</button><button class="btn g grow" style="min-height:44px" data-a="aexR2Del" data-k="${esc(e.k)}">הסרה</button></div>`:''}</div>`).join(''):'<div class="empty">אין עדיין מוצרים מאושרים מראש</div>')}};
+{const f=V.aexSet;if(f)V.aexSet=function(){const r=f.apply(this,arguments);try{needMe();P.L=null;P.ty=null;P.err='';/* אולי שינו כאן את סוגי המוצרים – "מאושר מראש" ייטען מחדש */if(v2()&&X.me.mgr&&r&&typeof r.h==='string'&&r.h.includes('data-f="aexCF"'))r.h=`<button class="opt" data-a="go" data-v="aexPre"><span>מוצרים מאושרים מראש<small>מוצרים קבועים שהעובדים קונים בלי אישור, עד כמות ומחיר</small></span>${typeof ico==='function'?ico('chev'):''}</button>`+r.h}catch(e){}return r}}
 window.AexR2={itemKey,match,verdict};
 })();

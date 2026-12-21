@@ -18,7 +18,7 @@ async function run() {
     document.body.classList.remove('gate', 'susp'); const g = document.getElementById('gate'); if (g) g.style.display = 'none';
     SY = { role: 'admin', refresh: 'r', uid: 'm1', bizId: 'biz-x', name: 'מנהל', biz: { status: 'active', dataRoot: 'b', features: { aex: true } }, idToken: 'x', exp: Date.now() + 3600000 };
     if (!S) S = ensure({});
-    window.__calls = []; window.__v = 2;
+    window.__calls = []; window.__v = 2; window.__ty = [];
     const now = Date.now();
     window.__pre = [{ k: '1005001234567', n: 'אריזות <b>"גדולות"</b>', url: ITEM, max: 10, unit: 25000 }];
     window.__reqs = {
@@ -30,13 +30,13 @@ async function run() {
     window.fnCall = async (n, d) => {
       window.__calls.push([n, d]);
       const me = SY.role === 'admin' ? { on: true, mgr: true, lv: 'free', used: 0, month: '2026-12' } : { on: true, mgr: false, lv: 'buy', used: 0, item: 20000, buy: 50000, mon: 300000, noAprMax: 50000, month: '2026-12' };
-      if (window.__v) { me.v = window.__v; if (!me.mgr) me.pre = window.__pre; }
+      if (window.__v) { me.v = window.__v; if (!me.mgr) me.pre = window.__pre; if (window.__ty.length) me.ty = window.__ty; }
       if (n === 'aexMe') return me;
       const qx = (r) => (window.__v ? { qo: r.qo || null, qn: (r.q || []).length, pre: !!r.pre } : {});
       if (n === 'aexList') return { L: Object.entries(window.__reqs).filter(([, r]) => !d.st || r.st === d.st).map(([id, r]) => Object.assign({ id, st: r.st, by: r.by, byName: 'דנה', br: '_', n: r.n, cnt: 1, est: 3000, at: now }, qx(r))), mgr: me.mgr };
       if (n === 'aexGet') { const r = window.__reqs[d.id]; return { req: Object.assign({ id: d.id, byName: 'דנה', br: '_', est: 3000, apr: 3000, at: now, lines: [{ n: r.n, url: ITEM, qty: 2, unit: 1500, est: 3000 }] }, r), ord: r.st === 'done' ? { id: d.id, lines: [{ n: r.n, qty: 2, amt: 3101, sh: { st: 'ord' } }], h: [] } : null, log: [], mgr: me.mgr }; }
       if (n === 'aexAct') { const r = window.__reqs[d.id]; r.q = (r.q || []).concat({ name: SY.name, mgr: me.mgr, t: Date.now(), msg: d.msg }); r.qo = me.mgr ? 'emp' : 'mgr'; return { ok: true }; }
-      if (n === 'aexCfgGet') return { pre: window.__pre, canSet: true };
+      if (n === 'aexCfgGet') return { pre: window.__pre, ty: window.__ty, canSet: true };
       if (n === 'aexUsers') return { cfg: { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20 }, rows: [], canSet: true };
       if (n === 'aexCfgSet') { const p = d.pre, k = p.k || (/(\d{6,})\.html/.exec(p.url) || [])[1]; window.__pre = window.__pre.filter((e) => e.k !== k); if (p.op !== 'del') window.__pre.push(Object.assign({ k, url: p.url || ITEM }, p)); return { ok: true, pre: window.__pre }; }
       return { L: [] };
@@ -131,6 +131,29 @@ async function run() {
   await page.locator('#dlg button', { hasText: 'כן, הסר' }).click();
   await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'aexCfgSet').length === 3);
   assert.equal((await calls('aexCfgSet'))[2].pre.op, 'del');
+
+  // סוג מוצר: נבחר ב"מאושר מראש", נשמר כ-cat, ועובר לשורה בבקשה
+  await page.evaluate((ITEM) => { window.__ty = [{ n: 'אריזות', kw: ['שקית'] }, { n: 'כלים', kw: ['מגן'] }]; window.__pre = [{ k: '1005001234567', n: 'מגן', url: ITEM, max: 10, unit: 1000 }]; }, ITEM);
+  await as('admin');
+  await page.waitForFunction(() => window.AexReq.state.me);
+  await page.evaluate(() => go('aexSet'));
+  await page.click('#main [data-v=aexPre]');
+  await page.click('[data-a=aexR2Edit]');
+  await page.selectOption('form[data-f=aexR2Pre] select[name=cat]', 'אריזות');
+  await shot('aex-r2-pre-cat.png');
+  await page.click('form[data-f=aexR2Pre] button.grow:not(.g)');
+  await page.waitForSelector('#main >> text=סוג: אריזות');
+  assert.equal((await calls('aexCfgSet')).at(-1).pre.cat, 'אריזות');
+  await as('worker');
+  await page.waitForFunction(() => window.AexReq.state.me);
+  await page.evaluate(() => go('aexNew'));
+  await page.click('[data-a=aexR2Use]');
+  assert.equal(await page.inputValue('select[name=cat0]'), 'אריזות');
+  assert.match(await page.textContent('[data-aexcb="0"]'), /לפי המוצר המאושר מראש/);
+  await page.fill('input[name=n0]', 'מגן מסך'); // מילת זיהוי של "כלים" – לא דורסת את הסוג מהרשימה
+  await page.press('input[name=n0]', 'Tab');
+  assert.equal(await page.inputValue('select[name=cat0]'), 'אריזות');
+  await shot('aex-r2-new-cat.png');
 
   // שרת ישן (בלי v) – שום דבר חדש
   await page.evaluate(() => { window.__v = 0; });

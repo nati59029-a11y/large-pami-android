@@ -484,6 +484,45 @@ describe('אליאקספרס שלב F – הוצאות, הזמנת רכש, הח�
     assert.equal((await get(P + 'prod/p1')).q.br1, 5);
   });
 
+  it('"נסה שוב" על שורה בלי כרטיס ספק – הכרטיס לפי ההגדרות הנוכחיות; בלי כפילות; שורה שנרשמה לא משתנה', async () => {
+    await prep((d) => d.doc(P + 'aexcfg/main').set({}));
+    const { id } = await buy(E1);
+    const x0 = id + '_0', x1 = id + '_1';
+    assert.equal((await get(P + 'aexx/' + x0)).sup, null);
+    // שורה 1 כבר נרשמה (ok) – לא נוגעים בה
+    await ok('aexLed', MGR, { op: 'claim', id: x1, dev: 'devAAAA', k: 'and' });
+    await ok('aexLed', MGR, { op: 'fin', id: x1, dev: 'devAAAA', tid: 'aex_' + x1 });
+    await ok('aexLed', MGR, { op: 'claim', id: x0, dev: 'devAAAA', k: 'and' });
+    await ok('aexLed', MGR, { op: 'man', id: x0, dev: 'devAAAA', why: 'sup' });
+    // עדיין אין ספק – חוזרת לתור בלי כרטיס
+    assert.equal((await ok('aexLed', MGR, { op: 'retry', id: x0 })).n, 1);
+    assert.equal((await get(P + 'aexx/' + x0)).sup, null);
+    await ok('aexLed', MGR, { op: 'man', id: x0, dev: 'devAAAA', why: 'sup' });
+    await ok('aexCfgSet', MGR, { sup: { id: 'sNew', name: 'ספק חדש' } });
+    assert.equal((await ok('aexLed', MGR, { op: 'retry' })).n, 1);
+    const r0 = await get(P + 'aexx/' + x0);
+    assert.deepEqual([r0.st, r0.sup.id, r0.why], ['new', 'sNew', undefined]);
+    const r1 = await get(P + 'aexx/' + x1);
+    assert.deepEqual([r1.st, r1.sup], ['ok', null]);
+    assert.equal((await coll(P + 'aexx')).length, 2);
+    assert.deepEqual((await get(P + 'aexo/' + id)).lines.map((l) => l.sup && l.sup.id), ['sNew', undefined]);
+    assert.equal((await ok('aexLed', MGR, { op: 'retry' })).n, 0);
+    // הכרטיס הוסר במכשיר (why 'sup') – "נסה שוב" לוקח את הכרטיס שנבחר עכשיו
+    await ok('aexLed', MGR, { op: 'man', id: x0, dev: 'devAAAA', why: 'sup' });
+    await ok('aexCfgSet', MGR, { sup: { id: 'sNew2', name: 'אחר' } });
+    await ok('aexLed', MGR, { op: 'retry', id: x0 });
+    assert.equal((await get(P + 'aexx/' + x0)).sup.id, 'sNew2');
+    // זיכוי בלי כרטיס – לכרטיס של שורת ההוצאה
+    const k = rid();
+    await ok('aexRet', MGR, { op: 'new', o: id, i: 0, reqId: k, qty: 1, why: 'dmg' });
+    await ok('aexRet', MGR, { op: 'st', o: id, k, st: 'cr', amt: 500 });
+    const cr = `${id}_r_${k}`;
+    await prep((d) => d.doc(P + 'aexx/' + cr).update({ sup: null, st: 'man', why: 'sup' }));
+    await ok('aexCfgSet', MGR, { sup: { id: 'sNew3', name: 'שלישי' } });
+    await ok('aexLed', MGR, { op: 'retry', id: cr });
+    assert.equal((await get(P + 'aexx/' + cr)).sup.id, 'sNew2');
+  });
+
   it('עזר טהור: כמות בהחזרה (נדחתה לא נספרת), זיכויים, מעברי מצב', () => {
     const ret = [{ k: 'a', i: 0, qty: 1, st: 'open' }, { k: 'b', i: 0, qty: 2, st: 'rej' }, { k: 'c', i: 0, qty: 1, st: 'cr', cr: { amt: 500 } }, { k: 'd', i: 1, qty: 1, st: 'sent', out: 1 }];
     assert.equal(FN.retQty(ret, 0), 2);
