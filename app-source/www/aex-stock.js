@@ -93,6 +93,6 @@ async function save(el,pids){const k=X.sbr||NB,S=X.sel[k]||{},c=X.s[k],L=[];
 ACT.amsOk=el=>save(el,[el.dataset.k]);
 ACT.amsAll=el=>{const S=X.sel[X.sbr||NB]||{},c=X.s[X.sbr||NB];save(el,((c&&c.d&&c.d.L)||[]).filter(x=>S[x.pid]&&S[x.pid].on).map(x=>x.pid))};
 
-/* כניסה זמנית עד שלב H: במסך הגדרות אליאקספרס (מנהל) – "מלאי חסר" ו"הצעות מינימום" */
+/* כניסה למנהל במסך הגדרות אליאקספרס: "מלאי חסר" ו"הצעות מינימום" (לעובדים – כפתור "מלאי חסר (N)" במסך הבית, aex-req-ui.js) */
 {const f=V.aexSet;if(typeof f==='function')V.aexSet=a=>{const r=f(a);try{if(r&&r.h&&mgr()&&r.s&&!r.h.includes('data-v="aexMinS"'))r.h=`<div class="row" style="gap:8px;margin-bottom:8px"><button class="btn g grow" data-a="go" data-v="lowqL">מלאי חסר</button><button class="btn g grow" data-a="go" data-v="aexMinS">הצעות מינימום</button></div>`+r.h}catch(e){}return r}}
 })();

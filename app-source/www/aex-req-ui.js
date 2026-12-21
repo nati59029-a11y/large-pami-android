@@ -25,7 +25,7 @@ const when=t=>{try{return t?new Date(t).toLocaleString('he-IL',{dateStyle:'short
 function toAg(v){v=String(v==null?'':v).trim().replace(',','.');if(!/^\d{1,6}(\.\d{1,2})?$/.test(v))return null;const a=Math.round(parseFloat(v)*100);return a>=0&&a<=10000000?a:null}
 const rid=()=>{const a=new Uint8Array(12);(window.crypto||{getRandomValues:x=>x.forEach((_,i)=>x[i]=Math.random()*256)}).getRandomValues(a);return 'a'+[...a].map(x=>x.toString(36).padStart(2,'0')).join('').slice(0,22)};
 const urlOk=u=>{try{const x=new URL(String(u||'').trim()),h=x.hostname.toLowerCase();return x.protocol==='https:'&&['aliexpress.com','aliexpress.us','aliexpress.ru'].some(a=>h===a||h.endsWith('.'+a))}catch(e){return false}};
-const X={me:null,meLd:0,meErr:'',L:null,Ld:0,Lerr:'',flt:'all',cards:{},w:null,wLd:0,wAt:0,draft:null,busy:0,dn:{}};
+const X={lq:null,lqAt:0,me:null,meLd:0,meErr:'',L:null,Ld:0,Lerr:'',flt:'all',cards:{},w:null,wLd:0,wAt:0,draft:null,busy:0,dn:{}};
 const mgr=()=>!!(X.me&&X.me.mgr);
 const can=()=>on()&&!!X.me&&X.me.on===true&&CAN.includes(X.me.lv);
 const reV=re=>{try{if(re.test(cur().v))rerender()}catch(e){}};
@@ -77,8 +77,10 @@ const newDraft=()=>({reqId:rid(),br:'',note:'',lines:[emptyLine()]});
 const saveDraft=()=>{if(X.draft)lsSet('draft',X.draft)};
 const prods=()=>{try{return(window.__ox&&Array.isArray(__ox.P)?__ox.P:[])}catch(e){return[]}};
 function readForm(f){const d=X.draft||(X.draft=newDraft()),x=fd(f);d.note=x.note||'';if(x.br!==undefined)d.br=x.br;
- d.lines=d.lines.map((l,i)=>{const pn=String(x['pn'+i]||'').trim(),p=pn&&prods().find(q=>q.name===pn);
-  return{n:x['n'+i]||'',url:String(x['url'+i]||'').trim(),var:x['var'+i]||'',qty:x['qty'+i]||'1',unit:x['unit'+i]||'',stock:x['stock'+i]==='on',pn,pid:p?p.id:''}});saveDraft();return d}
+ d.lines=d.lines.map((l,i)=>{const pn=x['pn'+i]===undefined?String(l.pn||''):String(x['pn'+i]).trim(),p=pn&&prods().find(q=>q.name===pn);
+  /* pid קיים נשמר (הזמן שוב / "להזמין שוב") אלא אם המשתמש בחר מוצר אחר או ריקן את הבחירה */
+  const pid=p?p.id:(pn===String(l.pn||'')?(l.pid||''):'');
+  return{n:x['n'+i]||'',url:String(x['url'+i]||'').trim(),var:x['var'+i]||'',qty:x['qty'+i]||'1',unit:x['unit'+i]||'',stock:x['stock'+i]==='on',pn,pid}});saveDraft();return d}
 const estOf=d=>d.lines.reduce((s,l)=>{const q=parseInt(l.qty,10),u=toAg(l.unit);return s+(q>0&&u?q*u:0)},0);
 function verdict(d){const m=X.me,est=estOf(d);if(!m||!est)return'';const maxU=Math.max(0,...d.lines.map(l=>toAg(l.unit)||0));
  let t;if(m.mgr||m.lv==='free')t='אפשר לשלם מיד';
@@ -90,7 +92,7 @@ function verdict(d){const m=X.me,est=estOf(d);if(!m||!est)return'';const maxU=Ma
  else t='בתוך התקרה – אפשר לשלם מיד';
  return`סה"כ מוצהר: ${money(est)} · ${t} (התצוגה להערכה בלבד, השרת מחליט)`}
 V.aexNew=()=>{const T='בקשה חדשה',g=gate(T);if(g)return g;
- if(!X.draft)X.draft=lsGet('draft')||newDraft();const d=X.draft,brs=(typeof brList==='function'?brList():[]),P=prods();
+ if(!X.draft)X.draft=lsGet('draft')||newDraft();const d=X.draft;if(d.lines.some(l=>l.stock))ensureCat();const brs=(typeof brList==='function'?brList():[]),P=prods();
  const line=(l,i)=>`<div class="card" data-aexl="${i}"><div class="row" style="justify-content:space-between"><b>מוצר ${i+1}</b>${d.lines.length>1?`<button type="button" class="btn s g" data-a="aexDel" data-i="${i}">הסר</button>`:''}</div>
  <label class="f"><span>קישור למוצר באליאקספרס</span><input name="url${i}" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://www.aliexpress.com/item/..." value="${esc(l.url)}"></label>
  <label class="f"><span>שם המוצר</span><input name="n${i}" maxlength="120" autocomplete="off" value="${esc(l.n)}"></label>
@@ -101,7 +103,7 @@ V.aexNew=()=>{const T='בקשה חדשה',g=gate(T);if(g)return g;
  <label class="chip" style="min-height:44px"><input type="checkbox" name="stock${i}"${l.stock?' checked':''}> למלאי (מוצר שנמכר בחנות)</label>
  ${P.length?`<label class="f"><span>מוצר מהקטלוג (רשות, ל"למלאי")</span><input name="pn${i}" list="aexPL" autocomplete="off" value="${esc(l.pn||'')}"></label>`:''}</div>`;
  return{t:T,s:'סל קנייה באליאקספרס',h:quotaH()+`<form data-f="aexReqF" id="aexF">${d.lines.map(line).join('')}
- ${P.length?`<datalist id="aexPL">${P.slice(0,3000).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>`:(typeof window.__oxLoadAll==='function'?'<button type="button" class="btn g s" data-a="aexCat">טען קטלוג מוצרים (לבחירת מוצר ל"למלאי")</button>':'')}
+ ${P.length?`<datalist id="aexPL">${P.slice(0,3000).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>`:(X.catLd?'<p class="note">טוען קטלוג מוצרים…</p>':'')}
  <button type="button" class="btn g w" style="margin:6px 0" data-a="aexAdd">＋ הוסף מוצר לסל</button>
  ${brs.length>1?`<label class="f"><span>סניף / מחלקה</span><select name="br">${brs.map(b=>`<option value="${esc(b.id)}"${d.br===b.id?' selected':''}>${esc(b.name)}</option>`).join('')}</select></label>`:''}
  <label class="f"><span>הערה (רשות)</span><input name="note" maxlength="300" autocomplete="off" value="${esc(d.note)}"></label>
@@ -112,7 +114,14 @@ document.addEventListener('input',e=>{const f=e.target&&e.target.closest&&e.targ
 const cur0=()=>document.getElementById('aexF');
 ACT.aexAdd=()=>{const f=cur0();if(f)readForm(f);if(X.draft.lines.length>=30)return toast('עד 30 מוצרים בבקשה');X.draft.lines.push(emptyLine());saveDraft();rerender()};
 ACT.aexDel=el=>{const f=cur0();if(f)readForm(f);X.draft.lines.splice(+el.dataset.i,1);if(!X.draft.lines.length)X.draft.lines.push(emptyLine());saveDraft();rerender()};
-ACT.aexCat=async el=>{el.disabled=true;try{await window.__oxLoadAll()}catch(e){}rerender()};
+/* קטלוג המוצרים נטען לבד כשיש שורה "למלאי" (בלי כפתור) */
+function ensureCat(){if(X.catLd||X.catTried||prods().length||typeof window.__oxLoadAll!=='function')return;X.catTried=1;X.catLd=1;
+ Promise.resolve().then(()=>window.__oxLoadAll()).catch(()=>{}).then(()=>{X.catLd=0;reV(/^aexNew$/)})}
+document.addEventListener('change',e=>{const t=e.target,f=t&&t.closest&&t.closest('#aexF');if(!f||!X.draft||!/^stock\d+$/.test(t.name||''))return;try{readForm(f);if(t.checked){ensureCat();rerender()}}catch(x){}});
+/* כניסה רשמית לטופס בקשה ממולא (שלב G2 "להזמין שוב"): lines [{n,url,var,qty,unit (אגורות),stock,pn,pid}], opts {br} */
+window.aexNewReq=(lines,o)=>{if(!on()||!Array.isArray(lines)||!lines.length)return false;o=o||{};
+ X.draft={reqId:rid(),br:o.br&&o.br!=='_'?o.br:'',note:'',lines:lines.slice(0,30).map(l=>({n:String(l.n||'').slice(0,120),url:l.url||'',var:l.var||'',qty:String(l.qty||1),unit:l.unit>0?String(Math.round(l.unit)/100):'',stock:!!l.stock,pn:l.pn||pnOf(l.pid),pid:l.pid||''}))};
+ saveDraft();go('aexNew');return true};
 ACT.aexDraftX=()=>ask('למחוק את הטיוטה?',()=>{X.draft=null;lsSet('draft',null);rerender()},'כן, מחק');
 function build(d){const out=[];
  for(let i=0;i<d.lines.length;i++){const l=d.lines[i],k='מוצר '+(i+1)+': ';
@@ -185,8 +194,9 @@ ACT.aexQty=el=>{const id=el.dataset.id,d=getC(id);if(!d)return;dlg(`<h3>שינו
 FRM.aexQtyF=f=>{const x=fd(f),d=getC(x.id);if(!d)return;const ch=[];
  for(let i=0;i<d.req.lines.length;i++){const q=parseInt(x['q'+i],10);if(!(String(q)===String(x['q'+i]).trim()&&q>=1&&q<=999))return toast('כמות: מספר שלם 1 עד 999');if(q!==d.req.lines[i].qty)ch.push({i,qty:q})}
  if(!ch.length)return closeDlg();closeDlg();guard(null,()=>act(x.id,{act:'qty',lines:ch},'הכמות עודכנה'))};
+const pnOf=pid=>{const p=pid&&prods().find(q=>q.id===pid);return p?p.name:''};
 ACT.aexAgain=el=>{const d=getC(el.dataset.id);if(!d)return;
- X.draft={reqId:rid(),br:d.req.br&&d.req.br!=='_'?d.req.br:'',note:'',lines:d.req.lines.map(l=>({n:l.n||'',url:l.url||'',var:l.var||'',qty:String(l.qty),unit:String(Math.round(l.unit)/100),stock:!!l.stock,pn:'',pid:l.pid||''}))};saveDraft();go('aexNew')};
+ X.draft={reqId:rid(),br:d.req.br&&d.req.br!=='_'?d.req.br:'',note:'',lines:d.req.lines.map(l=>({n:l.n||'',url:l.url||'',var:l.var||'',qty:String(l.qty),unit:String(Math.round(l.unit)/100),stock:!!l.stock,pn:pnOf(l.pid),pid:l.pid||''}))};saveDraft();go('aexNew')};
 
 /* ---------- תשלום ו"בוצעה קנייה?" ---------- */
 async function pay(id,idx){const d=getC(id);if(!d)return;
@@ -236,10 +246,13 @@ ACT.aexOpen=el=>{window.aexReqOpen(el.dataset.id)};
 /* התראה (k:'aex') ו"נדחה/אושר" מהמרכז: פותחים את הבקשה */
 window.aexReqOpen=id=>{if(!on()||!/^[A-Za-z0-9_-]{8,40}$/.test(String(id||'')))return;delete X.cards[id];go('aexC',String(id))};
 
+/* ---------- מלאי חסר (שלב G2: aex-stock.js) – כמות התראות פתוחות לכפתור בבית ---------- */
+async function loadLq(){if(X.lqLd||!can()||typeof V.lowqL!=='function'||Date.now()-X.lqAt<60000)return;X.lqLd=1;X.lqAt=Date.now();
+ try{const r=await fnCall('lowqList',{});X.lq=(r.L||[]).length}catch(e){X.lq=null}X.lqLd=0;reV(/^home$/)}
 /* ---------- כניסות: מסך הבית ומסך הרכש ---------- */
 const entryH=cls=>`<button class="${cls||'btn g w'}" style="margin-top:12px" data-a="aexGo">אליאקספרס – בקשות קנייה</button>`;
 {const h=V.home;if(h)V.home=function(){const r=h.apply(this,arguments);try{if(on()){if(!X.me&&!X.meLd&&!X.meErr)loadMe();
-  if(can()&&r&&typeof r.h==='string'){const c=entryH('btn g w');if(/<div class="chips hacts"/.test(r.h))r.h=r.h.replace(/(<div class="chips hacts")/,()=>c+'<div class="chips hacts"');else r.h+=c}}}catch(e){}return r}}
+  if(can()&&r&&typeof r.h==='string'){loadLq();const c=entryH('btn g w')+(X.lq>0?`<button class="btn g w" style="margin-top:8px" data-a="go" data-v="lowqL">מלאי חסר (${X.lq})</button>`:'');if(/<div class="chips hacts"/.test(r.h))r.h=r.h.replace(/(<div class="chips hacts")/,()=>c+'<div class="chips hacts"');else r.h+=c}}}catch(e){}return r}}
 {const f=V.poL;if(f)V.poL=function(arg){const r=f.apply(this,arguments);try{if(!arg&&on()){if(!X.me&&!X.meLd&&!X.meErr)loadMe();if(can()&&r&&typeof r.h==='string'&&!r.h.includes('data-a="aexGo"'))r.h=entryH('btn g s w').replace('margin-top:12px','margin-bottom:8px')+r.h}}catch(e){}return r}}
-window.AexReq={reset:()=>{X.me=null;X.meErr='';X.L=null;X.Lerr='';X.cards={};X.w=null;X.draft=null;X.flt='all'},money,toAg,build,verdict,estOf,trkUrl,urlOk,state:X};
+window.AexReq={reset:()=>{X.me=null;X.meErr='';X.L=null;X.Lerr='';X.cards={};X.w=null;X.draft=null;X.lq=null;X.lqAt=0;X.catTried=0;X.flt='all'},money,toAg,build,verdict,estOf,trkUrl,urlOk,state:X};
 })();

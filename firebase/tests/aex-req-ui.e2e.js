@@ -46,8 +46,11 @@ async function run() {
       if (n === 'aexDone') { window.__reqs[d.id].st = 'done'; return { ok: true, id: d.id }; }
       if (n === 'aexAct') { const m = { ok: 'ok', rej: 'rej', cx: 'cx', none: 'ok', qty: window.__reqs[d.id].st }; window.__reqs[d.id].st = m[d.act]; return { ok: true }; }
       if (n === 'aexShip') { window.__sh = { st: d.st || 'way', tn: d.tn || 'LP0012345678CN' }; return { ok: true }; }
+      if (n === 'lowqList') return { L: [{ id: 'q1' }, { id: 'q2' }], mgr: false };
       return {};
     };
+    window.__ox = window.__ox || {}; window.__loaded = 0;
+    window.__oxLoadAll = async () => { window.__loaded++; window.__ox.P = [{ id: 'p1', name: 'כבל USB' }, { id: 'p2', name: 'מגן' }]; };
     // תוסף התשלום מדומה: AexBrowser.avail / open
     AexBrowser.avail = () => true;
     AexBrowser.open = async (u) => { window.AexBrowserOpened.push(u); return { closed: true, order: true, seen: [] }; };
@@ -164,6 +167,20 @@ async function run() {
   assert.equal(await page.inputValue('input[name=qty0]'), '2');
   assert.equal(await page.inputValue('input[name=unit0]'), '10');
 
+  // pid נשמר ב"הזמן שוב" ו-aexNewReq; קטלוג נטען לבד
+  await page.evaluate(() => { window.AexReq.state.draft = null; window.aexNewReq([{ n: 'כבל', qty: 2, unit: 1000, stock: true, pid: 'p1' }], {}); });
+  await page.waitForSelector('#aexF');
+  await page.waitForFunction(() => window.__loaded === 1);
+  assert.equal(await page.inputValue('input[name=pn0]'), 'כבל USB');
+  await page.fill('input[name=n0]', 'כבל');
+  await page.fill('input[name=url0]', 'https://www.aliexpress.com/item/1.html');
+  assert.equal(await page.evaluate(() => window.AexReq.state.draft.lines[0].pid), 'p1', 'pid נשמר');
+  await page.fill('input[name=pn0]', '');
+  assert.equal(await page.evaluate(() => window.AexReq.state.draft.lines[0].pid), '', 'ריקון בחירה מנקה');
+  await page.evaluate(() => { window.AexReq.state.draft = null; localStorage.clear(); NAV = [{ v: 'home' }]; render(0); });
+  await page.waitForFunction(() => window.AexReq.state.lq === 2);
+  await page.evaluate(() => render(0));
+  assert.match(await page.textContent('#main'), /מלאי חסר \(2\)/);
   // מנהל: מרכז האישורים, אישור / דחייה
   await page.evaluate(() => { SY.role = 'admin'; SY.uid = 'm1'; window.__me = { on: true, mgr: true, lv: 'free', noAprMax: 50000, month: '2026-12', used: 0 }; window.AexReq.reset(); window.AexReq.state.draft = null; localStorage.clear(); });
   const hub = await page.evaluate(async () => { window.AexReq.state.me = await fnCall('aexMe', {}); window.__secAexH(); await new Promise((r) => setTimeout(r, 300)); return window.__secAexH(); });
