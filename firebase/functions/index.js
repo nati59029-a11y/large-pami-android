@@ -402,6 +402,8 @@ Object.assign(exports, require('./grp-plus'));
 Object.assign(exports, require('./tasks-push'));
 // אישור חוסרים (27.11.2026): hsPush / hsPushB – התראה למנהלים ולעובדים עם hsA על חוסר חדש שממתין לאישור (st 'pend'). בלי שליחה בשבת ובחג (hs-push.js). לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./hs-push'));
+// מלאי חסר (אליאקספרס סבב 1 שלב G1, 21.12.2026): lowqPush / lowqPushB – התראה כשמכירה בקופה חצתה את המינימום; lowqList / lowqDone. lowq-push.js
+Object.assign(exports, require('./lowq-push'));
 // דיווח יומי (16.11.2026): drSubmit, drMgr, drSetCfg (מנהל), drSetCap (מנהל־על), drRemind (מתוזמנת, us-central1 בלבד). daily-rep.js + lib/dr-core.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./daily-rep'));
 // קופה (POS) שלב 0 (17.11.2026): posCfg, posCfgSet (מנהל / מנהל־על), posDev (קופות: הוספה, רישום מכשיר, פרישה, השבתה), posSale (שלד מכירה עם reqId).

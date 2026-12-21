@@ -41,6 +41,7 @@ const K = require('./lib/pos-core');
 const ARD = require('./lib/ar-doc');
 const D = require('./pos-doc')._core;
 const EC = require('./lib/pos-ecode');
+const SM = require('./lib/stock-min');
 
 // ---------- הגדרות (מדומה עד ש4) ----------
 // השמות והערכים – האפיון הסופי, פרק 2 (ערך לעסק הנוכחי).
@@ -680,6 +681,15 @@ async function saleIn(request) {
     const byPid = {};
     for (const l of co.lines) if (l.pid && prods[l.pid]) byPid[l.pid] = (byPid[l.pid] || 0) + l.qty;
     for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q), upd: now }); // upd – סנכרון האתר (החלטה 14)
+    // G1 (21.12.2026): התראת מלאי חסר – רק כשהמכירה חצתה את המינימום (lib/stock-min.js). מזהה קבוע lowq/{pid}_{br} = בלי כפילויות.
+    // בלי קריאות נוספות בטרנזקציה ובלי push כאן (הטריגר lowq-push.js שולח). inv.minAlert 'off' – כבוי
+    const minAl = cfg['inv.minAlert'];
+    if (minAl !== 'off') {
+      for (const [pid, q] of Object.entries(byPid)) {
+        const lw = SM.lowOf(prods[pid], br, q);
+        if (lw) tx.set(db.doc(`lowq/${pid}_${br}`), { pid, br, n: String(prods[pid].name || '').slice(0, 80), q: lw.q, min: lw.min, st: 'open', at: now, push: minAl === 'push', sale: id });
+      }
+    }
     tx.update(dref, { lastSeq: seq, lastSync: now });
     const out = Object.assign({ id, seq, gross, paid: cl.paid, chg, debt, docs, warn }, rnd ? { rnd } : {}, sellerF(sel));
     tx.set(mark, { kind: 'sale', sale: id, seq, gross, at: now, res: out });
@@ -883,8 +893,9 @@ async function retIn(request) {
   const sel = op === 'do' ? await sellerIn(db, who, Object.assign({}, input, { soldAt: now }), now) : null; // החזרה נרשמת עכשיו (אין soldAt)
   const dref = db.doc('posdev/' + input.dev);
   const sref = withSale ? db.doc('possale/' + input.sale) : null;
-  let res;
+  let res, upLow = null;
   await serial(who.bizId + '/' + input.dev, () => runTx(db, async (tx) => {
+    upLow = null;
     const reads = [dref].concat(mark ? [mark] : [], sref ? [sref] : [], apRefs);
     const sn = await tx.getAll(...reads);
     const ds = sn[0], ms = mark ? sn[1] : null, ss = sref ? sn[mark ? 2 : 1] : null;
@@ -1004,7 +1015,7 @@ async function retIn(request) {
       tx.update(sref, { retQty: rq, retAmt: ra, retByM: bm, rets: FieldValue.arrayUnion(rid), retSt: all ? 'all' : 'part', upd: now });
     }
     // מלאי: תקין חוזר למלאי; פגום – רק רישום (ב ה5)
-    if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) }, upd: now }, { merge: true }); } } // upd – סנכרון האתר (החלטה 14)
+    if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) }, upd: now }, { merge: true }); } upLow = { pids: Object.keys(byPid), br }; } // upd – סנכרון האתר (החלטה 14)
     const doc = Object.assign({ id: rid, reqId: input.reqId, dev: input.dev, br, src: withSale ? 'sale' : 'noRcpt', lines: rl, amt: R, debtOff: plan.debtOff, refunds,
       why, cond, tag: input.tag === true, dmg, by: who.uid, at: now, doc: cr.id, docs: [cr] }, sale ? { sale: input.sale, cust: custId || '' } : {}, apUsed.length ? { aps: apUsed.map(apPub) } : {},
     vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {}, sellerF(sel));
@@ -1017,6 +1028,8 @@ async function retIn(request) {
     tx.set(mark, { kind: 'ret', ret: rid, at: now, res: out });
     res = Object.assign({ ok: true }, out);
   }));
+  // G1: המלאי חזר – סגירת התראת מלאי חסר פתוחה (אחרי שההחזרה נשמרה; כשל כאן לא מכשיל את ההחזרה)
+  if (upLow && upLow.pids.length) { try { await SM.closeUp(db, upLow.pids, upLow.br, 'posret'); } catch (e) { logger.warn('posReturn: lowq close failed', { name: e && e.name, code: e && e.code }); } }
   return res;
 }
 // קוד כרטיס / פתק: 12 ספרות (פחות מ-13 – לעולם לא נראה כמו מספר כרטיס אשראי). קידומת bc.prefixes.gift ('98')

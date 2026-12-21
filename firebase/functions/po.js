@@ -231,9 +231,9 @@ async function poRecv(request) {
   const db = T.tdb();
   const ref = db.doc('po/' + id);
   const mark = db.doc(`po/${id}/rv/${reqId}`);
-  let res = null;
+  let res = null, upLow = null;
   await db.runTransaction(async (tx) => {
-    res = null;
+    res = null; upLow = null;
     const now = Date.now();
     const [s, m, cfg] = await tx.getAll(ref, mark, db.doc('ordcfg/main'));
     access(w, s.exists ? s.data() : null);
@@ -298,8 +298,11 @@ async function poRecv(request) {
     const dd = rows.filter((r) => r.dq || r.dp).map((r) => `${r.n}: ${r.dq ? (r.dq > 0 ? 'עודף ' : 'חסר ') + Math.abs(r.dq) : ''}${r.dq && r.dp ? ', ' : ''}${r.dp ? 'מחיר ' + (r.dp > 0 ? '+' : '') + r.dp : ''}`);
     tx.set(logRef(db, id), logData(w, 'recv', `נקלטו ${rows.length} שורות${inv ? ' · חשבונית ' + inv : ''} · ${ST_HE[st]}${dd.length ? ' · הפרשים: ' + dd.join('; ') : ''}`, now));
     res = { ok: true, id, st, rows, rq: reqId, dup: false };
+    upLow = { pids: [...addQ.keys()], br };
     tx.set(mark, Object.assign({ t: now, by: w.uid, name: w.name, lines: rows, r: { st, rows, rq: reqId } }, inv ? { inv } : {}));
   });
+  // G1 (21.12.2026): הקליטה העלתה את המלאי – סגירת התראת מלאי חסר פתוחה (lib/stock-min.js). כשל כאן לא מכשיל את הקליטה
+  if (upLow && upLow.pids.length) { try { await require('./lib/stock-min').closeUp(db, upLow.pids, upLow.br, 'poRecv'); } catch (e) { logger.warn('poRecv: lowq close failed', { name: e && e.name, code: e && e.code }); } }
   return res;
 }
 
