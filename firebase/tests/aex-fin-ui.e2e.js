@@ -45,7 +45,7 @@ async function run() {
         if (d.op === 'nohave') { const x = window.__led.find((y) => y.id === d.id); if (!(x.st === 'man' && x.why === 'rel' && x.relMine)) return { st: x.st }; x.st = 'new'; delete x.why; delete x.relMine; return { st: 'new' }; }
         if (d.op === 'retry') { window.__led.forEach((x) => { if (x.st === 'man') { x.st = 'new'; delete x.why; } }); return { n: 1 }; }
       }
-      if (n === 'poGet') return { po: { id: d.id, no: 7, st: 'part', sup: { id: 'sAex', name: 'אליאקספרס' }, br: '_', lines: [{ pid: 'p1', n: 'מעמד', qty: 2, unit: 'pk', f: 1, got: 1 }], ext: { src: 'aex', o: 'r3cccccccc', no: 'AB12345678', li: [0], lc: [5115] } }, log: [], rv: [], mgr: true };
+      if (n === 'poGet') return { po: { id: d.id, no: 7, st: 'part', sup: { id: 'sAex', name: 'אליאקספרס' }, br: '_', lines: [{ pid: 'p1', n: 'מעמד', qty: 2, unit: 'pk', f: 1, got: 1 }], ext: { src: 'aex', o: 'r3cccccccc', no: 'AB12345678', li: [0], lc: [5115] } }, log: [], rv: [], mgr: true, rt: window.__rt };
       return {};
     };
     window.__oxLoadAll = async () => {};
@@ -109,10 +109,18 @@ async function run() {
   const t2 = await main();
   assert.match(t2, /נרשם בהוצאות ✓/);
   assert.match(t2, /לא נרשם בהוצאות – לא נבחר ספק/);
+  await page.evaluate(() => { window.__rt = { t: [1], nc: [0] }; });
   await page.click('[data-a=aexRcv]');
   await page.waitForFunction(() => cur().v === 'poRcv');
   await page.waitForFunction(() => /עלות נחיתה/.test(document.getElementById('main').textContent));
   assert.match((await main()).replace(/[\u200e\u200f\u202a-\u202e\u00a0]/g, ""), /עלות נחיתה 51\.15\s*₪ ליחידה/);
+  // שלב 5: פגום – מוצג בלבד; "לא הגיע" / "חסר" – גם יורד מהכמות המוצעת
+  assert.match(await main(), /1 יח' בהחזרה/);
+  assert.equal(await page.inputValue('input[data-i=poRq]'), '1');
+  await page.evaluate(() => { window.__rt = { t: [1], nc: [1] }; ACT.poRcvGo({ dataset: { id: cur().arg } }); });
+  await page.waitForFunction(() => { const i = document.querySelector('input[data-i=poRq]'); return i && i.value === '0'; });
+  await page.click('[data-a=poRall]');
+  assert.equal(await page.inputValue('input[data-i=poRq]'), '0');
   await shot('aex-fin-rcv.png');
 
   // --- רישום בהוצאות (aex-ledger.js): שורה לכל מוצר, זיכוי בסכום שלילי, בלי כפילות; בלי ספק – "לא נרשם" ---

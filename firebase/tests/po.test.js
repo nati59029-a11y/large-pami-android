@@ -179,6 +179,21 @@ describe('הזמנת רכש – קליטת סחורה', () => {
   });
 });
 
+describe('הזמנת רכש מאליאקספרס – יחידות בהחזרה', () => {
+  it('poGet מחזיר rt לפי ext.li (נדחתה לא נספרת; nc – רק "לא הגיע" / "חסר בחבילה"); הזמנה רגילה – בלי rt; ההזמנה השמורה לא משתנה', async () => {
+    const id = (await ok(mk())).id;
+    assert.equal((await ok(call('poGet', E1, { id }))).rt, undefined);
+    const r = (i, qty, why, st) => ({ k: 'k' + rid(), i, qty, why, st: st || 'open' });
+    await prep(async (d) => {
+      await d.doc(`b/${A}/po/${id}`).update({ ext: { src: 'aex', o: 'aexo1', li: [2, 0], lc: [1, 1] } });
+      await d.doc(`b/${A}/aexo/aexo1`).set({ ret: [r(2, 2, 'nar'), r(2, 1, 'dmg', 'sent'), r(2, 5, 'miss', 'rej'), r(0, 1, 'miss', 'cr'), r(0, 3, 'wrong'), r(1, 4, 'nar')] });
+    });
+    const before = await po(id);
+    assert.deepEqual((await ok(call('poGet', E1, { id }))).rt, { t: [3, 4], nc: [2, 1] });
+    assert.deepEqual(await po(id), before);
+  });
+});
+
 describe('הצעות להשלמת מלאי ורף מינימום', () => {
   it('מתחת לרף (סניף / כללי) או חוסר להזמנות פתוחות; כמות מומלצת פחות מה שכבר בהזמנת רכש פתוחה; ספקים ומחיר אחרון', async () => {
     await ok(call('poMin', E1, { pid: 'pB', br: 'br1', min: 12 }));
