@@ -77,12 +77,12 @@ ACT.aexGo=()=>{if(!on())return;go('aex')};
 
 /* ---------- בקשה חדשה ---------- */
 const emptyLine=()=>({n:'',url:'',var:'',qty:'1',unit:'',stock:false,pn:'',pid:'',cat:'',cb:'',cn:''});
-/* סוגי מוצרים (aexMe.ty). cat = שם הסוג; cb = מי בחר: pre / kw / ai / me (המשתמש – לא נדרס); cn = השם/הקישור שעבורו הוצע */
+/* סוגי מוצרים (aexMe.ty). cat = שם הסוג; cb = מי בחר: pre / kw / ai / prev (הקנייה הקודמת) / me (המשתמש – לא נדרס); cn = השם/הקישור שעבורו הוצע */
 const tys=()=>X.me&&Array.isArray(X.me.ty)?X.me.ty:[];
 const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
 function tyGuess(n,ty){const s=norm(n);if(!s)return'';for(const t of ty||[])for(const k of t.kw||[]){const w=norm(k);if(w.length>=2&&s.includes(w))return t.n}return''}
 const preCat=l=>{try{const L=X.me&&Array.isArray(X.me.pre)?X.me.pre:[],u=String(l.url||'').trim(),e=u&&L.find(x=>x.url===u&&x.cat);return e&&tys().some(t=>t.n===e.cat)?e.cat:''}catch(e){return''}};
-const CBN={pre:'לפי המוצר המאושר מראש',kw:'לפי מילת זיהוי',ai:'הצעה של בינה מלאכותית'};
+const CBN={pre:'לפי המוצר המאושר מראש',kw:'לפי מילת זיהוי',ai:'הצעה של בינה מלאכותית',prev:'מהקנייה הקודמת'};
 function setCat(i,t,cb){const l=X.draft&&X.draft.lines[i];if(!l||l.cb==='me')return;l.cat=t;l.cb=t?cb:'';saveDraft();
  const f=cur0(),sl=f&&f.querySelector('select[name="cat'+i+'"]'),nt=f&&f.querySelector('[data-aexcb="'+i+'"]');if(sl)sl.value=t;if(nt)nt.textContent=t&&CBN[cb]?'הוצע אוטומטית – '+CBN[cb]+'. אפשר לשנות.':''}
 /* הצעה לשורה i אחרי שינוי שם / קישור: מאושר מראש ← מילת זיהוי (במכשיר) ← בינה מלאכותית (בשרת, רק שם המוצר) ← ריק */
@@ -90,6 +90,9 @@ async function sugCat(i){const l=X.draft&&X.draft.lines[i],ty=tys();if(!l||!ty.l
  let t=preCat(l);if(t)return setCat(i,t,'pre');t=tyGuess(l.n,ty);if(t)return setCat(i,t,'kw');
  if(!String(l.n).trim()||!X.me.tyAi||offline())return setCat(i,'','');
  try{const r=await fnCall('aexMe',{sug:[String(l.n).trim().slice(0,120)]}),s=r&&r.sug&&r.sug[0];const l2=X.draft&&X.draft.lines[i];if(l2!==l||l.cn!==key)return;setCat(i,s&&s.t&&ty.some(x=>x.n===s.t)?s.t:'',s&&s.by||'')}catch(e){/* בלי הצעה – "ללא סוג" */}}
+/* "הזמן שוב" / "להזמין שוב": שורות עם fc – הסוג הקודם נשמר אם הוא עדיין ברשימה, ואחרת רצה ההצעה הרגילה. רץ בציור הטופס, כש-aexMe כבר נטען */
+function fillCats(d){const ty=tys(),todo=[];d.lines.forEach((l,i)=>{if(!l.fc)return;delete l.fc;
+ if(l.cat&&ty.some(t=>t.n===l.cat)){l.cb='prev';l.cn=l.url+'|'+l.n}else{l.cat='';l.cb='';l.cn='';todo.push(i)}});saveDraft();todo.forEach(i=>sugCat(i))}
 const newDraft=()=>({reqId:rid(),br:'',note:'',lines:[emptyLine()]});
 const saveDraft=()=>{if(X.draft)lsSet('draft',X.draft)};
 const prods=()=>{try{return(window.__ox&&Array.isArray(__ox.P)?__ox.P:[])}catch(e){return[]}};
@@ -110,7 +113,7 @@ function verdict(d){const m=X.me,est=estOf(d);if(!m||!est)return'';const maxU=Ma
  else t='בתוך התקרה – אפשר לשלם מיד';
  return`סה"כ מוצהר: ${money(est)} · ${t} (התצוגה להערכה בלבד, השרת מחליט)`}
 V.aexNew=()=>{const T='בקשה חדשה',g=gate(T);if(g)return g;
- if(!X.draft)X.draft=lsGet('draft')||newDraft();const d=X.draft;if(d.lines.some(l=>l.stock))ensureCat();const brs=(typeof brList==='function'?brList():[]),P=prods(),TY=tys();
+ if(!X.draft)X.draft=lsGet('draft')||newDraft();const d=X.draft;if(d.lines.some(l=>l.stock))ensureCat();if(d.lines.some(l=>l.fc))fillCats(d);const brs=(typeof brList==='function'?brList():[]),P=prods(),TY=tys();
  const line=(l,i)=>`<div class="card" data-aexl="${i}"><div class="row" style="justify-content:space-between"><b>מוצר ${i+1}</b>${d.lines.length>1?`<button type="button" class="btn s g" data-a="aexDel" data-i="${i}">הסר</button>`:''}</div>
  <label class="f"><span>קישור למוצר באליאקספרס</span><input name="url${i}" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://www.aliexpress.com/item/..." value="${esc(l.url)}"></label>
  <label class="f"><span>שם המוצר</span><input name="n${i}" maxlength="120" autocomplete="off" value="${esc(l.n)}"></label>
@@ -143,7 +146,7 @@ document.addEventListener('change',e=>{const t=e.target,f=t&&t.closest&&t.closes
 document.addEventListener('change',e=>{const t=e.target,f=t&&t.closest&&t.closest('#aexF'),m=/^cat(\d+)$/.exec(t&&t.name||'');if(!f||!X.draft||!m)return;try{readForm(f);const nt=f.querySelector('[data-aexcb="'+m[1]+'"]');if(nt)nt.textContent=''}catch(x){}});
 /* כניסה רשמית לטופס בקשה ממולא (שלב G2 "להזמין שוב"): lines [{n,url,var,qty,unit (אגורות),stock,pn,pid}], opts {br} */
 window.aexNewReq=(lines,o)=>{if(!on()||!Array.isArray(lines)||!lines.length)return false;o=o||{};
- X.draft={reqId:rid(),br:o.br&&o.br!=='_'?o.br:'',note:'',lines:lines.slice(0,30).map(l=>({n:String(l.n||'').slice(0,120),url:l.url||'',var:l.var||'',qty:String(l.qty||1),unit:l.unit>0?String(Math.round(l.unit)/100):'',stock:!!l.stock,pn:l.pn||pnOf(l.pid),pid:l.pid||''}))};
+ X.draft={reqId:rid(),br:o.br&&o.br!=='_'?o.br:'',note:'',lines:lines.slice(0,30).map(l=>({n:String(l.n||'').slice(0,120),url:l.url||'',var:l.var||'',qty:String(l.qty||1),unit:l.unit>0?String(Math.round(l.unit)/100):'',stock:!!l.stock,pn:l.pn||pnOf(l.pid),pid:l.pid||'',cat:l.cat||'',fc:1}))};
  saveDraft();go('aexNew');return true};
 ACT.aexDraftX=()=>ask('למחוק את הטיוטה?',()=>{X.draft=null;lsSet('draft',null);rerender()},'כן, מחק');
 function build(d){const out=[];
@@ -250,7 +253,7 @@ FRM.aexQtyF=f=>{const x=fd(f),d=getC(x.id);if(!d)return;const ch=[];
  if(!ch.length)return closeDlg();closeDlg();guard(null,()=>act(x.id,{act:'qty',lines:ch},'הכמות עודכנה'))};
 const pnOf=pid=>{const p=pid&&prods().find(q=>q.id===pid);return p?p.name:''};
 ACT.aexAgain=el=>{const d=getC(el.dataset.id);if(!d)return;
- X.draft={reqId:rid(),br:d.req.br&&d.req.br!=='_'?d.req.br:'',note:'',lines:d.req.lines.map(l=>({n:l.n||'',url:l.url||'',var:l.var||'',qty:String(l.qty),unit:String(Math.round(l.unit)/100),stock:!!l.stock,pn:pnOf(l.pid),pid:l.pid||''}))};saveDraft();go('aexNew')};
+ X.draft={reqId:rid(),br:d.req.br&&d.req.br!=='_'?d.req.br:'',note:'',lines:d.req.lines.map(l=>({n:l.n||'',url:l.url||'',var:l.var||'',qty:String(l.qty),unit:String(Math.round(l.unit)/100),stock:!!l.stock,pn:pnOf(l.pid),pid:l.pid||'',cat:l.cat||'',fc:1}))};saveDraft();go('aexNew')};
 
 /* ---------- תשלום ו"בוצעה קנייה?" ---------- */
 async function pay(id,idx){const d=getC(id);if(!d)return;

@@ -34,7 +34,7 @@ async function run() {
       if (n === 'aexMe') return me;
       const qx = (r) => (window.__v ? { qo: r.qo || null, qn: (r.q || []).length, pre: !!r.pre } : {});
       if (n === 'aexList') return { L: Object.entries(window.__reqs).filter(([, r]) => !d.st || r.st === d.st).map(([id, r]) => Object.assign({ id, st: r.st, by: r.by, byName: 'דנה', br: '_', n: r.n, cnt: 1, est: 3000, at: now }, qx(r))), mgr: me.mgr };
-      if (n === 'aexGet') { const r = window.__reqs[d.id]; return { req: Object.assign({ id: d.id, byName: 'דנה', br: '_', est: 3000, apr: 3000, at: now, lines: [{ n: r.n, url: ITEM, qty: 2, unit: 1500, est: 3000 }] }, r), ord: r.st === 'done' ? { id: d.id, lines: [{ n: r.n, qty: 2, amt: 3101, sh: { st: 'ord' } }], h: [] } : null, log: [], mgr: me.mgr }; }
+      if (n === 'aexGet') { const r = window.__reqs[d.id]; return { req: Object.assign({ id: d.id, byName: 'דנה', br: '_', est: 3000, apr: 3000, at: now, lines: [{ n: r.n, url: ITEM, qty: 2, unit: 1500, est: 3000, cat: r.cat }] }, r), ord: r.st === 'done' ? { id: d.id, lines: [{ n: r.n, qty: 2, amt: 3101, sh: { st: 'ord' } }], h: [] } : null, log: [], mgr: me.mgr }; }
       if (n === 'aexAct') { const r = window.__reqs[d.id]; r.q = (r.q || []).concat({ name: SY.name, mgr: me.mgr, t: Date.now(), msg: d.msg }); r.qo = me.mgr ? 'emp' : 'mgr'; return { ok: true }; }
       if (n === 'aexCfgGet') return { pre: window.__pre, ty: window.__ty, canSet: true };
       if (n === 'aexUsers') return { cfg: { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20 }, rows: [], canSet: true };
@@ -154,6 +154,32 @@ async function run() {
   await page.press('input[name=n0]', 'Tab');
   assert.equal(await page.inputValue('select[name=cat0]'), 'אריזות');
   await shot('aex-r2-new-cat.png');
+
+  // "הזמן שוב": סוג קודם שעדיין ברשימה עובר לשורה; סוג שהוסר – רצה ההצעה האוטומטית
+  for (const [cat, want, from] of [['כלים', 'כלים', /מהקנייה הקודמת/], ['סוג ישן', 'אריזות', /לפי המוצר המאושר מראש/]]) {
+    await page.evaluate((c) => { window.__reqs.r4dddddddd.cat = c; window.AexReq.state.cards = {}; }, cat);
+    await open('r4dddddddd');
+    await page.click('[data-a=aexAgain]');
+    await page.waitForSelector('#aexF');
+    assert.equal(await page.inputValue('select[name=cat0]'), want);
+    assert.match(await page.textContent('[data-aexcb="0"]'), from);
+  }
+  await shot('aex-r2-again-cat.png');
+  // "להזמין שוב" (aexNewReq), גם לפני ש-aexMe נטען: סוג קודם / מילת זיהוי / בינה מלאכותית
+  await as('worker');
+  await page.evaluate(() => {
+    const f = window.fnCall;
+    window.fnCall = async (n, d) => (n === 'aexMe' && d.sug ? { sug: [{ t: 'כלים', by: 'ai' }] } : Object.assign(await f(n, d), n === 'aexMe' ? { tyAi: true } : {}));
+    window.AexReq.reset();
+    const u = (x) => 'https://www.aliexpress.com/item/100500999000' + x + '.html';
+    window.aexNewReq([{ n: 'כבל', url: u(1), qty: 1, unit: 100, cat: 'כלים' }, { n: 'שקית נייר', url: u(2), qty: 1, unit: 100 }, { n: 'דבר אחר', url: u(3), qty: 1, unit: 100, cat: 'סוג ישן' }]);
+  });
+  await page.waitForFunction(() => { const s = document.querySelector('select[name=cat2]'); return !!s && s.value === 'כלים'; });
+  assert.equal(await page.inputValue('select[name=cat0]'), 'כלים');
+  assert.equal(await page.inputValue('select[name=cat1]'), 'אריזות');
+  assert.match(await page.textContent('[data-aexcb="0"]'), /מהקנייה הקודמת/);
+  assert.match(await page.textContent('[data-aexcb="1"]'), /מילת זיהוי/);
+  assert.match(await page.textContent('[data-aexcb="2"]'), /בינה מלאכותית/);
 
   // שרת ישן (בלי v) – שום דבר חדש
   await page.evaluate(() => { window.__v = 0; });
