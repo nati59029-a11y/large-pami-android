@@ -134,7 +134,7 @@ ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=
    try{const u=await fnCall('updateOrder',Object.assign({id,items},r&&typeof r.upd==='number'?{ver:r.upd}:{}));if(u&&u.warn&&u.warn.length)setTimeout(()=>toast('שים לב: אין מספיק במלאי – '+u.warn.map(w=>w.n).join(', ')),2700)}
    catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);s.err=(e&&e.message||'הפעולה נכשלה')+' – השינויים במוצרים לא נשמרו. תקנו ולחצו שוב "סיום וסיכום".';toast(s.err);rerender();return}}
   delete PS[id];await after(id);
-  if(r&&r.q){toast(bf?'הסימון נשמר במכשיר. החשבונית תופק אחרי שיהיה חיבור':'הסימון נשמר במכשיר – יישלח כשיהיה חיבור');if(r.st==='ok'||bf)back();else rerender()}
+  if(r&&r.q){toast('הסימון נשמר במכשיר – יישלח כשיהיה חיבור');if(r.st==='ok'||bf)back();else rerender();if(bf&&!s.l.some(x=>x.act==='rep'))go('oxInvPv',id)}
   else if(bf&&!s.l.some(x=>x.act==='rep')){back();go('oxInvPv',id)}
   else if(r&&r.st==='ok'){toast('הכול במלאי – אפשר להמשיך');back()}else rerender();
   if(SOQ.length&&typeof window.hsAskSo==='function')try{window.hsAskSo(ordOf(id)||o,SOQ)}catch(e){}}
@@ -240,6 +240,8 @@ const ilsA=a=>ils(a/100);
 V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
  const o=ordOf(id);if(!o)return{t:T,h:'<div class="empty">ההזמנה לא נמצאה</div>'};
  if(o.inv)return{t:T,s:'#'+o.no,h:`<div class="empty">להזמנה כבר יש חשבונית (#${esc(o.inv.no)})</div><button type="button" class="btn g w" data-a="oxPvX">חזרה להזמנה</button>`};
+ if(OXQ.has(id,'orderFin'))return{t:T,s:'#'+o.no,h:'<div class="empty">הפקת החשבונית ממתינה לחיבור לאינטרנט. היא תופק ותישלח ללקוח לבד.</div><button type="button" class="btn g w" data-a="oxPvX" data-id="'+esc(id)+'">חזרה להזמנה</button>'};
+ if(OXQ.off()&&!(PV[id]&&PV[id].r))return{t:T,s:'#'+o.no,h:`<div class="card"><b>#${esc(o.no)} · ${esc((o.cust||{}).name||'')}</b><p style="margin:6px 0 0">סה״כ: <b class="amt">${ils(o.gross!=null?o.gross:o.total)}</b></p><p class="note" style="margin:6px 0 0">אין אינטרנט, ולכן אי אפשר להציג את החשבונית. אפשר לשמור את ההפקה: כשיהיה חיבור החשבונית תופק ותישלח ללקוח לבד. אם הסכום ייצא שונה, היא לא תופק בלי אישור שלך.</p></div><button type="button" class="btn w" data-a="oxPvLater" data-id="${esc(id)}" style="margin-top:8px">להפיק כשיהיה אינטרנט</button><button type="button" class="btn g w" style="margin-top:6px" data-a="oxPvX" data-id="${esc(id)}">חזרה להזמנה</button>`};
  const P=PV[id];if(!P||(!P.r&&!P.busy&&!P.err)){pvLoad(id);return{t:T,s:'#'+o.no,h:'<div class="empty">מכין תצוגה מקדימה…</div>'}}
  if(!P.r)return{t:T,s:'#'+o.no,h:P.busy?'<div class="empty">מכין תצוגה מקדימה…</div>':`<div class="card"><p class="note" style="color:var(--bad)">${esc(P.err)}</p></div><button type="button" class="btn g w" data-a="oxPvRe" data-id="${esc(id)}">נסה שוב</button><button type="button" class="btn g w" style="margin-top:6px" data-a="oxPvX">חזרה להזמנה</button>`};
  const r=P.r,M=pvMgr(),c=o.cust||{},vmT=r.vm==='ex'?'לפני מע"מ':'כולל מע"מ';
@@ -277,6 +279,7 @@ function pvEdit(P){const L=[];for(const l of P.lines){const q=num(l.q),p=num(l.p
  const e={lines:L};if(pvMgr()){const d=String(P.disc==null?'':P.disc).trim();const dv=d===''?0:num(d);if(!(dv>=0&&dv<=100))throw new Error('הנחה: אחוז בין 0 ל-100');e.disc=dv}return e}
 ACT.oxPvRe=el=>{const id=el.dataset.id,P=PV[id];if(!P||!P.r){delete PV[id];pvLoad(id);return}let e;try{e=pvEdit(P)}catch(x){return toast(x.message)}pvLoad(id,e)};
 ACT.oxPvShow=async el=>{const P=pvP(el);if(!P)return;const du='data:application/pdf;base64,'+P.r.b64;try{if(typeof pdfView==='function'&&await pdfView(du,'תצוגה מקדימה – חשבונית מס'))return;if(typeof dxShareDU==='function')await dxShareDU(du,'תצוגה מקדימה – חשבונית מס')}catch(e){err(e)}};
+ACT.oxPvLater=el=>{const id=el.dataset.id;try{OXQ.set('orderFin',{id})}catch(e){return err(e)}delete PV[id];toast('נשמר במכשיר – החשבונית תופק ותישלח לבד כשיהיה חיבור');NAV.pop();render(0)};
 ACT.oxPvX=el=>{const id=el.dataset&&el.dataset.id;if(id)delete PV[id];if(cur().v==='oxInvPv'){NAV.pop();render(0)}};
 ACT.oxPvOk=el=>{const id=el.dataset.id,P=pvP(el),o=ordOf(id);if(!P||P.dirty||!o)return;
  ask(`להפיק חשבונית מס על ${ilsA(P.r.gross)} ולשלוח ללקוח? ההזמנה תעבור ל"ממתין למשלוח".`,async()=>{P.busy=1;rerender();

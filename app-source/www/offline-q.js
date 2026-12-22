@@ -4,7 +4,7 @@
    שליחה: לפי הסדר בכל פריט. האפליקציה על המסך – מכאן (flush); לא על המסך או סגורה – אנדרואיד (lp-send.js / LpSend).
    - החותמות נקבעות ברגע השליחה (הכללים מקבלים רק זמן קרוב לשעון השרת): NOW, וגם "באיחור" (LATE) לפי היעד.
    - מי שנשלח ראשון קובע: משימה שכבר נלקחה / פריט שהשתנה בינתיים – השינויים שלנו לא דורסים, והמשתמש מקבל הודעה (notes) עם מה שלא נשמר.
-   - מחיקת משימה, העברה וביטול תפיסה – רק עם חיבור (כמו קודם). סימון "נקרא" לא נכנס לתור. */
+   - 22.12.2026: גם מחיקת משימה, העברה לעובד אחר וביטול תפיסה (מנהל). אם מצב המשימה השתנה בינתיים (למשל בוצעה) – לא דורסים. סימון "נקרא" ומחיקת תגובה – לא בתור. */
 (function(){
 'use strict';
 if(typeof window.fsx!=='function'||!window.LPS)return;
@@ -32,7 +32,7 @@ const dName=(c,id)=>'x/documents/'+c+'/'+id;
 
 /* ---------- מה מוצג ---------- */
 const fv=s=>{const f=Object.assign({},s.f);for(const k in s.big||{})f[k]={stringValue:BIG[s.big[k]]||''};return f};
-function doc(it){let d=it.b?cl(it.b):null;for(const s of it.S){if(s.s)continue;if(!d)d={name:dName(it.c,it.id),fields:{},updateTime:''};d.fields=d.fields||{};(s.x||Object.keys(s.f)).forEach(k=>{if(k in s.f||(s.big&&k in s.big)){if(s.big&&k in s.big)d.fields[k]={stringValue:'x'};else d.fields[k]=s.f[k]}else delete d.fields[k]})}return d}
+function doc(it){let d=it.b?cl(it.b):null;for(const s of it.S){if(s.s)continue;if(s.m==='DELETE')return null;if(!d)d={name:dName(it.c,it.id),fields:{},updateTime:''};d.fields=d.fields||{};(s.x||Object.keys(s.f)).forEach(k=>{if(k in s.f||(s.big&&k in s.big)){if(s.big&&k in s.big)d.fields[k]={stringValue:'x'};else d.fields[k]=s.f[k]}else delete d.fields[k]})}return d}
 const val=v=>v?('stringValue'in v?v.stringValue:'integerValue'in v?String(v.integerValue):'booleanValue'in v?v.booleanValue:undefined):undefined;
 function hit(w,d){if(!w)return true;if(w.compositeFilter)return w.compositeFilter.op==='AND'&&w.compositeFilter.filters.every(x=>hit(x,d));const f=w.fieldFilter;if(f&&f.op==='IN')return((f.value.arrayValue||{}).values||[]).some(v=>val(v)===val(d.fields&&d.fields[f.field.fieldPath]));return!!f&&f.op==='EQUAL'&&val(d.fields&&d.fields[f.field.fieldPath])===val(f.value)}
 function overQ(sq,r){const c=sq.from[0].collectionId,Q=mine().filter(x=>x.c===c),R=(r||[]).filter(x=>x.document);R.forEach(x=>{RAW[c+'/'+idOf(x.document)]=x.document});if(!Q.length)return r;
@@ -46,7 +46,8 @@ async function enq(P,m,body){const[,c,id0,sub,sid0,qs]=P,q=new URLSearchParams(q
  for(const k in F){const v=F[k];if(v&&typeof v.stringValue==='string'&&v.stringValue.length>3000){const fk='oq:'+s.k+k;await fput(fk,v.stringValue);BIG[fk]=v.stringValue;(s.big=s.big||{})[k]=fk}else s.f[k]=v}
  if(SY.uid!==u)throw offE();
  let it=get(c,id);if(!it){const b=m==='POST'&&!sub?null:RAW[c+'/'+id]||null;if(!b&&!(m==='POST'&&!sub)){dropF([s]);throw offE()}it={c,id,u,b:b?cl(b):null,S:[]}}
- it.S.push(s);it.nm=label(c,doc(it));try{put(it)}catch(e){dropF([s]);throw new Error('אין מקום לשמור במכשיר – הפעולה לא נשמרה')}
+ /* מחיקה של משימה שעוד לא נשלחה – פשוט יוצאת מהמכשיר */if(m==='DELETE'&&!sub&&!it.b&&!it.sent&&!it.tr){const o=it.S;it.S=[];put(it);dropF(o);LPS.later();return{}}
+ it.S.push(s);{const z=doc(it);if(z)it.nm=label(c,z);else if(!it.nm)it.nm=label(c,it.b)}try{put(it)}catch(e){dropF([s]);throw new Error('אין מקום לשמור במכשיר – הפעולה לא נשמרה')}
  LPS.later();if(!off())setTimeout(flush,1500);else{clearTimeout(enq.t);enq.t=setTimeout(()=>{if(mine().length)toast('נשמר במכשיר – יישלח לבד כשיהיה אינטרנט')},1800)}
  return{name:dName(c,id)+(sub?'/'+s.s:''),fields:F,updateTime:''}}
 
@@ -65,7 +66,7 @@ window.fsx=fsx=async function(path,opt,root){
   let r;try{r=await base.apply(this,arguments)}catch(e){if(!e.offline&&e.code!==404&&e.code!==403)throw e;r={}}
   const ids=new Set(D.map(idOf));return Object.assign({},r,{documents:((r&&r.documents)||[]).filter(x=>!ids.has(idOf(x))).concat(D)})}
  /* לא בתור: מחיקה (חוץ מהחלפת תמונה של חוסר), סימון "נקרא" */
- const can=(m==='POST'||m==='PATCH'||(m==='DELETE'&&c==='hsr'&&sub==='p'))&&!/fieldPaths=rd\./.test(q)&&(id||/documentId=/.test(q));
+ const can=(m==='POST'||m==='PATCH'||(m==='DELETE'&&(sub?sub==='p'&&(c==='hsr'||c==='tasks'):c==='tasks'||c==='ptk')))&&!/fieldPaths=rd\./.test(q)&&(id||/documentId=/.test(q));
  const eid=id||(new URLSearchParams(q)).get('documentId');
  if(!can){if(id&&get(c,id)&&!/fieldPaths=rd\./.test(q)){await flush();if(get(c,id))throw off()?offE():new Error('יש בפריט הזה שינויים שעוד לא נשלחו. נסה שוב בעוד רגע')}return base.apply(this,arguments)}
  let b=null;if(m!=='DELETE')b=JSON.parse(opt.body);
@@ -84,6 +85,7 @@ function build(it,s,T){const at=o=>T==null?NOW+(o?'+'+o+'__':''):String(T+o),nea
  if(it.c==='tasks'&&!s.s&&val(s.f.st)==='done'&&s.f.sub&&s.f.late){const dl=dlOf(doc(Object.assign({},it,{S:it.S.slice(0,it.S.indexOf(s))})));f.late={stringValue:!dl?'':T==null?'__LP_LATE:'+dl+'__':T>dl?'1':''}}
  return f}
 const pathOf=(it,s)=>{const b='/'+it.c;if(s.s)return s.m==='POST'?b+'/'+it.id+'/'+dir(s.s)+'?documentId='+encodeURIComponent(last(s.s)):b+'/'+it.id+'/'+s.s;
+ if(s.m==='DELETE')return b+'/'+it.id;
  return s.m==='POST'?b+'?documentId='+encodeURIComponent(it.id):b+'/'+it.id+'?'+(s.x||[]).map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&')+'&currentDocument.exists=true'};
 async function full(it,s,T){const f=build(it,s,T);for(const k in s.big||{}){const v=await fget(s.big[k]);if(!v){const e=new Error('הצילום לא נמצא במכשיר');e.gone=1;throw e}f[k]={stringValue:v}}return f}
 
@@ -110,11 +112,15 @@ async function one(it,s){const go=async f=>base(pathOf(it,s),s.m==='DELETE'?{met
     /* נכתבה בה הערה בינתיים: "בוצע" הופך להמתנה לאישור המנהל, כמו ב-ACT.tkDone */
     if(e.code===403&&val(s.f.st)==='done'&&!fbAdmin()){await base('/tasks/'+it.id+'?updateMask.fieldPaths=st&updateMask.fieldPaths=sub&updateMask.fieldPaths=doneBy&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:{st:sv('wait'),sub:iv(Date.now()),doneBy:s.f.doneBy}})});return}}}
   throw Object.assign(new Error(e.code===404?'הפריט כבר לא קיים':'השרת לא קיבל את השינוי. ייתכן שהפריט השתנה בינתיים'),{conf:1})}}
+/* מנהל שהעביר / ביטל תפיסה / מחק: אם המשימה השתנתה מאז (בוצעה, ממתינה לאישור, הוחזרה) – לא נוגעים בה */
+const mgrOp=it=>it.c==='tasks'&&fbAdmin()&&it.S.some(s=>!s.s&&(s.m==='DELETE'||(s.x||[]).includes('ow')));
+async function pre(it){if(it.sent||!it.b||!mgrOp(it))return;const d=await cur1(it),del=it.S.some(s=>!s.s&&s.m==='DELETE');if(!d){if(del)return;throw Object.assign(new Error('המשימה כבר נמחקה'),{conf:1})}
+ if(!eqv(it.b.fields.st,d.fields.st))throw Object.assign(new Error('המשימה השתנתה בינתיים ('+({done:'בוצעה',wait:'ממתינה לאישור',open:'נפתחה שוב'}[val(d.fields.st)]||'עודכנה')+')'),{conf:1})}
 let FP=null;
 function flush(){if(FP)return FP;if(off()||LPS.bg()||!mine().length)return Promise.resolve(0);FP=run().catch(()=>0).then(n=>{FP=null;return n});return FP}
 async function run(){const u=SY.uid;await LPS.sync();let n=0,bad=0;
- for(const k of mine().map(x=>[x.c,x.id])){for(let g=0;g<200;g++){if(SY.uid!==u)return n;const it=get(k[0],k[1]);if(!it||!it.S.length)break;const s=it.S[0];
-   try{await one(it,s);n++;const x=get(k[0],k[1]);if(!x)break;x.S=x.S.filter(z=>z.k!==s.k);x.sent=1;put(x);dropF([s])}
+ for(const k of mine().map(x=>[x.c,x.id])){for(let g=0;g<200;g++){if(SY.uid!==u)return n;const it=get(k[0],k[1]);if(!it||!it.S.length)break;const s=nOrd(it)[0];
+   try{await pre(it);await one(it,s);n++;const x=get(k[0],k[1]);if(!x)break;x.S=x.S.filter(z=>z.k!==s.k);x.sent=1;put(x);dropF([s])}
    catch(e){if(e.offline)return end(n,bad);if(!e.conf&&!e.gone){const x=get(k[0],k[1]);if(x){x.tr=(x.tr||0)+1;if(x.tr>=20){noteAdd(x,'השליחה נכשלה שוב ושוב');dropF(x.S);x.S=[];bad++}put(x)}break}
     const x=get(k[0],k[1])||it;noteAdd(x,e.message);dropF(x.S);x.S=[];put(x);bad++;break}}}
  return end(n,bad)}
@@ -128,11 +134,14 @@ ACT.oqNow=async()=>{if(off())return toast('אין חיבור לאינטרנט. '
 
 /* ---------- אנדרואיד ---------- */
 /* חוסר עם יותר משינוי מצב אחד (כל אחד נבנה על ההיסטוריה שבשרת) או החלפת תמונה – נשלח רק מהמסך */
-const natOk=it=>!it.S.some(s=>s.m==='DELETE')&&!(it.c==='hsr'&&it.S.filter(s=>s.f.h).length>1);
-const sigOf=it=>it.S.map(s=>s.k).join('.');
-LPS.exts.push({re:/^oq-/,items:()=>mine().filter(natOk).map(it=>({id:'oq-'+it.c+'-'+it.id,q:'oq',r:it,sig:sigOf(it),make:async()=>{const L=[];for(const s of it.S){let p=pathOf(it,s);
+/* הסדר לאנדרואיד: בהעברה של מנהל – קודם המשימה עצמה (עם תנאי שלא השתנתה), ורק אז מחיקת תמונות הביצוע הישנות */
+const nOrd=it=>mgrOp(it)?it.S.filter(s=>!(s.s&&s.m==='DELETE')).concat(it.S.filter(s=>s.s&&s.m==='DELETE')):it.S;
+const natOk=it=>(LPS.v()>=2||!it.S.some(s=>s.m==='DELETE'))&&!(it.c==='hsr'&&it.S.filter(s=>s.f.h).length>1);
+const sigOf=it=>nOrd(it).map(s=>s.k).join('.');
+LPS.exts.push({re:/^oq-/,items:()=>mine().filter(natOk).map(it=>({id:'oq-'+it.c+'-'+it.id,q:'oq',r:it,sig:sigOf(it),make:async()=>{const L=[],W=nOrd(it);for(const s of W){let p=pathOf(it,s);
+   if(!s.s&&W[0]===s&&mgrOp(it)&&!it.sent&&it.b&&it.b.updateTime){const u='currentDocument.updateTime='+encodeURIComponent(it.b.updateTime);p=s.m==='DELETE'?p+'?'+u:p.replace('currentDocument.exists=true',u)}
    if(it.c==='hsr'&&!s.s&&s.m==='PATCH'&&!it.sent&&it.S[0]===s&&it.b&&it.b.updateTime)p=p.replace('currentDocument.exists=true','currentDocument.updateTime='+encodeURIComponent(it.b.updateTime));
-   L.push([s.m,'T'+(s.s&&s.m==='POST'?'U':''),FSB()+p,JSON.stringify({fields:await full(it,s,null)})])}return L}})),
+   L.push([s.m,'T'+(s.s&&s.m==='POST'?'U':''),FSB()+p,s.m==='DELETE'?'':JSON.stringify({fields:await full(it,s,null)})])}return L}})),
  /* מה אנדרואיד כבר שלח מהפריט: d.sig = הצעדים שנמסרו, d.step = כמה מהם נשלחו */
  got:d=>{const m=/^oq-(tasks|ptk|hsr|rq)-(.+)$/.exec(d.id);if(!m||d.uid!==SY.uid)return 0;const it=get(m[1],m[2]);if(!it)return 0;const K=String(d.sig||'').split('.'),S=new Set(d.st==='done'?K:K.slice(0,+d.step||0));
   const go=it.S.filter(s=>S.has(s.k));if(!go.length)return 0;it.S=it.S.filter(s=>!S.has(s.k));it.sent=1;put(it);dropF(go);if(d.st==='done')setTimeout(refresh,100);return go.length}});
