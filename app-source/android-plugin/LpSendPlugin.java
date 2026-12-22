@@ -108,7 +108,7 @@ public class LpSendPlugin extends Plugin {
     public void list(PluginCall call) {
         work(call, c -> {
             JSArray l = new JSArray();
-            for (LpSendCore.Item i : c.list()) l.put(new JSObject().put("id", i.id).put("uid", i.uid).put("sig", i.sig).put("st", i.st).put("msg", i.msg));
+            for (LpSendCore.Item i : c.list()) l.put(new JSObject().put("id", i.id).put("uid", i.uid).put("sig", i.sig).put("st", i.st).put("msg", i.msg).put("step", i.step));
             return new JSObject().put("items", l);
         });
     }

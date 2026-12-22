@@ -211,7 +211,7 @@ class LpSendCore {
             String[] p = i.steps.get(k).split("\t", -1);
             p[2] = p[2].replace(RID, rid);
             String b = read(new File(d, k + ".body"));
-            if (p[1].contains("T")) b = b.replace(NOW, String.valueOf(System.currentTimeMillis() + off));
+            if (p[1].contains("T")) b = stamp(b, System.currentTimeMillis() + off);
             Res r = http(p[0], p[2], b, "application/json", token);
             if (r.code == 401) {
                 int t = login(a);
@@ -258,6 +258,15 @@ class LpSendCore {
         Res r = http("GET", url.substring(0, q) + "/" + url.substring(q + 12) + "?mask.fieldPaths=" + (f.isEmpty() ? "none" : f), null, null, token);
         if (r.code != 200) return false;
         return f.isEmpty() || Pattern.compile("\"" + f + "\"\\s*:\\s*\\{\\s*\"stringValue\"\\s*:\\s*\"" + Pattern.quote(uid) + "\"").matcher(r.body).find();
+    }
+
+    /** NOW+123__ = the time of sending plus 123 ms; LATE:t__ = "1" when t has passed, else "" ; NOW = the time of sending. */
+    static String stamp(String b, long now) {
+        Matcher m = Pattern.compile("__LP_NOW__\\+(\\d{1,15})__|__LP_LATE:(\\d{1,15})__").matcher(b);
+        StringBuffer s = new StringBuffer();
+        while (m.find()) m.appendReplacement(s, m.group(1) != null ? String.valueOf(now + Long.parseLong(m.group(1))) : now > Long.parseLong(m.group(2)) ? "1" : "");
+        m.appendTail(s);
+        return s.toString().replace(NOW, String.valueOf(now));
     }
 
     private int login(String[] a) throws IOException {
