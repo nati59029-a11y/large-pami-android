@@ -234,6 +234,8 @@ async function send(token, pnid, to, payload) {
   if (!r.ok) { try { await r.arrayBuffer(); } catch (e) { /* */ } throw waErr(r.status === 429 ? 'wa-quota' : 'wa-rejected', r.status); } // בלי גוף השגיאה (עלול להכיל פרטים)
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
   const id = j && Array.isArray(j.messages) && j.messages[0] && typeof j.messages[0].id === 'string' ? j.messages[0].id.slice(0, 300) : '';
+  // 22.12.2026 (מסך הוואטסאפ, mbx.js): מה שהמערכת שלחה מופיע גם בשיחה. תקלה כאן לא משנה את תוצאת השליחה
+  try { const T = require('./tenant'), sc = T.scope(); if (id && sc && sc.bizId) await require('./mbx-wa').out(T.tdb(), to, id, payload, Date.now()); } catch (e) { /* */ }
   return { wamid: id };
 }
 // ---------- מסמך בהודעה (תוספת, 14.11.2026) ----------

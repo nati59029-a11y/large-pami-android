@@ -557,6 +557,21 @@ function client(u, at) {
     threadText: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=full&fields=' + enc('id,messages(id,threadId,internalDate,labelIds,snippet,payload(mimeType,filename,headers(name,value),body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data)))))))'))).j || {},
     send: async (raw, threadId) => (await call('POST', gm + '/messages/send', Object.assign({ raw }, threadId ? { threadId } : {}))).j || {},
     trash: async (id) => (await call('POST', gm + '/messages/' + enc(id) + '/trash', {})).j || {},
+    // 22.12.2026 (מסך המייל באפליקציה – mbx.js): רשימת שרשורים, שרשור מלא, שינוי תוויות (נקרא / כוכב / ארכיון), אשפה, מונה ושליחה גדולה
+    threads: async (o) => { const q = new URLSearchParams({ maxResults: String(o.max || 25) }); for (const l of o.labels || []) q.append('labelIds', l); if (o.q) q.set('q', o.q); if (o.page) q.set('pageToken', o.page); if (o.spam) q.set('includeSpamTrash', 'true'); return (await call('GET', gm + '/threads?' + q.toString())).j || {}; },
+    threadMeta: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject', null, [404])).j || {},
+    threadFull: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=full', null, null, { to: 30000, max: 24 * 1024 * 1024 })).j || {},
+    threadModify: async (id, add, rem) => (await call('POST', gm + '/threads/' + enc(id) + '/modify', { addLabelIds: add, removeLabelIds: rem })).j || {},
+    threadTrash: async (id, un) => (await call('POST', gm + '/threads/' + enc(id) + (un ? '/untrash' : '/trash'), {})).j || {},
+    label: async (id) => (await call('GET', gm + '/labels/' + enc(id))).j || {},
+    sendMime: async (buf, threadId) => {
+      if (buf.length < 3 * 1024 * 1024) return (await call('POST', gm + '/messages/send', Object.assign({ raw: b64u(buf) }, threadId ? { threadId } : {}), null, { to: 60000 })).j || {};
+      const bd = 'up_' + crypto.randomBytes(12).toString('hex');
+      const body = Buffer.concat([Buffer.from('--' + bd + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(threadId ? { threadId } : {}) + '\r\n--' + bd + '\r\nContent-Type: message/rfc822\r\n\r\n', 'utf8'), buf, Buffer.from('\r\n--' + bd + '--\r\n', 'utf8')]);
+      const r = await gfetch(u.gmail.replace('/gmail/v1', '/upload/gmail/v1') + '/users/me/messages/send?uploadType=multipart', { method: 'POST', headers: Object.assign({ 'Content-Type': 'multipart/related; boundary="' + bd + '"' }, H), body }, 90000);
+      if (!r.ok) throw gErr('google-rejected', r.status, gReason(r.j));
+      return r.j || {};
+    },
     calPrimary: async () => (await call('GET', cal)).j || {},
     calList: async (o) => call('GET', cal + '/events?' + form(Object.assign({ singleEvents: 'true', showDeleted: 'true', maxResults: '250' }, o.sync ? { syncToken: o.sync } : { timeMin: new Date(o.from).toISOString() }, o.page ? { pageToken: o.page } : {})), null, [410]),
     calInsert: async (ev) => (await call('POST', cal + '/events', ev)).j || {},
