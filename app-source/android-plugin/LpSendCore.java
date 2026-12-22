@@ -26,7 +26,8 @@ import java.util.regex.Pattern;
  *
  * On disk (private to the app, not in backups): dir/auth, and one folder per item:
  *   0.body, 1.body ... ready request bodies, meta (written last = the item is complete), step (how many were sent), done / err (result).
- * An item is a list of requests sent in order. Every request is a "create" with a fixed document id, so sending twice never doubles.
+ * An item is a list of requests sent in order: a "create" with a fixed document id, an update to fixed values, or (v2) a delete -
+ * so sending twice never doubles.
  * step flags: T = put the current time in the body (NOW); S = soft: a refusal (4xx) does not stop the item, it is only reported.
  *   A 403 may mean "already there" (the answer to an earlier try was lost). Look before giving up: O / U = the document's
  *   owner / uid field is me, E = it exists.
@@ -95,7 +96,7 @@ class LpSendCore {
         b.append(uid.replace('\n', ' ')).append('\n').append(sig.replace('\n', ' ')).append('\n').append(System.currentTimeMillis());
         for (int k = 0; k < steps.size(); k++) {
             String[] p = steps.get(k).split("\t", -1);
-            if (p.length != 3 || !(p[0].equals("POST") || p[0].equals("PATCH")) || !urlOk(p[2])) throw new IOException("step");
+            if (p.length != 3 || !(p[0].equals("POST") || p[0].equals("PATCH") || p[0].equals("DELETE")) || !urlOk(p[2])) throw new IOException("step");
             if (!new File(new File(dir, id), k + ".body").isFile()) throw new IOException("body");
             b.append('\n').append(steps.get(k));
         }
@@ -211,14 +212,15 @@ class LpSendCore {
             String[] p = i.steps.get(k).split("\t", -1);
             p[2] = p[2].replace(RID, rid);
             String b = read(new File(d, k + ".body"));
-            if (p[1].contains("T")) b = stamp(b, System.currentTimeMillis() + off);
+            if (p[0].equals("DELETE")) b = null;
+            else if (p[1].contains("T")) b = stamp(b, System.currentTimeMillis() + off);
             Res r = http(p[0], p[2], b, "application/json", token);
             if (r.code == 401) {
                 int t = login(a);
                 if (t != 1) return t;
                 r = http(p[0], p[2], b, "application/json", token);
             }
-            boolean ok = r.code >= 200 && r.code < 300 || r.code == 409;
+            boolean ok = r.code >= 200 && r.code < 300 || r.code == 409 || r.code == 404 && p[0].equals("DELETE");
             if (!ok && (r.code == 401 || r.code == 408 || r.code == 429 || r.code >= 500 || r.code < 400)) return 2;
             if (!ok && r.code == 403) ok = there(p[1], p[2], i.uid);
             if (!ok && r.code == 403 && p[1].contains("R") && k > 0 && rid.length() < 70) {

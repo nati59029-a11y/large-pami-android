@@ -63,6 +63,7 @@ ACT.arDView=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';const t0=el
 function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.id?o.inv:null;
  // בלי חשבונית: הכפתור רק אחרי "נשלח" / "שולם" (שם החשבונית הייתה אמורה לצאת לבד – הזמנה ישנה, סכום שלא תאם, או לפני שהמסמכים הופעלו)
  if(!v){if(!(o.shp||o.paid))return '';
+  if(window.OXQ&&OXQ.has(o.id,'arIssue'))return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p class="note" style="margin:0">ההפקה ממתינה לחיבור לאינטרנט. מספר החשבונית והתאריך ייקבעו כשתופק.</p></div>`;
   return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p class="note" style="margin:0 0 8px">עוד לא הופקה חשבונית להזמנה.</p><button class="btn g w" data-a="arIss" data-id="${esc(o.id)}">הפק חשבונית</button></div>`}
  return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p style="margin:0"><b>${esc(TN[v.t]||'חשבונית')} #${esc(v.no)}</b> ${v.draft?DRAFT:''}</p>
   ${dBtns(v.id,1)}
@@ -71,7 +72,7 @@ function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.
  const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>'),k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
 const toOx=()=>{closeDlg();const i=NAV.findIndex(n=>n.v==='ox');if(i>=0){NAV.length=i+1;render(0)}else go('ox')};
 async function issue(id,x,el){const o=ordOf(id);if(el)el.disabled=true;
- try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},BILL?{billTo:BILL}:{},x||{}));BILL=null;if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
+ try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},BILL?{billTo:BILL}:{},x||{}));BILL=null;if(r&&r.q){toast('נשמר במכשיר – החשבונית תופק לבד כשיהיה חיבור');return toOx()}if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
   toast(`${TN[r.t]} #${r.no} הופקה${r.draft?' (טיוטה)':''}${(r.sent||[]).length?' · נשלחה ללקוח':''}`);toOx()}
  catch(e){if(el)el.disabled=false;const rs=reasonOf(e);if(rs!=='need-vm'&&rs!=='need-alloc')BILL=null;
   if(rs==='need-vm')return dlg(`<h3>הזמנה ישנה: המחירים בה –</h3><div class="row"><button class="btn grow" data-a="arIssX" data-id="${esc(id)}" data-vm="inc">כוללים מע"מ</button><button class="btn g grow" data-a="arIssX" data-id="${esc(id)}" data-vm="ex">לפני מע"מ</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`);

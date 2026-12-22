@@ -78,3 +78,7 @@ test('משימות: זמן שליחה, זמן יחסי ו"באיחור" לפי �
   await e.j('auth', 'oq-tasks-a~w1~k1.k2~PATCH,T,/tasks/a?x=1,{"n":"__LP_NOW__","d":"__LP_NOW__+259200000__","l":"__LP_LATE:' + past + '__","m":"__LP_LATE:' + fut + '__"}', 'run'); e.close();
   const b = JSON.parse(e.log[1][2]); assert.ok(Math.abs(b.n - Date.now()) < 60e3); assert.equal(+b.d - +b.n, 259200000); assert.equal(b.l, '1'); assert.equal(b.m, '');
 });
+test('מחיקה (v2): בלי גוף, 404 = כבר נמחק', async () => {
+  const e = await env((m) => (m === 'DELETE' ? [404] : null)); const o = await e.j('auth', 'oq-tasks-d~w1~k~PATCH,T,/tasks/d?x=1,{}~DELETE,T,/tasks/d/p/w1,', 'run', 'list'); e.close();
+  assert.deepEqual(sent(e), ['PATCH /tasks/d?x=1', 'DELETE /tasks/d/p/w1']); assert.match(o[1], /\|done\|/);
+});
