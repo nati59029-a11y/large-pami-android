@@ -89,8 +89,8 @@ function isOut(p, br) {
   return !(qOf(p, br) - rOf(p, br) > 0);
 }
 
-// קרטונים (כמו ctoOf ב-orders.js): רק ללקוח סיטונאי ומוצר cto עם ct ≥ 2 – כמות שאינה כפולה של ct = אזהרה וחסימה. הכמות לא משתנה.
-const ctoOf = (p) => (p && p.cto === true && Number.isInteger(p.ct) && p.ct >= 2 ? p.ct : 0);
+// קרטונים (כמו ctOf ב-orders.js; 21.12.2026: ברירת מחדל לכל מוצר עם ct ≥ 2): רק ללקוח סיטונאי – כמות שאינה כפולה של ct = אזהרה וחסימה. הכמות לא משתנה.
+const ctOf = (p) => (p && Number.isInteger(p.ct) && p.ct >= 2 ? p.ct : 0);
 
 // התאמה לקטלוג. מחזיר { st, p?, opts? }
 function match(txt, prods) {
@@ -139,7 +139,7 @@ function line(it, prods, ctx) {
     if (m.unsure) out.chk = true; // 7.12.2026: זוהה לא בוודאות (כמה מוצרים מתאימים) – בהזמנה שתיווצר השורה מסומנת "לבדיקה" ועובד מאשר (ordLineOk)
     const ws = !!(o.cust && o.cust.wholesale === true);
     if (ws && num(m.p.wp) != null) out.ex = true; // מחיר סיטונאי = לפני מע"מ (pricing.js); מחיר לצרכן = כולל מע"מ
-    const ct = ws ? ctoOf(m.p) : 0;
+    const ct = ws ? ctOf(m.p) : 0;
     if (ct && !Number.isInteger(qty / ct)) { out.ctw = ct; out.block = true; }
     if (isOut(m.p, o.br)) { out.out = true; out.block = true; } // החלטה 5: אזל – לא נכנס בלי אישור
     return out;
@@ -209,4 +209,4 @@ function aiOrder(o) {
   return { lines, cust };
 }
 
-module.exports = { norm, stem, toks, ed1, priceOf, qtyOk, isOut, ctoOf, match, line, build, safeView, MAX_OPTS, aiOrder, aiPhone, AI_LINES, AI_TXT };
+module.exports = { norm, stem, toks, ed1, priceOf, qtyOk, isOut, ctOf, match, line, build, safeView, MAX_OPTS, aiOrder, aiPhone, AI_LINES, AI_TXT };

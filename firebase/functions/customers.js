@@ -945,11 +945,13 @@ const pidOf = (v) => { if (typeof v !== 'string' || !PID_RE.test(v)) throw bad('
 const priceOf = (v) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1000000) throw bad('bad-price', 'מחיר: מספר בין 0 ל-1,000,000'); return Math.round(v * 100) / 100; };
 // setCustPrice({ custId, pid, p }) – מחיר קבוע ללקוח (22, 23, 25). עובד עם ord: רק בתוך מגבלת המחיר, ולא משנה מחיר קבוע קיים (26 – רק מנהל עורך).
 // מנהל – תמיד. היחידה: לקוח עסקי – לפני מע"מ, פרטי – כולל מע"מ (vm נשמר). כל שינוי נרשם ב-h (מי, מתי, ממחיר למחיר – הבהרה 29; 20 אחרונים).
+// 21.12.2026: f – צורת המכירה של המחיר: 'ct' = רק בקרטון (p, pf:'ct'), 'nc' = רק ללא קרטון (pn), בלי f = כללי (כמו קודם). ראו AC.cpFor
+const formIn = (v) => { if (v == null || v === '') return ''; if (v !== 'ct' && v !== 'nc') throw bad('bad-field', 'צורת מכירה לא תקינה'); return v; };
 async function setCustPrice(request) {
   const w = await who(request);
   const input = inputObject(request);
-  onlyKeys(input, ['custId', 'pid', 'p']);
-  const cid = custIdOf(input.custId), pid = pidOf(input.pid), p = priceOf(input.p);
+  onlyKeys(input, ['custId', 'pid', 'p', 'f']);
+  const cid = custIdOf(input.custId), pid = pidOf(input.pid), p = priceOf(input.p), f0 = formIn(input.f);
   const mgr = w.role === 'manager';
   const db = T.tdb();
   const ref = db.doc(`cprice/${cid}_${pid}`);
@@ -958,7 +960,11 @@ async function setCustPrice(request) {
     const [cs, ps, cost, cur, main] = await tx.getAll(db.doc('cust/' + cid), db.doc('prod/' + pid), db.doc(`prod/${pid}/p/cost`), ref, db.doc('ordcfg/main'));
     if (!cs.exists || cs.get('mv')) throw new HttpsError('not-found', 'הלקוח לא נמצא', { reason: 'no-cust' });
     if (!ps.exists) throw new HttpsError('not-found', 'המוצר לא נמצא', { reason: 'no-prod' });
-    const old = cur.exists && typeof cur.get('p') === 'number' ? cur.get('p') : null;
+    const c0 = cur.exists ? cur.data() : {};
+    const ctq = Number(ps.get('ct')) >= 2;
+    // בלי f, כשכבר שמור מחיר לקרטון: מוצר שעדיין נמכר לו בקרטון (אפליקציה ישנה) – אותה צורה; אחרת (לקוח פרטי / בלי כמות בקרטון) – נשמר בנפרד, מחיר הקרטון לא נדרס
+    const f = f0 || (c0.pf === 'ct' ? (ctq && cs.get('wholesale') === true ? 'ct' : 'nc') : '');
+    const was = AC.cpFor(c0, f, ps.get('cto') === true), old = was ? was.p : null;
     if (old === p) { out = { ok: true, same: true, p }; return; }
     if (old != null && !mgr) throw deny('manager-only', 'ללקוח כבר יש מחיר קבוע למוצר הזה. רק מנהל משנה או מוחק');
     const pc = await core.priceCtx(tx, db, '', [pid], main);
@@ -967,14 +973,19 @@ async function setCustPrice(request) {
     if (!mgr) {
       if (!(p > 0)) throw bad('bad-price', 'מחיר קבוע חייב להיות גדול מ-0');
       const pd = ps.data() || {};
-      const base = AC.defPrice({ wp: pc.wp.get(pid), price: typeof pd.price === 'number' ? pd.price : 0, vm, vat: pc.vat });
+      const base = AC.defPrice({ wp: f === 'nc' && ctq ? undefined : pc.wp.get(pid), price: typeof pd.price === 'number' ? pd.price : 0, vm, vat: pc.vat });
       const r = AC.staffOk({ price: p, base, cost: cost.exists ? cost.get('cost') : null, vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, vm === 'ex', pd.cat, pd.sub), on: !!pc.cfg, biz: true });
       if (!r.ok) throw new HttpsError('invalid-argument', 'אין אפשרות לתת במחיר הזה' + (r.min != null ? ` (המינימום ₪${r.min})` : ''), { reason: 'price-floor', why: r.why, min: r.min });
     }
     const now = Date.now();
-    const h = (cur.exists && Array.isArray(cur.get('h')) ? cur.get('h') : []).concat([{ f: old, t: p, by: w.uid, at: now }]).slice(-20);
+    const h = (cur.exists && Array.isArray(cur.get('h')) ? cur.get('h') : []).concat([Object.assign({ f: old, t: p, by: w.uid, at: now }, f ? { k: f } : {})]).slice(-20);
     // סבב 3 (החלטה 8): mg = מנהל שמר (מאושר לעובד גם מתחת למינימום); עובד – false
-    tx.set(ref, { cust: cid, pid, p, n: String(ps.get('name') || '').slice(0, 80), vm, mg: mgr, h, by: w.uid, at: now });
+    // 21.12.2026: מחיר לקרטון ומחיר "ללא קרטון" נשמרים בנפרד. מחיר כללי ישן שחל גם ללא קרטון – לא הולך לאיבוד כשקובעים מחיר לקרטון
+    const ps0 = (x) => (x ? { pn: x.p, vmn: x.vm || vm, mgn: x.mg } : {});
+    const gen = (typeof c0.p === 'number' ? Object.assign({ p: c0.p, vm: c0.vm || vm, mg: c0.mg === true }, c0.pf ? { pf: c0.pf } : {}) : {});
+    const val = f === 'nc' ? Object.assign(gen, { pn: p, vmn: vm, mgn: mgr })
+      : Object.assign({ p, vm, mg: mgr }, f === 'ct' ? { pf: 'ct' } : {}, f === 'ct' ? ps0(AC.cpFor(c0, 'nc', ps.get('cto') === true)) : ps0(typeof c0.pn === 'number' ? { p: c0.pn, vm: c0.vmn, mg: c0.mgn === true } : null));
+    tx.set(ref, Object.assign({ cust: cid, pid, n: String(ps.get('name') || '').slice(0, 80), h, by: w.uid, at: now }, val));
     out = { ok: true, p, vm };
   });
   return out;
@@ -983,17 +994,17 @@ async function setCustPrice(request) {
 async function delCustPrice(request) {
   const w = await who(request); mgrOnly(w);
   const input = inputObject(request);
-  onlyKeys(input, ['custId', 'pid']);
-  const cid = custIdOf(input.custId), pid = pidOf(input.pid);
+  onlyKeys(input, ['custId', 'pid', 'f']);
+  const cid = custIdOf(input.custId), pid = pidOf(input.pid), nc = formIn(input.f) === 'nc', K = nc ? 'pn' : 'p';
   const db = T.tdb();
   const ref = db.doc(`cprice/${cid}_${pid}`);
   let out = { ok: true, dup: true };
   await db.runTransaction(async (tx) => {
     const cur = await tx.get(ref);
-    if (!cur.exists || typeof cur.get('p') !== 'number') return;
+    if (!cur.exists || typeof cur.get(K) !== 'number') return;
     const now = Date.now();
-    const h = (Array.isArray(cur.get('h')) ? cur.get('h') : []).concat([{ f: cur.get('p'), t: null, by: w.uid, at: now }]).slice(-20);
-    tx.update(ref, { p: FieldValue.delete(), del: now, h, by: w.uid, at: now });
+    const h = (Array.isArray(cur.get('h')) ? cur.get('h') : []).concat([Object.assign({ f: cur.get(K), t: null, by: w.uid, at: now }, nc ? { k: 'nc' } : {})]).slice(-20);
+    tx.update(ref, { ...(nc ? { pn: FieldValue.delete(), vmn: FieldValue.delete(), mgn: FieldValue.delete() } : { p: FieldValue.delete(), pf: FieldValue.delete() }), del: now, h, by: w.uid, at: now });
     out = { ok: true, dup: false };
   });
   return out;
