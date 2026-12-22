@@ -337,6 +337,8 @@ async function finishConnect(st, yes, now) {
   await db.collection('sec_log').doc().set(elog(st.uid, by, 'waEsOn', { note: st.mode }));
   await getFirestore().collection('b/' + bizId + '/audit').doc().set({ by: st.uid, t: now, act: 'secWaEs', note: 'connect:' + st.mode });
   await WA.notifyMgrs(db, 'waeson|' + now, 'חובר מספר ווצאפ', 'מספר הווצאפ ' + W.waShow(st.num) + ' חובר למזכירה של העסק, על ידי ' + who.label + '. אם לא ידוע לך על החיבור – אפשר לנתק בהגדרות המזכירה.', now).catch(() => {});
+  // 22.12.2026 (מסך הוואטסאפ, mbx.js): מספר שנשאר גם בטלפון – מבקשים מ-Meta את אנשי הקשר ועד חצי שנה של היסטוריה (אפשר רק ב-24 השעות שאחרי החיבור)
+  if (st.mode === 'coexist') try { const ok = await require('./mbx')._core.syncAsk(o.at, st.pnid); await db.doc('sec_cfg/mbx').set({ hs: { at: now, st: ok ? 'ask' : 'no' } }, { merge: true }); } catch (e) { /* אפשר לבקש שוב ממסך ההגדרות */ }
   // הגשת התבניות (נכשל? החיבור נשאר – אפשר "עדכן סטטוס תבניות" אחר כך)
   let tp = 'ok', tplOk = false;
   try {
