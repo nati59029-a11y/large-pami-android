@@ -23,6 +23,7 @@ async function open(browser, www, calls) {
   await ctx.route(/:8080\/.*/, async (route) => {
     const req = route.request(); const u = new URL(req.url()); const body = req.postData() || '';
     if (/:runQuery$/.test(u.pathname)) { let c = ''; try { c = JSON.parse(body).structuredQuery.from[0].collectionId; } catch (e) { /* */ }
+      if (c === 'cprice' && calls.cp === 'slow') await new Promise((r) => setTimeout(r, 500));
       if (c === 'cprice' && calls.cp) return calls.cp === 'fail' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([doc('cprice/cW_pN', { cust: S('cW'), pid: S('pN'), n: S('מים'), pn: N(8), vmn: S('ex'), mgn: B(true) })]) });
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(c === 'ord' ? ORD : c === 'prod' ? PROD : [{ readTime: '2026-11-12T09:00:00Z' }]) }); }
     if (/\/ordcfg\/main$/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x', fields: {} }) });
@@ -172,6 +173,8 @@ async function open(browser, www, calls) {
   check('30 עריכה: מחירי הלקוח לא נטענו – הודעה, והשורה נשארת בקרטון', JSON.stringify(c0) === '[["pN","1",7,12,false]]' && /מחיר הלקוח לא נטען/.test(cT), c0);
   calls.cp = 1; await page.click('#dlg [data-a=oxEdCt][data-v=nc]'); await H.settle(page, 700); const c1 = await eS();
   check('31 ניסיון נוסף אחרי הכשל – המחיר הקבוע 8', c1[0][2] === 8 && c1[0][4] === true, c1);
+  await nc0('fail'); calls.cp = 'slow'; await page.evaluate(() => { const el = { dataset: { n: '0', v: 'nc' } }; ACT.oxEdCt(el); setTimeout(() => ACT.oxEdCt(el), 100); }); await H.settle(page, 1500); const c2 = await eS();
+  check('31א אחרי כשל, שתי לחיצות מהירות בחיבור איטי – המחיר הקבוע 8, לא מחיר חנות', c2[0][2] === 8 && c2[0][4] === true, c2);
   await nc0(1); await page.fill('#dlg input[name=q]', '5'); calls.length = 0; await page.click('#dlg form button:not([type=button])'); await H.settle(page, 900); const u8 = calls.find((x) => x.n === 'updateOrder');
   check('32 מעבר ל"ללא קרטון" – נשלח 5 במחיר הקבוע 8', u8 && u8.d.items[0].qty === 5 && u8.d.items[0].price === 8 && u8.d.items[0].nc === true, u8 && u8.d);
   check('11 בלי שגיאות JS', page.__errors.length === 0, page.__errors);

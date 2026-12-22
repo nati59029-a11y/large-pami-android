@@ -36,7 +36,7 @@ const TB=[['imm','מיידי'],['eom','שוטף+'],['inv','ימים מהחשבו
 async function bizL(force){if(B.busy||(!force&&B.L&&Date.now()-B.at<30000))return;B.busy=1;try{B.L=(await runQ('cust',['wholesale','EQUAL',sv(true,'b')],3000)).filter(c=>!c.mv);B.at=Date.now()}catch(e){B.L=B.L||[]}finally{B.busy=0}}
 async function cfgL(force){if(B.cfg!==undefined&&!force)return B.cfg;try{B.cfg=await get1('/ordcfg/price')}catch(e){B.cfg=null}return B.cfg}
 const cpX={}; // לקוח → הטעינה האחרונה של המחירים הקבועים נכשלה (e) – לא נחשב "אין מחיר קבוע"; נטען שוב בפעם הבאה
-async function cpL(cid,force){if(!cid)return {};if(B.cp[cid]&&!force&&!cpX[cid])return B.cp[cid];const m={};delete cpX[cid];try{(await runQ('cprice',['cust','EQUAL',sv(cid,'s')],1000)).forEach(x=>{if(typeof x.p==='number'||typeof x.pn==='number')m[x.pid]=x})}catch(e){cpX[cid]=e||{}}B.cp[cid]=m;return m}
+async function cpL(cid,force){if(!cid)return {};if(B.cp[cid]&&!force&&!cpX[cid])return B.cp[cid];const m={};try{(await runQ('cprice',['cust','EQUAL',sv(cid,'s')],1000)).forEach(x=>{if(typeof x.p==='number'||typeof x.pn==='number')m[x.pid]=x});delete cpX[cid]/* רק אחרי הצלחה – לחיצה נוספת בזמן הטעינה לא תראה רשימה ריקה */;B.cp[cid]=m}catch(e){cpX[cid]=e||{};if(!B.cp[cid])B.cp[cid]=m}return B.cp[cid]}
 async function custL(id,force){if(!force&&B.c[id])return B.c[id];const c=await get1('/cust/'+id);if(c)B.c[id]=c;return c}
 /* משוב סבב 2 (14.11.2026, החלטה 13): לקוח בשוטף = תנאי תשלום שאינם "מיידי" (כולל לקוח ישן עם שוטף+30/60/90). משמש את orders-staff.js ו-orders-cust.js
    (בלי כרטיס אשראי לתשלום ההזמנה, בלי "תשלום בטלפון"/"לתשלום", "נשלח" במקום "ממתין לתשלום"). לקוח שעוד לא נטען – לפי רשימת הלקוחות אם יש, אחרת false (כמו היום); נטען ברקע, וכרטיס הזמנה מצויר מחדש אם התברר שהוא בשוטף. השרת בודק שוב */
