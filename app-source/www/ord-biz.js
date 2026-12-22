@@ -181,8 +181,11 @@ ACT.obSave=async el=>{const F=B.f;if(!F)return;let c;try{c=fOut(F)}catch(e){retu
  await bizL();const dup=(B.L||[]).filter(x=>x.vat===c.vat&&x.id!==F.id);if(dup.length)return ask(`כבר קיים לקוח עם ע.מ ${c.vat} (${dup.map(x=>x.name||x.bn).join(', ')}). להמשיך בכל זאת?`,go2,'כן, המשך');go2()};
 
 /* ---------- כרטיס לקוח: פרטים עסקיים ומחירים קבועים ---------- */
+/* 22.12.2026: לקוח שלא נמצא בשרת (נמחק) – לא נטען שוב אחרי כל ציור (לולאה); ניסיון נוסף אחרי דקה, או כשרשימת הלקוחות נטענה מאז (למשל שוחזר מגיבוי) */
+const CNF={};
 {const f=V.ocCard;if(f)V.ocCard=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;const c=B.c[id];
- if(!c||!B.cp[id]){Promise.all([custL(id,!c),cpL(id,1)]).then(()=>{if(cur().v==='ocCard'&&cur().a===id&&!document.querySelector('#dlg[open]'))rerender()}).catch(()=>{});return r}
+ if(!c&&CNF[id]&&Date.now()-CNF[id]<60000&&((window.__oc||{}).at||0)<=CNF[id])return r;
+ if(!c||!B.cp[id]){Promise.all([custL(id,!c),cpL(id,1)]).then(([x])=>{if(!x){CNF[id]=Date.now();return}delete CNF[id];if(cur().v==='ocCard'&&cur().a===id&&!document.querySelector('#dlg[open]'))rerender()}).catch(()=>{});return r}
  const cp=Object.values(B.cp[id]||{}).flatMap(x=>[typeof x.p==='number'?Object.assign({},x,{f:x.pf==='ct'?'ct':''}):null,typeof x.pn==='number'?Object.assign({},x,{p:x.pn,f:'nc'}):null].filter(Boolean)),biz=c.wholesale===true||c.cts||c.addrs||c.terms;if(!biz&&!cp.length)return r;const t=AC.termsOfCust(c);
  const row=(l,v)=>v?`<div class="note" style="padding:4px 0">${l}: <b>${v}</b></div>`:'';
  const h=`<div class="card" id="obcard" style="margin:8px 0"><div class="row" style="justify-content:space-between;align-items:center"><b>לקוח עסקי ${c.blk?BLK:''}</b>${c.wholesale===true?`<button class="btn g s" data-a="obEdit" data-id="${esc(id)}">עריכה</button>`:''}</div>

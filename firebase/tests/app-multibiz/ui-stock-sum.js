@@ -23,13 +23,14 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await H.launch();
   const cfg = { mode: 'new', users: { m: 'biz-o', sa: 'biz-o' }, sa: { sa: 1 }, biz: { 'biz-o': { dataRoot: 'b', features: ALL, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1 }, ctx: { hasTouch: true, isMobile: true } };
-  const log = []; const calls = [];
+  const log = []; const calls = [], saves = [];
   const { ctx, page } = await H.newPage(browser, www, cfg, log, 'm');
   await ctx.route(/:8080\/.*/, async (route) => {
     const req = route.request(); const u = new URL(req.url()); const body = req.postData() || '';
     if (/:runQuery$/.test(u.pathname)) { let c = ''; try { c = JSON.parse(body).structuredQuery.from[0].collectionId; } catch (e) { /* */ }
       const r = c === 'cust' ? CUST : c === 'prod' ? PROD : [{ readTime: '2026-11-03T09:00:00Z' }];
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r) }); }
+    if (/\/prod\/pB$/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign({}, PROD[1].document, { fields: Object.assign({}, PROD[1].document.fields, { price: N(11) }) })) }); // המחיר השתנה בשרת בינתיים
     if (/\/ordcfg\/main$/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x', fields: { src: M({ br1: S('stock') }) } }) });
     if (/\/custcfg\/main$/.test(u.pathname)) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":{"code":404}}' });
     if (/\/documents\/b\/biz-o$/.test(u.pathname) && req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x', fields: { dataRoot: S('b'), status: S('active'), name: S('עסק בדיקה'), features: M(Object.fromEntries(Object.keys(ALL).map((k) => [k, { booleanValue: true }]))), org: ORG } }) });
@@ -37,6 +38,7 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
   });
   await ctx.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop(); calls.push(n);
+    if (n === 'saveProduct') { const d = JSON.parse(route.request().postData()).data; saves.push(d); PROD.find((x) => x.document.name.endsWith('/' + d.id)).document.fields.on = { booleanValue: d.on }; }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: n === 'getCosts' ? { cost: COST } : { ok: true } }) });
   });
   await H.login(page, 'm@x.co');
@@ -58,15 +60,30 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
   const gc1 = calls.filter((c) => c === 'getCosts').length;
   await page.evaluate(() => { rerender(); rerender(); }); await H.settle(page, 300);
   check('3 ציור חוזר לא קורא ל-getCosts שוב ', calls.filter((c) => c === 'getCosts').length === gc1, { gc1 });
-  // 11.11: ברירת מחדל זמינים בלבד; צ'יפ "כולל לא זמינים"; חיפוש מצמצם את הסיכום
-  await page.click('[data-a=oxSall]'); await H.settle(page, 200);
-  const ma = { n: await txt('oxSumN'), u: await txt('oxSumU') };
-  await page.click('[data-a=oxSall]'); await H.settle(page, 200);
+  // חיפוש מצמצם את הסיכום
   await page.fill('input[data-i=oxSQ]', 'מוצר ג'); await H.settle(page, 300);
   const ms = { n: await txt('oxSumN'), u: await txt('oxSumU') };
   await page.fill('input[data-i=oxSQ]', ''); await H.settle(page, 300);
   const mb = { n: await txt('oxSumN') };
-  check('3א זמינים בלבד (ברירת מחדל) 3; כולל לא זמינים 4 / יחידות 13; חיפוש "מוצר ג" → 1 מוצר, -2 יחידות; ניקוי → 3', ma.n === '4' && ma.u === '13' && ms.n === '1' && ms.u === '-2' && mb.n === '3', { ma, ms, mb });
+check('3א חיפוש "מוצר ג" → 1 מוצר, -2 יחידות; ניקוי → 3', ms.n === '1' && ms.u === '-2' && mb.n === '3', { ms, mb });
+  // 22.12.2026: הסתרה ו"מלאי לא פעיל"
+  const names = () => page.evaluate(() => [...document.querySelectorAll('#oxpl .li > .m > b:first-child')].map((x) => x.textContent.trim()));
+  const n0 = await names(); check('3ב מוצר מוסתר לא במלאי; לכל מוצר יש עריכה והסתרה', n0.length === 3 && !n0.some((x) => /מוצר ד/.test(x)) && (await page.locator('#oxpl [data-a=oxHide]').count()) === 3 && (await page.locator('#oxpl [data-a=oxEditP]').count()) === 3, n0);
+  if (shots) await page.screenshot({ path: path.join(shots, 'stock.png'), fullPage: true });
+  await page.fill('input[data-i=oxSQ]', 'מוצר ד'); await H.settle(page, 300);
+  check('3ג חיפוש מוצר מוסתר במלאי הרגיל – רמז עם כפתור', /מוצר אחד מתאים במלאי לא פעיל/.test(await page.innerText('#oxpl')));
+  await page.click('#oxpl [data-v=oxIna]'); await H.settle(page, 400); await page.fill('input[data-i=oxSQ]', ''); await H.settle(page, 300);
+  const n1 = await names(); check('3ד מלאי לא פעיל: רק המוסתר, עם "החזרה למלאי"', n1.length === 1 && /מוצר ד/.test(n1[0]) && /החזרה למלאי/.test(await page.innerText('#oxpl')), n1);
+  if (shots) await page.screenshot({ path: path.join(shots, 'inactive.png') });
+  await page.evaluate(() => goBack()); await H.settle(page, 400); check('3ה חזרה – למלאי הרגיל', (await names()).length === 3);
+  await page.click('#oxpl [data-a=oxHide][data-id=pB]'); await H.settle(page, 300); const q = await page.innerText('#dlg'); if (shots) await page.screenshot({ path: path.join(shots, 'ask.png') });
+  check('3ו שאלה לפני הסתרה', /להסתיר את "מוצר ב"/.test(q) && /8 יחידות/.test(q), q);
+  await page.locator('#dlg button', { hasText: 'כן, הסתר' }).click(); await H.settle(page, 700);
+  const sp = saves[0] || {}; check('3ז נשמר בשרת: אותם פרטים (מהשרת) ורק on:false', saves.length === 1 && sp.id === 'pB' && sp.on === false && sp.price === 11 && sp.name === 'מוצר ב' && Object.keys(sp).length === 5, saves);
+  await goV('oxNew'); await H.settle(page, 700); const h = await page.evaluate(() => __osHits({ items: [], br: 'br1' }, 'מוצר').map((r) => r.p.name).join(' | '));
+  check('3ח בהזמנה חדשה המוסתרים לא קופצים בחיפוש', h && /מוצר א/.test(h) && !/מוצר ב/.test(h) && !/מוצר ד/.test(h), h);
+  PROD[1].document.fields.on.booleanValue = true; await page.evaluate(() => { NAV = [{ v: 'home' }]; window.__oxLoad && window.__oxLoad(true); go('oxStock'); }); await H.settle(page, 900);
+  check('3ט המוצר נכנס בחשבונית (השרת הפעיל אותו) – חזר למלאי', (await names()).length === 3);
   // מעבר לסניף 2 – נמצא בצ'יפ
   await page.click('button[data-a=oxSBr][data-id=br2]'); await H.settle(page, 200);
   const m2 = { u: await txt('oxSumU'), v: await txt('oxSumV') };

@@ -208,6 +208,7 @@ describe('תמחור חשבונית ספק – שרת', () => {
   });
 
   it('piFinish: רק המחזיק; מוצר קיים – מחיר/עלות כולל מע"מ/סיטונאי/מארז/קרטון/cto, כמות נוספת למלאי, שאר השדות לא משתנים; מוצר חדש נוצר; ניסיון חוזר לא מכפיל', async () => {
+    await prep((d) => d.doc(`b/${A}/prod/pA`).update({ on: false })); // מוסתר ("מלאי לא פעיל") – חוזר לבד
     const id = await mk();
     const L = [
       Object.assign({}, LINES[0], { pid: 'pA', price: 6.9, wp: 5, wpSrc: 'man', ct: 24, cto: true }),
@@ -225,6 +226,7 @@ describe('תמחור חשבונית ספק – שרת', () => {
     assert.equal(f.status, 'OK', f.text);
     assert.equal(f.result.added, 1); assert.equal(f.result.updated, 1); assert.equal(f.result.qty, 36, '12 של pA + 24 מארזים, בלי המרה נוספת לפי unit');
     const a = await get(PFX() + 'prod/pA');
+    assert.equal(a.on, true, 'מוצר מוסתר שנכנס בתמחור חשבונית – חזר לפעיל');
     assert.equal(a.price, 6.9); assert.equal(a.ct, 24); assert.equal(a.cto, true); assert.equal(a.pk, 1);
     assert.deepEqual(a.q, { br1: 16, br2: 1 }, '4 + 10 + 2');
     assert.equal(a.name, 'במבה', 'השם במלאי לא מוחלף בשם מהחשבונית'); assert.equal(a.cat, 'c_x'); assert.deepEqual(a.bp, { br2: 6.5 }); assert.equal(a.note, 'הערה'); assert.equal(a.sup, 'אסם בע"מ');
