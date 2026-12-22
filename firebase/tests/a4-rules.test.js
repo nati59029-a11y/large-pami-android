@@ -86,7 +86,7 @@ for (const E of ENVS) {
       await assertFails(D(E.edb, 'j1').update({ st: 'new' }));
       await put('j2', job(E.noe, { st: 'taken', tk: E.edb })); await assertSucceeds(D(E.noe, 'j2').update({ st: 'err', code: 'canceled', msg: 'בוטל', ts: Date.now() }), 'השולח מבטל');
       await put('j3', job(E.noe, { st: 'new' })); await assertFails(D(E.edb, 'j3').update({ st: 'err', msg: 'x' }), 'לפני 24 שעות');
-      await put('j4', job(E.noe, { st: 'new', at: Date.now() - DAY - 60000 })); await assertSucceeds(D(E.edb, 'j4').update({ st: 'err', msg: 'x' }));
+      await put('j4', job(E.noe, { st: 'new', at: Date.now() - DAY - 60000 })); await assertFails(D(E.edb, 'j4').update({ st: 'err', msg: 'x' }), 'קודם תופסים'); await assertSucceeds(D(E.edb, 'j4').update({ st: 'taken', tk: E.edb })); await assertSucceeds(D(E.edb, 'j4').update({ st: 'err', msg: 'x' }));
     });
     it('מחיקה: השולח – רק כשהסתיימה; מנהל – תמיד', async () => {
       await put('j1', job(E.noe, { st: 'new' })); await assertFails(D(E.noe, 'j1').delete()); await assertSucceeds(D(E.mgr, 'j1').delete());
@@ -96,6 +96,7 @@ for (const E of ENVS) {
       await assertFails(db(E.noe).doc(R('a4s/main')).set(stn(E.noe))); await assertSucceeds(db(E.edb).doc(R('a4s/main')).set(stn(E.edb)));
       await assertSucceeds(db(E.mgr).doc(R('a4s/main')).set(stn(E.mgr))); await assertFails(db(E.mgr).doc(R('a4s/other')).set(stn(E.mgr)));
       await assertSucceeds(db(E.noe).doc(R('a4s/main')).get()); await assertFails(db(E.oth).doc(R('a4s/main')).get()); await assertFails(db(E.out).doc(R('a4s/main')).get());
+      for (const u of [E.mgr, E.edb]) await assertFails(db(u).doc(R('a4s/main')).delete(), 'אין מחיקה'); await assertFails(db(E.mgr).collection(R('a4s')).get());
     });
     it('הקובץ: העלאה רק של השולח ב-up, PDF בלבד; הורדה רק של התחנה שתפסה; מחיקה – השולח / התחנה / מנהל', async () => {
       await env.clearStorage(); const b = new Uint8Array([37, 80, 68, 70]);

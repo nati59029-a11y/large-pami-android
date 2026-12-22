@@ -215,8 +215,8 @@ async function pagePng(doc,i,fit){const p=await doc.getPage(i),v1=p.getViewport(
  const c=document.createElement('canvas');c.width=Math.round(PW*k);c.height=Math.round(PH*k);const g=c.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
  await p.render({canvasContext:g,viewport:v,transform:[1,0,0,1,q.x*k,q.y*k],intent:'print'}).promise;const b=await new Promise(r=>c.toBlob(r,'image/png'));c.width=c.height=0;p.cleanup();if(!b)throw new Error('העמוד לא נוצר');return b}
 async function one(d){const j=dec(d.document),id=j.id,X=E(),H=hc();
- if(Date.now()-(+j.at||0)>DAY){try{await patch(id,{st:'err',msg:'לא הודפס תוך 24 שעות'})}catch(e){}stDel(id);return}
  try{await patch(id,{st:'taken',tk:SY.uid,msg:'מכין…'},'&currentDocument.updateTime='+encodeURIComponent(d.document.updateTime))}catch(e){return}
+ if(Date.now()-(+j.at||0)>DAY){try{await patch(id,{st:'err',msg:'לא הודפס תוך 24 שעות'})}catch(e){}stDel(id);return} // אחרי התפיסה – כך מותר בחוקים
  try{localStorage.setItem(CUR,id)}catch(e){}
  let doc=null,last='',ck=0,cx=false;const Q=[],bl=new Map();let ok=0;
  const rep=async(code,msg)=>{const s=code+'|'+msg;if(s===last)return;last=s;ov(j.nm,TT[code]?code:'');try{await patch(id,{code,msg:msg.slice(0,200),ts:Date.now()})}catch(e){}};
