@@ -372,8 +372,10 @@ describe('מלאי', () => {
     const pr = await call('saveProduct', E1, { reqId: rid(), name: 'קפה', price: 12, br: 'br1', qty: 3, cat: 'cq' });
     assert.equal(pr.status, 'OK', pr.text);
     const pid = pr.result.id;
+    await prep((d) => d.doc(`b/${A}/prod/${pid}`).update({ on: false })); // מוסתר
     const q = rid();
     assert.equal((await call('stockIn', E1, { reqId: q, br: 'br1', lines: [{ pid, qty: 5 }] })).result.q[pid], 8);
+    assert.equal((await get(`b/${A}/prod/${pid}`)).on, true, 'הכנסת מלאי מחזירה מוצר מוסתר');
     assert.equal((await call('stockIn', E1, { reqId: q, br: 'br1', lines: [{ pid, qty: 5 }] })).result.dup, true);
     const o = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid, qty: 2, price: 12 }] });
     assert.equal(avl(await get(`b/${A}/prod/${pid}`), 'br1'), 6);
