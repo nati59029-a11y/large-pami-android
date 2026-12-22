@@ -175,12 +175,12 @@ describe('6ח – תור לא מקוון והטופס של המנהל', () => {
   const take = (L, p) => { const i = L.findIndex((l) => l.startsWith(p)); if (i < 0) throw new Error('לא נמצא: ' + p); let j = i + 1; while (j < L.length && L[j].startsWith(' ')) j++; return L.slice(i, j).join('\n'); };
   function loadQ() {
     const L = appSourceLines();
-    const pre = 'var MEM={},REQ=[],TOASTS=[],p2=n=>String(n).padStart(2,"0"),ZL={},SY={uid:"w",role:"worker",refresh:1,email:"w@x"},S={zc:[]},ZQP=[],OB="ob",ADM=false,BZB=true;' +
+    const pre = 'var window={},MEM={},REQ=[],TOASTS=[],p2=n=>String(n).padStart(2,"0"),ZL={},SY={uid:"w",role:"worker",refresh:1,email:"w@x"},S={zc:[]},ZQP=[],OB="ob",ADM=false,BZB=true;' +
       'const localStorage={getItem:k=>MEM[k]||null,setItem:(k,v)=>{MEM[k]=v}},toast=m=>TOASTS.push(m),syS=()=>{},isW=()=>!ADM,isA=()=>ADM,bzB=()=>BZB,bzF=()=>true,' +
       'zcRegOk=r=>r==="i_yh"||r==="i_nl",s_=v=>String(v==null?"":v).trim(),dfmt=d=>d,sv=v=>({stringValue:String(v)}),iv=v=>({integerValue:String(v)}),fget=async()=>"",' +
       'fsx=async(p,o)=>{REQ.push([(o&&o.method)||"GET",p]);if(p.startsWith("/zlast/")){if(!ZLAST){const e=new Error("nf");e.code=404;throw e}return ZLAST}return{}},' +
       'coPush=async it=>{REQ.push(["COPUSH",it.id])},ymd=d=>d.toISOString().slice(0,10),gv=(d,k)=>(d&&d.f&&d.f[k])||"",idOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s);var ZLAST=null;\n';
-    const parts = ['const zcTime=', 'const coDate=', 'function mk(', 'const zlKey=', 'function zlParse(', 'function zcB(', 'function zcPrev(', 'function coOldX(', 'const coOldMsg=', 'async function coOldB(', 'function coOldTx(', 'async function coOldChk(', 'const obGet=', 'const obSet=', 'const CH=', 'const packPages=', 'async function pushItem(', 'async function flush('];
+    const parts = ['const zcTime=', 'const coDate=', 'function mk(', 'const zlKey=', 'function zlParse(', 'function zcB(', 'function zcPrev(', 'function coOldX(', 'const coOldMsg=', 'async function coOldB(', 'function coOldTx(', 'async function coOldChk(', 'const obGet=', 'const obSet=', 'const CH=', 'const packPages=', 'function obFlds(', 'async function pushItem(', 'async function flush('];
     const post = '\n;({SY,MEM,REQ,TOASTS,S,obGet,obSet,flush,coOldTx,setZ:z=>{ZLAST=z},setAdm:v=>{ADM=v}})';
     return vm.runInNewContext(pre + parts.map((p) => take(L, p)).join('\n') + post, {}, { filename: 'index.html (תור)' });
   }

@@ -1,6 +1,30 @@
 {
   "indexes": [
     {
+      "collectionGroup": "wam",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "wa", "order": "ASCENDING" },
+        { "fieldPath": "t", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "wam",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "wa", "order": "ASCENDING" },
+        { "fieldPath": "u", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "wam",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "k", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "t", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "priceLog",
       "queryScope": "COLLECTION",
       "fields": [

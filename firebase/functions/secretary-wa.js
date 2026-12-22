@@ -50,6 +50,7 @@ const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SEND_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const TPL_RE = /^[a-z0-9_]{1,100}$/;
 const LANG_RE = /^[a-z]{2}(_[A-Z]{2})?$/;
+const HIST_BODY = 4 * 1024 * 1024; // webhook של היסטוריה (mbx.js)
 const BIG_RATE = { hour: 100000, day: 1000000 }; // המונה של ווצאפ לא מוגבל לפי "מנהל" – רק לפי העלות (11.3); הקצב נאכף לפי שולח
 const ERR_STOP = 5;                               // שגיאות ברצף → עצירה אוטומטית (33; הנחה)
 const TXT = { ack: 500, open: 500, label: 60 };
@@ -185,7 +186,10 @@ async function handleHook(req, res, opts) {
   // 1. גודל – לפני כל דבר אחר (10.3)
   const len = Number(req.get ? req.get('content-length') : (req.headers || {})['content-length']);
   const raw = req.rawBody;
-  if ((Number.isFinite(len) && len > W.BODY_MAX) || !Buffer.isBuffer(raw) || raw.length > W.BODY_MAX) { logger.warn('secretary-wa: rejected', { reason: 'size' }); return send(413, 'too large'); }
+  // 22.12.2026 (מסך הוואטסאפ): היסטוריה של Meta מגיעה בגוף גדול (עד כ-3MB). גוף מעל BODY_MAX עובר רק עם חתימה תקינה ורק אם יש בו היסטוריה / אנשי קשר
+  const big = Buffer.isBuffer(raw) && raw.length > W.BODY_MAX && raw.length <= HIST_BODY && /"field"\s*:\s*"(history|smb_app_state_sync)"/.test(raw.toString('latin1'))
+    && W.sigOk(raw, req.get ? req.get('x-hub-signature-256') : (req.headers || {})['x-hub-signature-256'], o.secret !== undefined ? o.secret : sv(WA_APP_SECRET));
+  if (!big && ((Number.isFinite(len) && len > W.BODY_MAX) || !Buffer.isBuffer(raw) || raw.length > W.BODY_MAX)) { logger.warn('secretary-wa: rejected', { reason: 'size' }); return send(413, 'too large'); }
   // 2. חתימה (X-Hub-Signature-256) – בלי חתימה תקינה: נדחה, ושום דבר לא נקרא או נכתב
   const secret = o.secret !== undefined ? o.secret : sv(WA_APP_SECRET);
   const sig = req.get ? req.get('x-hub-signature-256') : (req.headers || {})['x-hub-signature-256'];
@@ -209,6 +213,10 @@ async function handleHook(req, res, opts) {
     const r = await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => ingest(m, route, biz, now));
     out[r.dup ? 'dup' : 'saved']++;
   }
+  // מסך הוואטסאפ באפליקציה (22.12.2026, mbx.js): שמירת השיחה המלאה (נכנסות, נשלחו מהטלפון, סטטוסים, היסטוריה). נפרד מהמזכירה.
+  // נכשל – 500 בסוף, ו-Meta שולחת שוב: ההודעות של המזכירה והשיחה לא נכפלות (מזהה קבוע לכל הודעה)
+  let mbxErr = null;
+  try { await require('./mbx')._core.hook(body, now); } catch (e) { mbxErr = e; logger.error('secretary-wa: mbx store failed', { reason: 'internal', name: e && e.name, code: e && e.code }); }
   // שינוי סטטוס תבנית (חיבור אוטומטי, message_template_status_update): WABA → עסק לפי sec_waba. אחרי קליטת ההודעות; תקלה כאן לא משפיעה עליהן
   try {
     const byWaba = {};
@@ -220,6 +228,7 @@ async function handleHook(req, res, opts) {
       await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => WE.applyStatuses(T.tdb(), list, now));
     }
   } catch (e) { logger.warn('secretary-wa: template status failed', { reason: 'internal', name: e && e.name }); }
+  if (mbxErr) return send(500, 'error');
   return send(200, 'EVENT_RECEIVED');
 }
 
