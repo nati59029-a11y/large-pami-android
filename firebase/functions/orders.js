@@ -385,8 +385,9 @@ async function stockIn(request) {
       const d = sum.get(s.id);
       const nq = r3(qOf(s.data(), br) + d);
       const o = s.data() || {}, nm = nms.get(s.id), ren = !!nm && nm !== o.name;
-      if (ren) tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'lin', now, 'name', nm, 'al', alJoin(o.al, [o.name], nm), 'nc', FV().delete()); // nc = "לא נספר" (ייבוא מכספית) – יורד בהכנסת מלאי
-      else tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'lin', now, 'nc', FV().delete()); // lin = תאריך הגעה אחרון
+      const back = o.on === false ? ['on', true] : []; // 22.12.2026: מוצר מוסתר ("מלאי לא פעיל") שנכנס לו מלאי – חוזר להיות פעיל
+      if (ren) tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'lin', now, 'name', nm, 'al', alJoin(o.al, [o.name], nm), 'nc', FV().delete(), ...back); // nc = "לא נספר" (ייבוא מכספית) – יורד בהכנסת מלאי
+      else tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'lin', now, 'nc', FV().delete(), ...back); // lin = תאריך הגעה אחרון
       if (ren) tx.set(stockRef(db), { prod: s.id, name: nm, br: NB, delta: 0, why: 'prod', note: `שם: ${String(o.name || '').slice(0, 60)} → ${nm}`, by: w.uid, at: now });
       tx.set(stockRef(db), { prod: s.id, name: ren ? nm : (s.get('name') || ''), br, delta: d, why: 'in', by: w.uid, at: now });
       out[s.id] = nq;
