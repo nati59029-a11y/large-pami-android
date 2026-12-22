@@ -2343,6 +2343,12 @@ async function getWsPrices(request) {
     put(await db.getAll(...pids.map((p) => db.doc(`prod/${p}/p/ws`))));
     return { wp };
   }
+  // 22.12.2026: מנהל עם pids – רק המוצרים האלה (מחיר עדכני בלי לקרוא את כל המלאי)
+  if (input.pids != null) {
+    if (!Array.isArray(input.pids) || !input.pids.length || input.pids.length > WS_PIDS) throw bad('bad-pids', `מוצרים: 1 עד ${WS_PIDS}`);
+    put(await db.getAll(...[...new Set(input.pids.map((p) => idOf(p, 'מוצר')))].map((p) => db.doc(`prod/${p}/p/ws`))));
+    return { wp };
+  }
   // מנהל: עמוד של WS_PAGE מוצרים לפי מזהה (לא collectionGroup, שאינו מוגבל לעסק); next = להמשך
   let q = db.collection('prod').orderBy(FieldPath.documentId()).select().limit(WS_PAGE);
   if (input.after != null) q = q.startAfter(idOf(input.after, 'המשך'));

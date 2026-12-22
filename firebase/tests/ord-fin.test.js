@@ -267,10 +267,10 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     await ok(call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: true }, { i: 1, ok: true }] }));
     const base = [{ n: 'מגש עמוק', q: 3, p: 89.9, k: 0 }, { n: 'קרטון כוסות', q: 6, p: 10, k: 1 }];
     const pv = (lines, uid) => call('orderInvPv', uid || E1, { id, lines });
-    // 1. vm / vr של ההזמנה (לא של הלקוח היום): ex + 18% → 5/1.18 = 4.24; ex + 10% → 4.55; inc → 5
-    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.24);
+    // 1. vm / vr של ההזמנה (לא של הלקוח היום): ex + 18% → 5/1.18 = 4.24 ומעוגל ל-4.5; ex + 10% → 4.55 ומעוגל ל-4.9; inc → 5
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.5);
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vr: 10 }));
-    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.55);
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.9);
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'inc', vr: 18 }));
     assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 5);
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'ex' }));
@@ -280,7 +280,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     // 3. קרטונים שלמים: הגדלה ל-7 / מוצר חדש בכמות 1 – נדחים; 12 – מותר, ct מחושב
     assert.equal((await pv([base[0], Object.assign({}, base[1], { q: 7 })])).reason, 'cto-qty');
     // 21.12.2026: מוצר חדש בכמות שאינה קרטון שלם = "ללא קרטון" במחיר חנות (לפני מע"מ), לא נדחה
-    { const pk = await get(`b/${A}/prod/pK`), L = (await ok(pv(base.concat([{ pid: 'pK', q: 1 }])))).lines[2]; assert.equal(L.p, Math.round(pk.price / 1.18 * 100) / 100); }
+    { const L = (await ok(pv(base.concat([{ pid: 'pK', q: 1 }])))).lines[2]; assert.equal(L.p, 8.5); } // 10 ÷ 1.18 = 8.47, מעוגל ל-8.5 (כלל 22.12.2026)
     // הזמנה שנפתחה ללקוח פרטי (inc) – לא נכפים קרטונים ולא מוצגים קרטונים
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'inc' }));
     { const L = (await ok(pv([base[0], Object.assign({}, base[1], { q: 5 })], MGR))).lines[1]; assert.deepEqual([L.q, L.u || ''], [5, '']); }

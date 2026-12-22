@@ -44,10 +44,15 @@ window.__onTerms=id=>{if(!id||typeof id!=='string')return false;const c=B.c[id]|
  if(!B.c[id]&&!TL[id]){TL[id]=1;custL(id).then(x=>{if(x&&AC.termsOfCust(x).b!=='imm'&&cur().v==='oxOrd'&&!document.querySelector('#dlg[open]'))rerender()}).catch(()=>{})}
  return !!c&&AC.termsOfCust(c).b!=='imm'};
 /* סיטונאי: מנהל – כל המחירים (בעמודים); עובד – רק מוצרי ההזמנה, ללקוח העסקי שמקושר לטיוטה (reqId), כמו "החל מחיר סיטונאי" */
-async function wpL(D,pids){const need=pids.filter(p=>!(p in B.wp));if(!need.length)return;
- if(mgr()){if(B.wpAll)return;let a;for(let g=0;g<200;g++){const r=await fnCall('getWsPrices',a?{after:a}:{});Object.assign(B.wp,r&&r.wp||{});if(!r||!r.next)break;a=r.next}B.wpAll=1;need.forEach(p=>{if(!(p in B.wp))B.wp[p]=null});return}
- if(!D.custId||D.wholesale!==true)return;if(D.wsC&&D.wsC!==D.custId)D.req=rid();D.wsC=D.custId;
- const r=await fnCall('getWsPrices',{custId:D.custId,reqId:D.req,pids:need.slice(0,100)});Object.assign(B.wp,r&&r.wp||{});need.forEach(p=>{if(!(p in B.wp))B.wp[p]=null})}
+/* 22.12.2026: המחיר נקרא שוב אחרי דקה (WT) – מוצר שתומחר עכשיו מקבל את הסיטונאי החדש בלי לסגור את האפליקציה. מנהל: רק המוצרים שצריך (מעל 100 – הכול בעמודים).
+   D.ordId – עריכת הזמנה קיימת (עובד: השרת בודק שהלקוח מקושר אליה) */
+const WT={};
+async function wpL(D,pids){const now=Date.now(),need=[...new Set(pids)].filter(p=>!(p in B.wp&&WT[p]&&now-WT[p]<60000));if(!need.length)return;const got={};
+ const all=async a=>{for(let g=0;g<200;g++){const r=await fnCall('getWsPrices',a?{after:a}:{});Object.assign(got,r&&r.wp||{});if(!r||!r.next)break;a=r.next}};
+ if(mgr()){if(need.length>100)await all();else{const r=await fnCall('getWsPrices',{pids:need});Object.assign(got,r&&r.wp||{});if(r&&r.next)await all(r.next)}/* next = שרת ישן שלא מכיר pids של מנהל */}
+ else{if(!D.custId||D.wholesale!==true)return;need.length=Math.min(need.length,100);let k;if(D.ordId)k={ordId:D.ordId};else{if(D.wsC&&D.wsC!==D.custId)D.req=rid();D.wsC=D.custId;k={reqId:D.req}}
+  const r=await fnCall('getWsPrices',Object.assign({custId:D.custId,pids:need},k));Object.assign(got,r&&r.wp||{})}
+ Object.assign(B.wp,got);need.forEach(p=>{B.wp[p]=typeof got[p]==='number'?got[p]:null;WT[p]=now})}
 
 /* ---------- חיפוש: נרמול עברית, חלק מהשם ושגיאת כתיב ---------- */
 const FIN={'ך':'כ','ם':'מ','ן':'נ','ף':'פ','ץ':'צ'};
@@ -222,15 +227,25 @@ function underL(){const vat=vatP(),R=[];for(const p of (O.P||[])){if(!p||p.on===
 function underH(){if(B.under===undefined)return '<button class="btn g s w" data-a="obUnder">הצג את המוצרים</button>';if(B.under===null)return '<p class="note">טוען…</p>';
  return B.under.length?`<p class="note" style="margin:4px 0">${B.under.length} מוצרים. עובד לא יכול למכור אותם ללקוח עסקי במחיר הזה (מנהל יכול). כדאי לעדכן מחיר או עלות.</p>${B.under.slice(0,300).map(x=>`<div class="card" style="margin:6px 0"><b>${esc(x.n)}</b><p class="note" style="margin:4px 0">מחיר ללקוח עסקי ${ils(x.d)} · עלות ${ils(x.c)} (לפני מע"מ)</p></div>`).join('')}<button class="btn g s w" data-a="obUnder">רענון</button>`:'<p class="note">אין מוצרים כאלה.</p><button class="btn g s w" data-a="obUnder">רענון</button>'}
 ACT.obUnder=async()=>{if(!mgr())return;B.under=null;rerender();try{if(!O.P||!O.cost){try{V.ox()}catch(e){}for(let i=0;i<50&&(!O.P||!O.cost);i++)await new Promise(r=>setTimeout(r,200))}
- if(!O.P||!O.cost)throw new Error('המוצרים או העלויות עוד לא נטענו – נסו שוב בעוד רגע');B.wpAll=0;await wpL({},O.P.map(p=>p.id));B.under=underL()}catch(e){B.under=undefined;err(e)}if(cur().v==='obCfg')rerender()};
+ if(!O.P||!O.cost)throw new Error('המוצרים או העלויות עוד לא נטענו – נסו שוב בעוד רגע');Object.keys(WT).forEach(k=>delete WT[k]);await wpL({},O.P.map(p=>p.id));B.under=underL()}catch(e){B.under=undefined;err(e)}if(cur().v==='obCfg')rerender()};
 FRM.obCfgF=async f=>{const x=fd(f),o={},cat={};const pv=(v,l)=>{const s=String(v||'').trim();if(!s)return null;const n=num(s);if(!(n>=0&&n<=1000))throw new Error(l+': אחוז לא תקין');return Math.round(n*100)/100};
  try{o.pct=pv(x.pct,'עסקי');o.pp=pv(x.pp,'פרטי');o.disc=pv(x.disc,'הנחה');if(o.disc!=null&&o.disc>100)throw new Error('הנחה: עד 100%');for(const [k,v] of Object.entries(x))if(k.startsWith('cat_')){const n=pv(v,'קטגוריה');if(n!=null)cat[k.slice(4)]=n}o.cat=cat}catch(e){return toast(e.message)}
  const b=f.querySelector('button');b.disabled=true;try{await fnCall('setPriceCfg',o);await cfgL(true);toast('נשמר – המגבלה פעילה');rerender()}catch(e){err(e)}finally{b.disabled=false}};
 ACT.obCfgOff=()=>ask('לכבות את מגבלת המחיר? העובדים יוכלו לשנות מחיר בלי מינימום. ההגדרות נשמרות.',async()=>{try{await fnCall('setPriceCfg',{off:true});await cfgL(true);toast('המגבלה כובתה');rerender()}catch(e){err(e)}},'כבה');
 ACT.obAlOk=async el=>{el.disabled=true;try{await fnCall('ackPriceAlert',{id:el.dataset.id});B.al=(B.al||[]).filter(x=>x.id!==el.dataset.id);rerender()}catch(e){el.disabled=false;err(e)}};
 {const f=V.oxCfg;if(f)V.oxCfg=()=>{const r=f();try{if(r&&r.h&&on()&&mgr())r.h+='<button class="btn g w" style="margin-top:10px" data-a="go" data-v="obCfg">מחירים ללקוח עסקי ומגבלת מחיר</button>'}catch(e){}return r}}
-/* מחיר סיטונאי של מוצר בעריכת הזמנה קיימת (מנהל – הכול; עובד – לפי ההזמנה, השרת בודק) */
-async function wpFor(o,pid){if(o.custId)await cpL(o.custId);if(pid in B.wp)return;if(mgr())return wpL({},[pid]);const r=await fnCall('getWsPrices',{custId:o.custId,ordId:o.id,pids:[pid]});const v=r&&r.wp&&r.wp[pid];B.wp[pid]=typeof v==='number'?v:null}
 window.__obApply=bizApply;
-window.__obBiz={B,bizFind,defOf,nameScore,sumPaint,wpFor};
+window.__obBiz={B,bizFind,defOf,nameScore,sumPaint,wpFor:(o,pid)=>priceL({custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id},[pid])}; // wpFor – מחיר סיטונאי של מוצר בעריכת הזמנה קיימת
+/* 22.12.2026 (תקלה שדיווח בעל העסק): בעריכת הזמנה קיימת לא נטענו מחיר סיטונאי ומחיר קבוע, ולכן הוצג ונשמר "רגיל פחות מע"מ" (8.39).
+   עכשיו: תוצאות החיפוש (בעריכה ובהזמנה חדשה) נטענות ומתעדכנות, והוספה בעריכה מחכה למחיר הנכון. כשל (לא "אין חיבור") – לא מוסיפים במחיר שגוי. */
+const edD=()=>{const o=O.ed&&O.ed.o;return o&&o.custId?{custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id}:null};
+const priceL=async(D,pids)=>{await cpL(D.custId);if(vmOf(D)==='ex'&&pids.length)await wpL(D,pids)};
+const HIT={oxQ:{box:'oxhits',id:'id',D:()=>O.draft},oxEdQ:{box:'oxedh',id:'p',D:edD}},HT={};
+const paintHits=async k=>{const H=HIT[k],D=H.D();if(!D||!D.custId)return;const L=()=>{const x=document.getElementById(H.box);return x?[...x.querySelectorAll('button.li[data-'+H.id+']')]:[]};
+ const ids=L().map(b=>b.dataset[H.id]).filter(prod);if(!ids.length)return;try{await priceL(D,ids)}catch(e){return}
+ L().forEach(b=>{const p=b.dataset[H.id],a=b.querySelector('b.a');if(a&&prod(p))a.textContent=ils(defOf(D,p))})};
+document.addEventListener('input',e=>{const k=e.target&&e.target.dataset&&e.target.dataset.i;if(!HIT[k])return;clearTimeout(HT[k]);HT[k]=setTimeout(()=>paintHits(k),250)});
+{const f=ACT.oxEdAdd;if(f)ACT.oxEdAdd=async el=>{const D=edD(),E=O.ed;if(!D)return f(el);if(el.dataset.busy)return;el.dataset.busy='1';
+ try{await priceL(D,[el.dataset.p])}catch(e){if(!(e&&(e.offline||e.reason==='not-wholesale'))){delete el.dataset.busy;return toast('מחיר הלקוח לא נטען. נסו שוב.')}}
+ delete el.dataset.busy;if(O.ed===E&&document.querySelector('#dlg[open]'))f(el)}}
 })();

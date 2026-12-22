@@ -48,7 +48,9 @@ describe('לקוח עסקי – חישובים טהורים (ar-calc)', () => {
     assert.equal(AC.defPrice({ cp: 7, wp: 8, price: 11.8, vm: 'ex', vat: 18 }), 7);
     assert.equal(AC.defPrice({ wp: 8, price: 11.8, vm: 'ex', vat: 18 }), 8);
     assert.equal(AC.defPrice({ price: 11.8, vm: 'ex', vat: 18 }), 10);
-    assert.equal(AC.defPrice({ price: 10, vm: 'ex', vat: 18 }), 8.47);
+    assert.equal(AC.defPrice({ price: 10, vm: 'ex', vat: 18 }), 8.5); // 22.12.2026: 8.47 מעוגל למעלה, כמו מחיר סיטונאי
+    for (const [p, w] of [[9.9, 8.5], [6.9, 5.9], [4.9, 4.5], [15.9, 13.5], [12.9, 11], [0, 0]]) assert.equal(AC.defPrice({ price: p, vm: 'ex', vat: 18 }), w, String(p));
+    assert.equal(AC.defPrice({ wp: 8.39, price: 9.9, vm: 'ex', vat: 18 }), 8.39, 'סיטונאי שהוזן – לא משתנה');
     assert.equal(AC.defPrice({ wp: 8, price: 11.8, vm: 'inc', vat: 18 }), 11.8);
     assert.equal(AC.defPrice({ cp: 9, price: 11.8, vm: 'inc', vat: 18 }), 9);
   });

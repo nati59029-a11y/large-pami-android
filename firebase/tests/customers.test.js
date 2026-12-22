@@ -723,9 +723,9 @@ describe('לקוח עסקי – שלב 1 (14.11.2026)', () => {
     assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pA', p: 5 })).reason, 'manager-only');
     assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pA', p: 3.9 })).result.same, true);
     assert.equal((await call('setCustPrice', MGR, { custId: id, pid: 'pA', p: 2 })).status, 'OK'); // מנהל עוקף
-    // pB בלי עלות: עובד לא מוריד מתחת לברירת המחדל (7.5 ÷ 1.18 = 6.36)
+    // pB בלי עלות: עובד לא מוריד מתחת לברירת המחדל (7.5 ÷ 1.18 = 6.36, מעוגל ל-6.5)
     assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pB', p: 6 })).reason, 'price-floor');
-    assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pB', p: 6.36 })).status, 'OK');
+    assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pB', p: 6.5 })).status, 'OK');
     assert.equal((await call('delCustPrice', E1, { custId: id, pid: 'pA' })).reason, 'manager-only');
     assert.equal((await call('delCustPrice', MGR, { custId: id, pid: 'pA' })).result.dup, false);
     const cp = await get(`b/${A}/cprice/${id}_pA`);

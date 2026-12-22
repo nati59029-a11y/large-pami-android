@@ -846,12 +846,12 @@ describe('לקוח עסקי ומחירים – שלב 1 (14.11.2026)', () => {
     let r = await mk(E1, WS, [{ pid: 'pA', qty: 2 }, { pid: 'pB', qty: 1 }]);
     assert.equal(r.status, 'OK', r.text);
     let o = await get(`b/${A}/ord/${r.result.id}`);
-    assert.deepEqual(o.items.map((x) => x.price), [6, 6.36]);
-    assert.equal(o.total, 18.36); assert.equal(o.vm, 'ex'); assert.equal(o.vr, 18); assert.equal(o.net, 18.36); assert.equal(o.vat, 3.3); assert.equal(o.gross, 21.66);
+    assert.deepEqual(o.items.map((x) => x.price), [6, 6.5]); // 7.5 ÷ 1.18 = 6.36, מעוגל ל-6.5 (22.12.2026)
+    assert.equal(o.total, 18.5); assert.equal(o.vm, 'ex'); assert.equal(o.vr, 18); assert.equal(o.net, 18.5); assert.equal(o.vat, 3.33); assert.equal(o.gross, 21.83);
     await prep((d) => d.doc(`b/${A}/cprice/${WS}_pB`).set({ cust: WS, pid: 'pB', p: 5 }));
     await prep((d) => d.doc(`b/${A}/cprice/${PR}_pA`).set({ cust: PR, pid: 'pA', p: 9 }));
     r = await mk(MGR, WS, [{ pid: 'pB', qty: 1 }]); assert.equal((await get(`b/${A}/ord/${r.result.id}`)).items[0].price, 5);
-    // סבב 2 (ליקוי 2): מחיר קבוע לא מכשיר את עצמו – pB בלי עלות, 5 מתחת לברירת המחדל 6.36 → עובד נחסם (גם בשורה בלי מחיר)
+    // סבב 2 (ליקוי 2): מחיר קבוע לא מכשיר את עצמו – pB בלי עלות, 5 מתחת לברירת המחדל 6.5 → עובד נחסם (גם בשורה בלי מחיר)
     assert.equal((await mk(E1, WS, [{ pid: 'pB', qty: 1, price: 5 }])).reason, 'price-floor');
     assert.equal((await mk(E1, WS, [{ pid: 'pB', qty: 1 }])).reason, 'price-floor');
     // פרטי: מחיר רגיל, או קבוע שלו; vm inc, gross = total

@@ -39,10 +39,12 @@ function floorOf(cost, vm, vat, pct) {
   const p = isNum(pct) && pct > 0 ? pct : 0;
   return sh(Math.max(agUp(c), agUp(c * (100 + p) / 100)));
 }
+// 22.12.2026 (החלטת בעל העסק): לקוח עסקי, מוצר בלי מחיר סיטונאי – רגיל ÷ (1+מע"מ) מעוגל למעלה לסיום ‎.0 / ‎.5 / ‎.9, כמו מחיר סיטונאי (PricingCalc.roundWs)
+function upWs(v) { const a = ag(v); if (a <= 0) return 0; const s = Math.floor(a / 100) * 100, r = a - s; return sh(r === 0 ? a : r <= 50 ? s + 50 : r <= 90 ? s + 90 : s + 100); }
 // מחיר ברירת המחדל של הלקוח: cp = מחיר קבוע, wp = סיטונאי, price = מחיר רגיל (של הסניף)
 function defPrice(o) {
   if (isNum(o.cp)) return o.cp;
-  if (o.vm === 'ex') return isNum(o.wp) ? o.wp : exVat(isNum(o.price) ? o.price : 0, o.vat);
+  if (o.vm === 'ex') return isNum(o.wp) ? o.wp : upWs(exVat(isNum(o.price) ? o.price : 0, o.vat));
   return isNum(o.price) ? o.price : 0;
 }
 // בדיקת מחיר של עובד. { price, def, cost, vm, vat, pct } → { ok, min?, why? }
