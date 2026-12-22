@@ -1412,29 +1412,36 @@ service cloud.firestore {
     }
     // הדפסת דפים רגילים (A4) למדפסת שמחוברת למחשב (22.12.2026, a4-print.js): a4q/{id} – התור, a4s/main – התחנה.
     //   s = כל עובד פעיל / מנהל (שולח, ורואה רק את העבודות שלו); t = מפעיל תחנה (rEdb: מנהל או עובד עם edb – כמו תחנת הדף האכיל); m = מנהל.
-    function a4New(id, d) {
+    //   23.12.2026: הקטנת הקוד המהודר (מגבלת 256KB) – od() = המסמך הקיים, nw() = החדש. עבודה ישנה מ-24 שעות: התחנה תופסת ואז מסמנת err.
+    function a4New(id) {
+      let d = nw();
       return edbId(id) && d.keys().hasOnly(['by', 'at', 'st', 'n', 'nm', 'fit']) && d.by == request.auth.uid && edbNow(d.at) && d.st == 'up'
         && d.n is int && d.n >= 1 && d.n <= 20 && sz(d.nm, 1, 80) && d.fit is bool;
     }
-    function a4Upd(o, d, t) {
+    function a4Upd(t) {
+      let o = od();
+      let d = nw();
+      let u = request.auth.uid;
+      let me = o.by == u;
+      let k = d.get('tk', '');
       return d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts', 'tk']) && edbMsg(d) && edbX(d) && (
-        (t && o.st == 'new' && d.st == 'taken' && d.get('tk', '') == request.auth.uid)
-        || (d.get('tk', '') == o.get('tk', '') && (
-          (o.by == request.auth.uid && o.st == 'up' && d.st in ['new', 'err'])
-          || ((o.by == request.auth.uid || t) && o.st in ['up', 'new', 'taken'] && d.st == 'err' && d.get('code', '') == 'canceled')
-          || (t && o.st == 'new' && d.st == 'err' && o.at < request.time.toMillis() - 86400000)
-          || (t && o.st == 'taken' && o.tk == request.auth.uid && d.st in ['taken', 'done', 'err']))));
+        (t && o.st == 'new' && d.st == 'taken' && k == u)
+        || (k == o.get('tk', '') && (
+          (me && o.st == 'up' && d.st in ['new', 'err'])
+          || ((me || t) && o.st in ['up', 'new', 'taken'] && d.st == 'err' && d.get('code', '') == 'canceled')
+          || (t && o.st == 'taken' && k == u && d.st in ['taken', 'done', 'err']))));
     }
-    function a4Del(o, m) { return m || (o.by == request.auth.uid && o.st in ['done', 'err']); }
+    function a4Del(m) { return m || (od().by == request.auth.uid && od().st in ['done', 'err']); }
+    function a4W() { return rMgr() || isActiveEmployee(); }
     match /a4q/{id} {
-      allow read: if rEdb() || (isActiveEmployee() && resource.data.by == request.auth.uid);
-      allow create: if lpW() && (rMgr() || isActiveEmployee()) && a4New(id, request.resource.data);
-      allow update: if lpW() && (rMgr() || isActiveEmployee()) && a4Upd(resource.data, request.resource.data, rEdb());
-      allow delete: if lpW() && (rMgr() || isActiveEmployee()) && a4Del(resource.data, rMgr());
+      allow read: if rEdb() || (isActiveEmployee() && od().by == request.auth.uid);
+      allow create: if lpW() && a4W() && a4New(id);
+      allow update: if lpW() && a4W() && a4Upd(rEdb());
+      allow delete: if lpW() && a4W() && a4Del(rMgr());
     }
-    match /a4s/{id} {
-      allow get: if (rMgr() || isActiveEmployee()) && id == 'main';
-      allow create, update: if lpW() && rEdb() && id == 'main' && edbsOk(request.resource.data);
+    match /a4s/main {
+      allow get: if a4W();
+      allow write: if lpW() && rEdb() && edbsOk(nw());
     }
     // סבב 5 – אלבום דפים מוכנים (edba/{id}): nm (שם), k (פריסה), by, at, w/h (פיקסלים), st ('up' → 'ok' אחרי העלאת הקבצים).
     //   28.11.2026: w/h עד 8000 (דף A4 ב-600 DPI = 4961×7016; היה 4000 = רק 300 DPI), ופריסות 48 (c48 / s48 – נוספו באפליקציה ב-28.11 ונחסמו כאן).
@@ -1452,20 +1459,20 @@ service cloud.firestore {
     }
     match /edbq/{id} {
       allow read: if rEdb();
-      allow create: if lpW() && rEdb() && edbqNew(id, request.resource.data)
-        && (!('alb' in request.resource.data) || exists(/databases/$(database)/documents/edba/$(request.resource.data.alb)));
-      allow update: if lpW() && rEdb() && edbqUpd(resource.data, request.resource.data, rMgr());
+      allow create: if lpW() && rEdb() && edbqNew(id, nw())
+        && (!('alb' in nw()) || exists(/databases/$(database)/documents/edba/$(nw().alb)));
+      allow update: if lpW() && rEdb() && edbqUpd(od(), nw(), rMgr());
       allow delete: if lpW() && rMgr();
     }
     match /edba/{id} {
       allow read: if rEdb();
-      allow create: if lpW() && rEdb() && edbaNew(id, request.resource.data);
-      allow update: if lpW() && rEdb() && edbaUpd(resource.data, request.resource.data, rMgr());
+      allow create: if lpW() && rEdb() && edbaNew(id, nw());
+      allow update: if lpW() && rEdb() && edbaUpd(od(), nw(), rMgr());
       allow delete: if lpW() && rMgr();
     }
     match /edbs/{id} {
       allow read: if rEdb() && id == 'main';
-      allow create, update: if lpW() && rEdb() && id == 'main' && edbsOk(request.resource.data);
+      allow create, update: if lpW() && rEdb() && id == 'main' && edbsOk(nw());
       allow delete: if lpW() && rMgr() && id == 'main';
     }
     // דף אכיל מהמייל (28.11.2026): edbm/{id} – קבצים לדף אכיל שהגיעו לתיבת המייל של העסק. נכתב רק בשרת (functions/edb-mail.js, Admin SDK) – אין create.
@@ -1476,7 +1483,7 @@ service cloud.firestore {
     }
     match /edbm/{id} {
       allow read: if rEdb();
-      allow update: if lpW() && rEdb() && edbmDone(resource.data, request.resource.data);
+      allow update: if lpW() && rEdb() && edbmDone(od(), nw());
       allow delete: if lpW() && rMgr();
       match /rev/{n} { allow read: if rEdb(); } // שלב ג': גרסאות הטיוטה – נכתב רק בשרת
     }
@@ -1487,7 +1494,7 @@ service cloud.firestore {
     // שלב ג': edbj/{id} – מפרט שהאפליקציה שולחת (התמונות: edb_job/{id}/i{n}, n < d.n). יצירה בלבד; השרת קורא ומוחק
     function edbjNew(id, d) { return edbId(id) && d.keys().hasOnly(['by', 'at', 'n']) && d.by == request.auth.uid && edbNow(d.at) && d.n is int && d.n >= 1 && d.n <= 16; }
     match /edbj/{id} {
-      allow create: if lpW() && rEdb() && edbjNew(id, request.resource.data);
+      allow create: if lpW() && rEdb() && edbjNew(id, nw());
     }
     // שלב ב (7.12.2026): edbc/{גיבוב הכתובת} – זיכרון לקוח לדף אכיל ("לשלוח לבד"). נכתב רק בשרת (functions/edb-mail.js); קריאה – מנהל / עובד עם edb
     match /edbc/{id} {
@@ -2720,38 +2727,38 @@ service cloud.firestore {
       // הדפסת דף אכיל (סבב 2): edbq (תור) ו-edbs/main (התחנה) – מנהל או עובד עם edb; מחיקה – מנהל. edbqNew / edbqUpd / edbsOk – בשורש.
       match /edbq/{id} {
         allow read: if perm('edb');
-        allow create: if perm('edb') && edbqNew(id, request.resource.data)
-          && (!('alb' in request.resource.data) || exists(/databases/$(database)/documents/b/$(bizId)/edba/$(request.resource.data.alb)));
-        allow update: if perm('edb') && edbqUpd(resource.data, request.resource.data, bMgr());
+        allow create: if perm('edb') && edbqNew(id, nw())
+          && (!('alb' in nw()) || exists(/databases/$(database)/documents/b/$(bizId)/edba/$(nw().alb)));
+        allow update: if perm('edb') && edbqUpd(od(), nw(), bMgr());
         allow delete: if bMgr();
       }
       // הדפסת דפים רגילים (A4) – a4New / a4Upd / a4Del בשורש
       match /a4q/{id} {
-        allow read: if perm('edb') || (bEmp() && resource.data.by == request.auth.uid);
-        allow create: if bStaff() && a4New(id, request.resource.data);
-        allow update: if bStaff() && a4Upd(resource.data, request.resource.data, perm('edb'));
-        allow delete: if bStaff() && a4Del(resource.data, bMgr());
+        allow read: if perm('edb') || (bEmp() && od().by == request.auth.uid);
+        allow create: if bStaff() && a4New(id);
+        allow update: if bStaff() && a4Upd(perm('edb'));
+        allow delete: if bStaff() && a4Del(bMgr());
       }
-      match /a4s/{id} {
-        allow get: if bStaff() && id == 'main';
-        allow create, update: if perm('edb') && id == 'main' && edbsOk(request.resource.data);
+      match /a4s/main {
+        allow get: if bStaff();
+        allow write: if perm('edb') && edbsOk(nw());
       }
       // סבב 5: אלבום דפים מוכנים – edbaNew / edbaUpd בשורש
       match /edba/{id} {
         allow read: if perm('edb');
-        allow create: if perm('edb') && edbaNew(id, request.resource.data);
-        allow update: if perm('edb') && edbaUpd(resource.data, request.resource.data, bMgr());
+        allow create: if perm('edb') && edbaNew(id, nw());
+        allow update: if perm('edb') && edbaUpd(od(), nw(), bMgr());
         allow delete: if bMgr();
       }
       match /edbs/{id} {
         allow read: if perm('edb') && id == 'main';
-        allow create, update: if perm('edb') && id == 'main' && edbsOk(request.resource.data);
+        allow create, update: if perm('edb') && id == 'main' && edbsOk(nw());
         allow delete: if bMgr() && id == 'main';
       }
       // דף אכיל מהמייל (28.11.2026): edbm – נכתב רק בשרת; קריאה – מנהל / עובד עם edb; עדכון – רק "טופל" (edbmDone בשורש); מחיקה – מנהל
       match /edbm/{id} {
         allow read: if perm('edb');
-        allow update: if perm('edb') && edbmDone(resource.data, request.resource.data);
+        allow update: if perm('edb') && edbmDone(od(), nw());
         allow delete: if bMgr();
         match /rev/{n} { allow read: if perm('edb'); }
       }
@@ -2760,7 +2767,7 @@ service cloud.firestore {
         allow read: if perm('edb');
       }
       match /edbj/{id} {
-        allow create: if perm('edb') && edbjNew(id, request.resource.data);
+        allow create: if perm('edb') && edbjNew(id, nw());
       }
       // שלב ב: edbc – זיכרון לקוח; נכתב רק בשרת; קריאה – מנהל / עובד עם edb
       match /edbc/{id} {
