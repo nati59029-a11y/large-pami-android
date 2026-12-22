@@ -23,6 +23,7 @@ async function open(browser, www, calls) {
   await ctx.route(/:8080\/.*/, async (route) => {
     const req = route.request(); const u = new URL(req.url()); const body = req.postData() || '';
     if (/:runQuery$/.test(u.pathname)) { let c = ''; try { c = JSON.parse(body).structuredQuery.from[0].collectionId; } catch (e) { /* */ }
+      if (c === 'cprice') calls.nCp = (calls.nCp || 0) + 1;
       if (c === 'cprice' && calls.cp === 'slow') await new Promise((r) => setTimeout(r, 500));
       if (c === 'cprice' && calls.cp) return calls.cp === 'fail' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([doc('cprice/cW_pN', { cust: S('cW'), pid: S('pN'), n: S('מים'), pn: N(8), vmn: S('ex'), mgn: B(true) })]) });
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(c === 'ord' ? ORD : c === 'prod' ? PROD : [{ readTime: '2026-11-12T09:00:00Z' }]) }); }
@@ -177,6 +178,13 @@ async function open(browser, www, calls) {
   check('31א אחרי כשל, שתי לחיצות מהירות בחיבור איטי – המחיר הקבוע 8, לא מחיר חנות', c2[0][2] === 8 && c2[0][4] === true, c2);
   await nc0(1); await page.fill('#dlg input[name=q]', '5'); calls.length = 0; await page.click('#dlg form button:not([type=button])'); await H.settle(page, 900); const u8 = calls.find((x) => x.n === 'updateOrder');
   check('32 מעבר ל"ללא קרטון" – נשלח 5 במחיר הקבוע 8', u8 && u8.d.items[0].qty === 5 && u8.d.items[0].price === 8 && u8.d.items[0].nc === true, u8 && u8.d);
+  // 22.12.2026: כרטיס לקוח שנמחק בשרת אבל עוד ברשימה – נטען פעם אחת, לא בלולאה; לקוח קיים – הכרטיס העסקי מוצג
+  const ldc = async (has) => { await page.evaluate(() => { closeDlg(); go('ox'); }); await H.settle(page, 400); calls.nCp = 0;
+    await page.evaluate((h) => { const B = __obBiz.B, L = __oc.L || (__oc.L = []); delete B.cp.cW; if (!L.some((x) => x.id === 'cW')) L.push({ id: 'cW', name: 'סיטונאי', phone: '0501111111' }); if (h) B.c.cW = { id: 'cW', name: 'סיטונאי', wholesale: true, phone: '0501111111' }; else delete B.c.cW; go('ocCard', 'cW'); }, has);
+    await page.waitForTimeout(2000); return { n: calls.nCp, biz: await page.evaluate(() => !!document.getElementById('obcard')), v: await page.evaluate(() => cur().v) }; };
+  calls.cp = 1; const l0 = await ldc(false), l1 = await ldc(true);
+  check('33 כרטיס לקוח שלא נמצא בשרת – טעינה אחת, בלי לולאה', l0.v === 'ocCard' && l0.n >= 1 && l0.n <= 2 && !l0.biz, l0);
+  check('34 כרטיס לקוח קיים – נטען ומוצג הכרטיס העסקי', l1.n === 1 && l1.biz, l1);
   check('11 בלי שגיאות JS', page.__errors.length === 0, page.__errors);
   await ctx.close(); await browser.close();
   if (outFile) fs.writeFileSync(outFile, JSON.stringify({ out }, null, 1));
