@@ -163,12 +163,38 @@ describe('אליאקספרס – הרשאה ותקרות לעובד', () => {
   });
 });
 
+describe('אליאקספרס – aexMe: מוצרים מאושרים מראש לעובד', () => {
+  const e = (n, br) => Object.assign({ k: '100500612345678' + n, n: 'מוצר ' + n, url: `https://he.aliexpress.com/item/100500612345678${n}.html`, max: n, unit: 1000 * n, pid: 'p' + n, by: MGR, at: 5 }, br ? { br } : {});
+  const out = (n, extra) => Object.assign({ n: 'מוצר ' + n, url: `https://he.aliexpress.com/item/100500612345678${n}.html`, max: n, unit: 1000 * n }, extra || {});
+  it('רמה req / buy / free: רק של הסניף שלו (בלי סניף / "*" = הכול), בלי שדות יומן; בלי רמה / "חיפוש" / מנהל – בלי רשימה', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/aexcfg/pre`).set({ L: [Object.assign(e(1), { cat: 'ניקיון' }), e(2, 'br1'), e(3, 'br2'), e(4, '*')], at: 1, by: MGR });
+      await d.doc(`b/${A}/staff/${E1}`).update({ br: ['br1'] });
+    });
+    assert.equal((await ok(call('aexMe', E1))).pre, undefined); // בלי רמה
+    await ok(call('aexUserSet', MGR, { uid: E1, lv: 'look' }));
+    assert.equal((await ok(call('aexMe', E1))).pre, undefined);
+    const mine = [out(1, { cat: 'ניקיון' }), out(2), out(4)];
+    for (const lv of ['req', 'buy', 'free']) {
+      await ok(call('aexUserSet', MGR, { uid: E1, lv }));
+      assert.deepEqual((await ok(call('aexMe', E1))).pre, mine, lv);
+    }
+    await ok(call('aexUserSet', MGR, { uid: E2, lv: 'buy' })); // בלי סניף מוגדר
+    assert.equal((await ok(call('aexMe', E2))).pre.length, 4);
+    await prep((d) => d.doc(`b/${A}/staff/${E2}`).update({ br: ['*'] }));
+    assert.equal((await ok(call('aexMe', E2))).pre.length, 4);
+    assert.equal((await ok(call('aexMe', MGR))).pre, undefined);
+    await ok(call('aexUserSet', BM, { uid: BE, lv: 'buy' })); // עסק אחר לא רואה
+    assert.deepEqual((await ok(call('aexMe', BE))).pre, []);
+  });
+});
+
 describe('אליאקספרס – האוספים סגורים בחוקים', () => {
   it('גם מנהל לא קורא ולא כותב ישירות aexcfg / aexu / aexm (ובהמשך aexr, aexo, aexx, aexl, lowq, minsug)', async () => {
     await prep(async (d) => { await d.doc(`b/${A}/aexcfg/main`).set({ on: true }); await d.doc(`b/${A}/aexu/${E1}`).set({ lv: 'buy' }); await d.doc(`b/${A}/aexm/${E1}_${MON}`).set({ sum: 1 }); });
     for (const u of [MGR, E1]) {
       const db = env.authenticatedContext(u).firestore();
-      for (const p of ['aexcfg/main', `aexu/${E1}`, `aexm/${E1}_${MON}`, 'aexr/r1', 'aexo/o1', 'aexx/x1', 'aexrem/o1', 'aexl/p1', 'lowq/p1_br', 'minsug/p1_br']) {
+      for (const p of ['aexcfg/main', `aexu/${E1}`, `aexm/${E1}_${MON}`, 'aexr/r1', 'aexo/o1', 'aexx/x1', 'aexrem/o1', 'aexdev/devAAAA', 'aexl/p1', 'lowq/p1_br', 'minsug/p1_br']) {
         await assertFails(db.doc(`b/${A}/${p}`).get());
         await assertFails(db.doc(`b/${A}/${p}`).set({ lv: 'free', sum: 0 }));
       }

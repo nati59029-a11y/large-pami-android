@@ -3,6 +3,7 @@
    מסכים: V.aex (הבקשות שלי / כל הבקשות + מצב התקרה), V.aexNew (בקשה חדשה – סל), V.aexC (כרטיס בקשה: תשלום, אישור, מעקב משלוח).
    שרת: functions/aex-req.js (aexReq, aexAct, aexStart, aexDone, aexShip, aexList, aexGet) ו-aex.js (aexMe). סכומים בשרת באגורות; כאן – שקלים.
    שלב F: בכרטיס – עלות נחיתה, קליטה למלאי (מסך הקליטה הקיים poRcv), מצב הרישום בהוצאות (מנהל), החזרה / בעיה / זיכוי (functions/aex-fin.js: aexRet) ותזכורת מחלוקת.
+   סבב 2 שלב 3: "סוג מוצר" לכל שורה (aexMe.ty) – הצעה אוטומטית: מוצר מאושר מראש ← מילת זיהוי ← בינה מלאכותית בשרת (aexMe({sug})) ← "ללא סוג". אפשר לשנות לפני השליחה.
    הכול מוסתר כשהתוספת aex כבויה (SY.biz.features.aex === true בלבד) או כשאין הרשאה (aexMe.lv: req / buy / free). */
 (function(){
 'use strict';
@@ -39,7 +40,7 @@ const brName=id=>{try{const b=(typeof brAll==='function'?brAll():[]).find(x=>x.i
 
 /* ---------- הרשאה ותקרות (aexMe) ---------- */
 async function loadMe(force){if(X.meLd||!on()||(!force&&(X.me||X.meErr)))return;X.meLd=1;X.meErr='';
- try{X.me=await fnCall('aexMe',{})}catch(e){X.me=null;X.meErr=msg(e)}X.meLd=0;reV(/^(home|aex|aexNew|poL|aexC)$/)}
+ try{X.me=await fnCall('aexMe',{})}catch(e){X.me=null;X.meErr=msg(e)}X.meLd=0;reV(/^(home|aex|aexNew|poL|aexC|aexSet|aexPre)$/)}
 const quotaH=()=>{const m=X.me;if(!m)return'';
  if(m.mgr)return`<div class="card"><b>מנהל – בלי הגבלה</b><p class="note" style="margin:4px 0 0">נוצל החודש (${esc(m.month||'')}): ${esc(money(m.used))}</p></div>`;
  if(m.lv==='req')return`<div class="card"><b>בקשת קנייה</b><p class="note" style="margin:4px 0 0">כל בקשה עוברת לאישור מנהל. נוצל החודש: ${esc(money(m.used))}</p></div>`;
@@ -75,7 +76,25 @@ ACT.aexLRe=()=>{X.L=null;X.Lerr='';loadL(true);rerender()};
 ACT.aexGo=()=>{if(!on())return;go('aex')};
 
 /* ---------- בקשה חדשה ---------- */
-const emptyLine=()=>({n:'',url:'',var:'',qty:'1',unit:'',stock:false,pn:'',pid:''});
+const emptyLine=()=>({n:'',url:'',var:'',qty:'1',unit:'',stock:false,pn:'',pid:'',cat:'',cb:'',cn:''});
+/* סוגי מוצרים (aexMe.ty). cat = שם הסוג; cb = מי בחר: pre / kw / ai / prev (הקנייה הקודמת) / me (המשתמש – לא נדרס); cn = השם/הקישור שעבורו הוצע */
+const tys=()=>X.me&&Array.isArray(X.me.ty)?X.me.ty:[];
+const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
+function tyGuess(n,ty){const s=norm(n);if(!s)return'';for(const t of ty||[])for(const k of t.kw||[]){const w=norm(k);if(w.length>=2&&s.includes(w))return t.n}return''}
+const preCat=l=>{try{const L=X.me&&Array.isArray(X.me.pre)?X.me.pre:[],u=String(l.url||'').trim(),e=u&&L.find(x=>x.url===u&&x.cat);return e&&tys().some(t=>t.n===e.cat)?e.cat:''}catch(e){return''}};
+const CBN={pre:'לפי המוצר המאושר מראש',kw:'לפי מילת זיהוי',ai:'הצעה של בינה מלאכותית',prev:'מהקנייה הקודמת'};
+function setCat(i,t,cb){const l=X.draft&&X.draft.lines[i];if(!l||l.cb==='me')return;l.cat=t;l.cb=t?cb:'';saveDraft();
+ const f=cur0(),sl=f&&f.querySelector('select[name="cat'+i+'"]'),nt=f&&f.querySelector('[data-aexcb="'+i+'"]');if(sl)sl.value=t;if(nt)nt.textContent=t&&CBN[cb]?'הוצע אוטומטית – '+CBN[cb]+'. אפשר לשנות.':''}
+/* הצעה לשורה i אחרי שינוי שם / קישור: מאושר מראש ← מילת זיהוי (במכשיר) ← בינה מלאכותית (בשרת, רק שם המוצר) ← ריק */
+async function sugCat(i){const l=X.draft&&X.draft.lines[i],ty=tys();if(!l||!ty.length||l.cb==='me')return;const key=l.url+'|'+l.n;if(l.cn===key)return;l.cn=key;if(l.cb==='prev')l.cb='';/* השם / הקישור השתנו – זו כבר לא הבחירה מהקנייה הקודמת */
+ let t=preCat(l);if(t)return setCat(i,t,'pre');t=tyGuess(l.n,ty);if(t)return setCat(i,t,'kw');
+ if(!String(l.n).trim()||!X.me.tyAi||offline())return setCat(i,'','');
+ try{const r=await fnCall('aexMe',{sug:[String(l.n).trim().slice(0,120)]}),s=r&&r.sug&&r.sug[0];/* לא לפי האובייקט: readForm יוצר שורות חדשות בכל הקלדה. לפי המפתח (גם אם שורה אחרת נמחקה והמספר זז) */
+  /* כל השורות עם אותו שם וקישור (למשל שתי וריאציות); בחירה ידנית (setCat) וסוג מהקנייה הקודמת לא נדרסים */
+  const c=s&&s.t&&ty.some(x=>x.n===s.t)?s.t:'';(X.draft?X.draft.lines:[]).forEach((x,j)=>{if(x.cn===key&&x.url+'|'+x.n===key&&x.cb!=='prev')setCat(j,c,s&&s.by||'')})}catch(e){/* בלי הצעה – "ללא סוג" */}}
+/* "הזמן שוב" / "להזמין שוב": שורות עם fc – הסוג הקודם נשמר אם הוא עדיין ברשימה, ואחרת רצה ההצעה הרגילה. רץ בציור הטופס, כש-aexMe כבר נטען */
+function fillCats(d){const ty=tys(),todo=[];d.lines.forEach((l,i)=>{if(!l.fc)return;delete l.fc;
+ if(l.cat&&ty.some(t=>t.n===l.cat)){l.cb='prev';l.cn=l.url+'|'+l.n}else{l.cat='';l.cb='';l.cn='';todo.push(i)}});saveDraft();todo.forEach(i=>sugCat(i))}
 const newDraft=()=>({reqId:rid(),br:'',note:'',lines:[emptyLine()]});
 const saveDraft=()=>{if(X.draft)lsSet('draft',X.draft)};
 const prods=()=>{try{return(window.__ox&&Array.isArray(__ox.P)?__ox.P:[])}catch(e){return[]}};
@@ -83,7 +102,8 @@ function readForm(f){const d=X.draft||(X.draft=newDraft()),x=fd(f);d.note=x.note
  d.lines=d.lines.map((l,i)=>{const pn=x['pn'+i]===undefined?String(l.pn||''):String(x['pn'+i]).trim(),p=pn&&prods().find(q=>q.name===pn);
   /* pid קיים נשמר (הזמן שוב / "להזמין שוב") אלא אם המשתמש בחר מוצר אחר או ריקן את הבחירה */
   const pid=p?p.id:(pn===String(l.pn||'')?(l.pid||''):'');
-  return{n:x['n'+i]||'',url:String(x['url'+i]||'').trim(),var:x['var'+i]||'',qty:x['qty'+i]||'1',unit:x['unit'+i]||'',stock:x['stock'+i]==='on',pn,pid}});saveDraft();return d}
+  const ct=x['cat'+i]===undefined?String(l.cat||''):String(x['cat'+i]),cb=ct!==String(l.cat||'')?'me':(l.cb||'');
+  return{n:x['n'+i]||'',url:String(x['url'+i]||'').trim(),var:x['var'+i]||'',qty:x['qty'+i]||'1',unit:x['unit'+i]||'',stock:x['stock'+i]==='on',pn,pid,cat:ct,cb,cn:l.cn||''}});saveDraft();return d}
 const estOf=d=>d.lines.reduce((s,l)=>{const q=parseInt(l.qty,10),u=toAg(l.unit);return s+(q>0&&u?q*u:0)},0);
 function verdict(d){const m=X.me,est=estOf(d);if(!m||!est)return'';const maxU=Math.max(0,...d.lines.map(l=>toAg(l.unit)||0));
  let t;if(m.mgr||m.lv==='free')t='אפשר לשלם מיד';
@@ -95,7 +115,7 @@ function verdict(d){const m=X.me,est=estOf(d);if(!m||!est)return'';const maxU=Ma
  else t='בתוך התקרה – אפשר לשלם מיד';
  return`סה"כ מוצהר: ${money(est)} · ${t} (התצוגה להערכה בלבד, השרת מחליט)`}
 V.aexNew=()=>{const T='בקשה חדשה',g=gate(T);if(g)return g;
- if(!X.draft)X.draft=lsGet('draft')||newDraft();const d=X.draft;if(d.lines.some(l=>l.stock))ensureCat();const brs=(typeof brList==='function'?brList():[]),P=prods();
+ if(!X.draft)X.draft=lsGet('draft')||newDraft();const d=X.draft;if(d.lines.some(l=>l.stock))ensureCat();if(d.lines.some(l=>l.fc))fillCats(d);const brs=(typeof brList==='function'?brList():[]),P=prods(),TY=tys();
  const line=(l,i)=>`<div class="card" data-aexl="${i}"><div class="row" style="justify-content:space-between"><b>מוצר ${i+1}</b>${d.lines.length>1?`<button type="button" class="btn s g" data-a="aexDel" data-i="${i}">הסר</button>`:''}</div>
  <label class="f"><span>קישור למוצר באליאקספרס</span><input name="url${i}" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://www.aliexpress.com/item/..." value="${esc(l.url)}"></label>
  <label class="f"><span>שם המוצר</span><input name="n${i}" maxlength="120" autocomplete="off" value="${esc(l.n)}"></label>
@@ -104,7 +124,8 @@ V.aexNew=()=>{const T='בקשה חדשה',g=gate(T);if(g)return g;
  <p class="note" style="margin:0 0 6px">המחיר הוא המחיר שאתם רואים באליאקספרס (מוצהר – משמש לבדיקת התקרה, לא נבדק מול האתר).</p>
  <label class="f"><span>וריאציה (צבע / מידה, רשות)</span><input name="var${i}" maxlength="80" autocomplete="off" value="${esc(l.var)}"></label>
  <label class="chip" style="min-height:44px"><input type="checkbox" name="stock${i}"${l.stock?' checked':''}> למלאי (מוצר שנמכר בחנות)</label>
- ${P.length?`<label class="f"><span>מוצר מהקטלוג (רשות, ל"למלאי")</span><input name="pn${i}" list="aexPL" autocomplete="off" value="${esc(l.pn||'')}"></label>`:''}</div>`;
+ ${P.length?`<label class="f"><span>מוצר מהקטלוג (רשות, ל"למלאי")</span><input name="pn${i}" list="aexPL" autocomplete="off" value="${esc(l.pn||'')}"></label>`:''}
+ ${TY.length?`<label class="f"><span>סוג מוצר (לרישום בהוצאות)</span><select name="cat${i}"><option value="">ללא סוג</option>${TY.map(t=>`<option value="${esc(t.n)}"${l.cat===t.n?' selected':''}>${esc(t.n)}</option>`).join('')}</select></label><p class="note" style="margin:0 0 6px" data-aexcb="${i}">${l.cat&&CBN[l.cb]?'הוצע אוטומטית – '+CBN[l.cb]+'. אפשר לשנות.':''}</p>`:''}</div>`;
  return{t:T,s:'סל קנייה באליאקספרס',h:quotaH()+`<form data-f="aexReqF" id="aexF">${d.lines.map(line).join('')}
  ${P.length?`<datalist id="aexPL">${P.slice(0,3000).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist>`:(X.catLd?'<p class="note">טוען קטלוג מוצרים…</p>':'')}
  <button type="button" class="btn g w" style="margin:6px 0" data-a="aexAdd">＋ הוסף מוצר לסל</button>
@@ -121,9 +142,13 @@ ACT.aexDel=el=>{const f=cur0();if(f)readForm(f);X.draft.lines.splice(+el.dataset
 function ensureCat(){if(X.catLd||X.catTried||prods().length||typeof window.__oxLoadAll!=='function')return;X.catTried=1;X.catLd=1;
  Promise.resolve().then(()=>window.__oxLoadAll()).catch(()=>{}).then(()=>{X.catLd=0;reV(/^aexNew$/)})}
 document.addEventListener('change',e=>{const t=e.target,f=t&&t.closest&&t.closest('#aexF');if(!f||!X.draft||!/^stock\d+$/.test(t.name||''))return;try{readForm(f);if(t.checked){ensureCat();rerender()}}catch(x){}});
+/* סוג מוצר: הצעה אחרי עריכת השם או הקישור (ביציאה מהשדה – לא בכל הקשה) */
+document.addEventListener('change',e=>{const t=e.target,f=t&&t.closest&&t.closest('#aexF'),m=/^(n|url)(\d+)$/.exec(t&&t.name||'');if(!f||!X.draft||!m)return;try{readForm(f);sugCat(+m[2])}catch(x){}});
+/* העובד בחר סוג בעצמו – ההערה "הוצע אוטומטית" יורדת */
+document.addEventListener('change',e=>{const t=e.target,f=t&&t.closest&&t.closest('#aexF'),m=/^cat(\d+)$/.exec(t&&t.name||'');if(!f||!X.draft||!m)return;try{readForm(f);const nt=f.querySelector('[data-aexcb="'+m[1]+'"]');if(nt)nt.textContent=''}catch(x){}});
 /* כניסה רשמית לטופס בקשה ממולא (שלב G2 "להזמין שוב"): lines [{n,url,var,qty,unit (אגורות),stock,pn,pid}], opts {br} */
 window.aexNewReq=(lines,o)=>{if(!on()||!Array.isArray(lines)||!lines.length)return false;o=o||{};
- X.draft={reqId:rid(),br:o.br&&o.br!=='_'?o.br:'',note:'',lines:lines.slice(0,30).map(l=>({n:String(l.n||'').slice(0,120),url:l.url||'',var:l.var||'',qty:String(l.qty||1),unit:l.unit>0?String(Math.round(l.unit)/100):'',stock:!!l.stock,pn:l.pn||pnOf(l.pid),pid:l.pid||''}))};
+ X.draft={reqId:rid(),br:o.br&&o.br!=='_'?o.br:'',note:'',lines:lines.slice(0,30).map(l=>({n:String(l.n||'').slice(0,120),url:l.url||'',var:l.var||'',qty:String(l.qty||1),unit:l.unit>0?String(Math.round(l.unit)/100):'',stock:!!l.stock,pn:l.pn||pnOf(l.pid),pid:l.pid||'',cat:l.cat||'',fc:1}))};
  saveDraft();go('aexNew');return true};
 ACT.aexDraftX=()=>ask('למחוק את הטיוטה?',()=>{X.draft=null;lsSet('draft',null);rerender()},'כן, מחק');
 function build(d){const out=[];
@@ -133,7 +158,7 @@ function build(d){const out=[];
   const q=parseInt(l.qty,10);if(!(String(q)===String(l.qty).trim()&&q>=1&&q<=999))throw new Error(k+'כמות: מספר שלם 1 עד 999');
   const u=toAg(l.unit);if(!u)throw new Error(k+'מחיר ליחידה: סכום בשקלים (עד 2 ספרות אחרי הנקודה), גדול מאפס');
   const o={qty:q,unit:u};if(l.url)o.url=l.url;if(String(l.n).trim())o.n=String(l.n).trim();if(String(l.var).trim())o.var=String(l.var).trim();
-  if(l.stock){o.stock=true;if(l.pid)o.pid=l.pid}out.push(o)}
+  if(l.stock){o.stock=true;if(l.pid)o.pid=l.pid}if(l.cat&&tys().some(t=>t.n===l.cat))o.cat=l.cat;out.push(o)}
  return out}
 FRM.aexReqF=f=>{if(!on())return;const b=f.querySelector('button:not([type=button])'),d=readForm(f);let lines;
  try{lines=build(d)}catch(e){return toast(e.message)}
@@ -156,7 +181,7 @@ const RWHYN=Object.fromEntries(RWHY);
 const RST={open:'נפתחה',sent:'נשלח חזרה',cr:'זיכוי התקבל',rej:'נדחתה'};
 const RSTT={open:' t1',sent:' t1',cr:' t3',rej:' t4'};
 const RSTH={'req-sent':'דיווח: שלחתי חזרה (לאישור מנהל)','req-cr':'דיווח: התקבל זיכוי (לאישור מנהל)'};
-const FINW={sup:'לא נבחר ספק אליאקספרס בהגדרות',cat:'קטגוריית הספק לא נמצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
+const FINW={sup:'לא נבחר ספק אליאקספרס בהגדרות (או כרטיס הספק של סוג המוצר הוסר)',cat:'קטגוריית הספק לא נמצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
 const canRcv=()=>{try{return typeof V.poRcv==='function'&&(typeof bzF!=='function'||bzF('orders'))&&(typeof isA==='function'&&isA()||typeof wp==='function'&&(wp('ord')||wp('prc')))}catch(e){return false}};
 const retLeft=(o,i)=>{const l=(o.lines||[])[i];return l?l.qty-(o.ret||[]).filter(x=>x.i===i&&x.st!=='rej').reduce((s,x)=>s+x.qty,0):0};
 const crLeft=(o,i)=>{const l=(o.lines||[])[i];return l?(l.amt||0)-(o.ret||[]).filter(x=>x.i===i&&x.cr).reduce((s,x)=>s+x.cr.amt,0):0};
@@ -230,7 +255,7 @@ FRM.aexQtyF=f=>{const x=fd(f),d=getC(x.id);if(!d)return;const ch=[];
  if(!ch.length)return closeDlg();closeDlg();guard(null,()=>act(x.id,{act:'qty',lines:ch},'הכמות עודכנה'))};
 const pnOf=pid=>{const p=pid&&prods().find(q=>q.id===pid);return p?p.name:''};
 ACT.aexAgain=el=>{const d=getC(el.dataset.id);if(!d)return;
- X.draft={reqId:rid(),br:d.req.br&&d.req.br!=='_'?d.req.br:'',note:'',lines:d.req.lines.map(l=>({n:l.n||'',url:l.url||'',var:l.var||'',qty:String(l.qty),unit:String(Math.round(l.unit)/100),stock:!!l.stock,pn:pnOf(l.pid),pid:l.pid||''}))};saveDraft();go('aexNew')};
+ X.draft={reqId:rid(),br:d.req.br&&d.req.br!=='_'?d.req.br:'',note:'',lines:d.req.lines.map(l=>({n:l.n||'',url:l.url||'',var:l.var||'',qty:String(l.qty),unit:String(Math.round(l.unit)/100),stock:!!l.stock,pn:pnOf(l.pid),pid:l.pid||'',cat:l.cat||'',fc:1}))};saveDraft();go('aexNew')};
 
 /* ---------- תשלום ו"בוצעה קנייה?" ---------- */
 async function pay(id,idx){const d=getC(id);if(!d)return;
@@ -261,8 +286,9 @@ FRM.aexDoneF=f=>{const x=fd(f),paid=toAg(x.paid);if(!paid||paid<1)return toast('
 
 /* ---------- מעקב משלוח ---------- */
 ACT.aexArr=el=>{const o=el.dataset.o,i=el.dataset.i;guard(el,async()=>{try{const r=await fnCall('aexShip',i===undefined?{o,st:'arr'}:{o,i:+i,st:'arr'});toast('סומן: הגיע');await reload(o);
-  /* שלב F: מוצר "למלאי" – קליטה במסך הקליטה הקיים */if(r&&r.po&&canRcv())ask('המוצר הגיע. לקלוט אותו למלאי עכשיו?',()=>go('poRcv',r.po),'כן, לקליטה')}catch(e){toast(msg(e))}})};
-ACT.aexRcv=el=>{const p=el.dataset.po;if(p&&canRcv())go('poRcv',p)};
+  /* שלב F: מוצר "למלאי" – קליטה במסך הקליטה הקיים */if(r&&r.po&&canRcv())ask('המוצר הגיע. לקלוט אותו למלאי עכשיו?',()=>rcvGo(r.po),'כן, לקליטה')}catch(e){toast(msg(e))}})};
+const rcvGo=p=>ACT.poRcvGo?ACT.poRcvGo({dataset:{id:p}}):go('poRcv',p); // שלב 5 סבב 2: דרך poRcvGo – טעינה מחדש של ההחזרות
+ACT.aexRcv=el=>{const p=el.dataset.po;if(p&&canRcv())rcvGo(p)};
 /* החזרה / בעיה: פתיחה (סיבה, כמות, הערה, צילום רשות) ושינוי מצב. reqId נשמר בטופס – שליחה כפולה לא יוצרת שתיים */
 ACT.aexRetNew=el=>{const o=el.dataset.o,i=+el.dataset.i,d=getC(o);if(!d||!d.ord)return;const l=d.ord.lines[i]||{},left=retLeft(d.ord,i);X.rimg=null;
  dlg(`<h3>החזרה / בעיה · ${esc(l.n||'מוצר')}</h3><form data-f="aexRetF"><input type="hidden" name="o" value="${esc(o)}"><input type="hidden" name="i" value="${i}"><input type="hidden" name="k" value="${rid()}">
@@ -322,5 +348,5 @@ const entryH=cls=>`<button class="${cls||'btn g w'}" style="margin-top:12px" dat
 {const h=V.home;if(h)V.home=function(){const r=h.apply(this,arguments);try{if(on()){if(!X.me&&!X.meLd&&!X.meErr)loadMe();
   if(can()&&r&&typeof r.h==='string'){loadLq();const c=entryH('btn g w')+(X.lq>0?`<button class="btn g w" style="margin-top:8px" data-a="go" data-v="lowqL">מלאי חסר (${X.lq})</button>`:'');if(/<div class="chips hacts"/.test(r.h))r.h=r.h.replace(/(<div class="chips hacts")/,()=>c+'<div class="chips hacts"');else r.h+=c}}}catch(e){}return r}}
 {const f=V.poL;if(f)V.poL=function(arg){const r=f.apply(this,arguments);try{if(!arg&&on()){if(!X.me&&!X.meLd&&!X.meErr)loadMe();if(can()&&r&&typeof r.h==='string'&&!r.h.includes('data-a="aexGo"'))r.h=entryH('btn g s w').replace('margin-top:12px','margin-bottom:8px')+r.h}}catch(e){}return r}}
-window.AexReq={reset:()=>{X.me=null;X.meErr='';X.L=null;X.Lerr='';X.cards={};X.w=null;X.draft=null;X.lq=null;X.lqAt=0;X.catTried=0;X.flt='all'},money,toAg,build,verdict,estOf,trkUrl,urlOk,state:X};
+window.AexReq={tyGuess,reset:()=>{X.me=null;X.meErr='';X.L=null;X.Lerr='';X.cards={};X.w=null;X.draft=null;X.lq=null;X.lqAt=0;X.catTried=0;X.flt='all'},money,toAg,build,verdict,estOf,trkUrl,urlOk,loadMe,saveDraft,state:X};
 })();

@@ -15,14 +15,14 @@ const emp = (u, c) => A.effOf(u, c || cfg(), false);
 
 describe('aex – ברירות מחדל', () => {
   it('עסק בלי הגדרות: 200/500/1000 ₪ באגורות, סף בלי אישור 500 ₪, זמן הגעה 20; בלי מתג "פעיל" של המנהל; הפעלה בלי רמה = buy', () => {
-    assert.deepEqual(cfg(null), { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10 }); // dsp – שלב F: תזכורת מחלוקת 10 ימים אחרי זמן ההגעה
+    assert.deepEqual(cfg(null), { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10, ty: [] }); // ty – סבב 2 שלב 3 (אין סוגים); dsp – שלב F: תזכורת מחלוקת 10 ימים אחרי זמן ההגעה
     assert.equal(cfg({ on: true }).on, undefined); // שדה on ישן – לא נקרא
     assert.equal(A.SET_BY, 'mgr');
     assert.equal(A.LV_DEF, 'buy');
   });
   it('ערכים לא תקינים במסמך – נשארת ברירת המחדל', () => {
     const c = cfg({ on: 'yes', defItem: -1, defBuy: 1.5, defMon: '100', noAprMax: NaN, lead: 0 });
-    assert.deepEqual(c, A.DEF);
+    assert.deepEqual(c, Object.assign({}, A.DEF, { ty: [] }));
   });
   it('עובד: שדה חסר = ברירת המחדל של העסק; מנהל = free בלי תקרות; בלי מסמך / רמה לא מוכרת = בלי הרשאה', () => {
     const c = cfg({ defItem: 10000 });
@@ -121,5 +121,85 @@ describe('aex-req – קישור ושורה', () => {
     assert.equal(R.overOf(9000, 10000), null);
     assert.equal(R.overOf(10000, 10000), null);
     assert.equal(R.overOf(50, 0).why, 'pct');
+  });
+});
+
+// סבב 2 שלב 2 (21.12.2026): "מאושר מראש" – מספר המוצר מהקישור, התאמת שורות לרשימה, והתקרה שנשארת (חודשית בלבד)
+describe('aex – מאושר מראש', () => {
+  it('itemKey: קישור מלא, עם פרמטרים, תת-דומיין, /i/; קישור לא של מוצר / דומיין אחר / http – null', () => {
+    assert.equal(A.itemKey('https://www.aliexpress.com/item/1005006123456789.html'), '1005006123456789');
+    assert.equal(A.itemKey('https://he.aliexpress.com/item/1005006123456789.html?spm=a2g0o&gatewayAdapt=glo2isr#x'), '1005006123456789');
+    assert.equal(A.itemKey('https://m.aliexpress.us/item/3256805.html'), '3256805');
+    assert.equal(A.itemKey('https://aliexpress.ru/i/1005006123456789.html'), '1005006123456789');
+    for (const u of ['https://he.aliexpress.com/', 'https://he.aliexpress.com/w/wholesale-phone.html', 'https://a.aliexpress.com/_mKLm3xy', 'https://evil.com/item/1005006123456789.html',
+      'https://aliexpress.com.evil.com/item/1005006123456789.html', 'http://he.aliexpress.com/item/1005006123456789.html', 'https://he.aliexpress.com/item/12.html', 'nope', null, 5]) assert.equal(A.itemKey(u), null, String(u));
+  });
+  const U = (k) => `https://he.aliexpress.com/item/${k}.html`;
+  const L = [{ k: '1005001', max: 10, unit: 5000 }, { k: '1005002', max: 2, unit: 300, br: 'br1' }, { k: '1005003', max: 5, unit: 100, pid: 'p1' }];
+  it('preOf: כל השורות מתאימות → מספר המוצר לכל שורה; כמות לכל קנייה (גם בפיצול לשורות), מחיר ליחידה, סניף, מוצר קטלוג; שורה אחת לא מתאימה → null', () => {
+    assert.deepEqual(A.preOf([{ url: U(1005001), qty: 10, unit: 5000 }], L, 'br2'), ['1005001']);
+    assert.equal(A.preOf([{ url: U(1005001), qty: 11, unit: 5000 }], L, 'br2'), null);
+    assert.equal(A.preOf([{ url: U(1005001), qty: 6, unit: 100 }, { url: U(1005001), qty: 5, unit: 100 }], L, 'br2'), null); // 6+5 > 10
+    assert.equal(A.preOf([{ url: U(1005001), qty: 1, unit: 5001 }], L, 'br2'), null);
+    assert.equal(A.preOf([{ url: U(1005001), qty: 1, unit: 100 }, { url: U(1005009), qty: 1, unit: 1 }], L, 'br2'), null);
+    assert.equal(A.preOf([{ n: 'בלי קישור', qty: 1, unit: 1 }], L, 'br2'), null);
+    assert.deepEqual(A.preOf([{ url: U(1005002), qty: 2, unit: 300 }], L, 'br1'), ['1005002']);
+    assert.equal(A.preOf([{ url: U(1005002), qty: 2, unit: 300 }], L, 'br2'), null);
+    assert.deepEqual(A.preOf([{ url: U(1005003), qty: 1, unit: 100, pid: 'p1' }], L, 'br1'), ['1005003']);
+    assert.equal(A.preOf([{ url: U(1005003), qty: 1, unit: 100 }], L, 'br1'), null);
+    assert.equal(A.preOf([{ url: U(1005001), qty: 1, unit: 1 }], [], 'br1'), null);
+  });
+  it('preList: רק שורות תקינות; preLim: רק req / buy, רק התקרה החודשית', () => {
+    assert.deepEqual(A.preList({ L: [{ k: '1005001', max: 1, unit: 1 }, { k: 'x', max: 1, unit: 1 }, { k: '1005002', max: 0, unit: 1 }, null] }).map((x) => x.k), ['1005001']);
+    assert.deepEqual(A.preList(null), []);
+    const e = emp({ lv: 'req', mon: 100000 });
+    assert.deepEqual(A.preLim(e, 0, 100000), { ok: true });
+    assert.deepEqual(A.preLim(e, 1, 100000), { need: 'apr', why: 'mon' });
+    assert.deepEqual(A.preLim(emp({ lv: 'buy', item: 100 }), 0, 90000), { ok: true }); // מעל תקרת מוצר / קנייה – לא משנה
+    assert.equal(A.preLim(emp({ lv: 'free' }), 0, 1), null);
+    assert.equal(A.preLim(emp({ lv: 'look' }), 0, 1), null);
+    assert.equal(A.preLim(A.effOf(null, cfg(), true), 0, 1), null);
+  });
+});
+
+describe('aex – סוגי מוצרים (סבב 2 שלב 3)', () => {
+  const TY = [{ n: 'אריזות', kw: ['שקית', 'קופסה', 'Bag'] }, { n: 'ציוד', kw: ['מעמד', 'stand'] }, { n: 'בלי מילים', kw: [] }];
+  it('tyGuess: מילת זיהוי בעברית ובאנגלית (בלי הבדל אותיות), הסוג הראשון שמתאים; בלי התאמה – ריק', () => {
+    assert.equal(A.tyGuess('שקיות ניילון 100 יח\'', TY), ''); // "שקיות" לא מכיל "שקית" – אין ניחוש מעבר למילים שהוגדרו
+    assert.equal(A.tyGuess('השקית הגדולה', TY), 'אריזות');
+    assert.equal(A.tyGuess('Paper BAGS 50pcs', TY), 'אריזות');
+    assert.equal(A.tyGuess('Phone Stand', TY), 'ציוד');
+    assert.equal(A.tyGuess('קופסה על מעמד', TY), 'אריזות');
+    assert.equal(A.tyGuess('כבל USB', TY), '');
+    assert.equal(A.tyGuess('', TY), '');
+    assert.equal(A.tyGuess('שקית', []), '');
+    assert.equal(A.tyGuess('a', [{ n: 'x', kw: ['a'] }]), ''); // מילה של תו אחד – לא נחשבת
+  });
+  it('cfgOf / tyList: רק סוגים תקינים, כרטיס ספק רק עם מזהה', () => {
+    const c = cfg({ ty: [{ n: 'אריזות', kw: ['שקית', 5], sup: { id: 'sPack', name: 'אליאקספרס – אריזות' } }, { n: '' }, null, { n: 'ציוד', sup: { id: '' } }] });
+    assert.deepEqual(c.ty, [{ n: 'אריזות', kw: ['שקית'], sup: { id: 'sPack', name: 'אליאקספרס – אריזות' } }, { n: 'ציוד', kw: [] }]);
+  });
+  it('tyIn: שם חובה וייחודי, מילים ייחודיות, שדות לא מוכרים / מספר כרטיס – נדחים', () => {
+    assert.deepEqual(A.tyIn([{ n: ' אריזות ', kw: ['שקית', 'שקית', ' '], sup: { id: 'sPack', name: 'אריזות' } }, { n: 'ציוד' }]),
+      [{ n: 'אריזות', kw: ['שקית'], sup: { id: 'sPack', name: 'אריזות' } }, { n: 'ציוד', kw: [] }]);
+    assert.throws(() => A.tyIn([{ n: 'אריזות' }, { n: 'אריזות' }]), /פעמיים/);
+    assert.throws(() => A.tyIn([{ n: '' }]), /חובה/);
+    assert.throws(() => A.tyIn([{ n: 'x', cat: 'y' }]));
+    assert.throws(() => A.tyIn([{ n: 'x', kw: ['4580123456781234'] }]));
+    assert.throws(() => A.tyIn(new Array(A.TY_MAX + 1).fill(0).map((_, i) => ({ n: 't' + i }))));
+    assert.deepEqual(A.tyIn([]), []);
+  });
+  it('aiName: לבינה המלאכותית נשלח רק שם המוצר – בלי קישור, מייל ורצף ספרות ארוך', () => {
+    assert.equal(A.aiName('כוסות 0541234567 https://x.aliexpress.com/item/1.html dan@x.co 50'), 'כוסות 50');
+  });
+  it('tyAi (מודל מדומה): רק שמות סוג מהרשימה; נשלחים רק השמות ורשימת הסוגים', async () => {
+    const got = [];
+    A.AIH.chat = async (o) => { got.push(o); return { text: '```json\n{"r":["אריזות","לא קיים",""]}\n```' }; };
+    try {
+      assert.deepEqual(await A.tyAi(['שקיות', 'משהו', 'עוד'], TY), ['אריזות', '', '']);
+      assert.deepEqual(JSON.parse(got[0].turns[0].text), { types: ['אריזות', 'ציוד', 'בלי מילים'], items: ['שקיות', 'משהו', 'עוד'] });
+      A.AIH.chat = async () => ({ text: 'not json' });
+      assert.deepEqual(await A.tyAi(['א'], TY), ['']);
+    } finally { A.AIH.chat = null; }
   });
 });

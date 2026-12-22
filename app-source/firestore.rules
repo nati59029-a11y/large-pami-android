@@ -1868,7 +1868,7 @@ service cloud.firestore {
       allow get: if isSelf(userId);
     }
 
-    // אליאקספרס (21.12.2026, aex.js): האוספים aexcfg, aexu, aexm (ובהמשך aexr, aexo, aexx, aexrem, aexl, lowq, minsug, minsugx) – בכוונה בלי match = סגורים לגמרי; רק דרך השרת
+    // אליאקספרס (21.12.2026, aex.js): האוספים aexcfg, aexu, aexm (ובהמשך aexr, aexo, aexx, aexrem, aexdev, aexl, lowq, minsug, minsugx) – בכוונה בלי match = סגורים לגמרי; רק דרך השרת
     match /b/{bizId} {
       function bizDoc() { return get(/databases/$(database)/documents/b/$(bizId)).data; }
       function bSuper() { return isSuper(); }

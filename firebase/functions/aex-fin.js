@@ -10,13 +10,21 @@
 //    fin    { id, dev, tid }       → { st:'ok' } – נרשם ב-S.tx במזהה הקבוע tid ('aex_' + id). רק המכשיר שתפס.
 //    man    { id, dev, why }       → { st:'man' } – לא נרשם (חסר ספק / פרט חובה בטופס). מוצג למנהל במסך אליאקספרס.
 //    retry  { id? }                → { n } – החזרה של "לא נרשם" לתור (אחרי שהמנהל תיקן, למשל בחר ספק). בלי id – כולם.
+//                                    שורה בלי כרטיס ספק (או why 'sup') – הכרטיס מחושב מחדש לפי ההגדרות הנוכחיות (supFor).
+//    סבב 2 שלב 4 (הגנה מכפילות): q מחזיר now (זמן השרת). כל שורה לבדיקה (man/rel) מחזירה גם relMine (המכשיר הזה הוא שהתחיל לרשום ולא סיים)
+//                                    ו-relSeen (המכשיר ההוא סיים סבב טיפול בתור שהתחיל אחרי שהשורה עברה לבדיקה – manAt). take מחזיר גם relSeen.
+//                                    מזהה המכשיר האחר לא נחשף. relSeen=true לא אומר "אין אצלו" – רק שהתחבר ולא אישר (אישור = fin / nohave).
+//    seen   { dev, k, at }         → { ok } – המכשיר סיים לטפל בכל השורות שלו (relMine) בהצלחה, בסבב שה-q שלו היה בזמן at (now של q).
+//                                    aexdev/{dev} { at, uid, kind } – לא אחורה בזמן ולא יותר מפעם בדקה. at: עד שעה אחורה, לא בעתיד.
+//    nohave { id, dev }            → { st:'new' } – רק המכשיר שנרשם כ-relDev, רק בשורה man + why 'rel': "אין אצלי רישום" – השורה חוזרת לתור
+//                                    (relBack: { at, dev, uid }). אחרת – { st } בלי שינוי.
 // 2. aexRet({ op, ... }) – החזרה / בעיה בשורה של קנייה: מי שביקש או מנהל. כל שינוי נשמר בהיסטוריה (ret[].h) וביומן הבקשה.
 //    new    { o, i, reqId, qty, why, note? } – פתיחה: st 'open'. why: nar (לא הגיע) / dmg (פגום) / wrong (לא תואם) / miss (חסר בחבילה) / other.
 //                                    כמות: מספר שלם, עד מה שנקנה פחות החזרות פתוחות/שהסתיימו בשורה (נדחתה – לא נספרת). reqId – פעם אחת.
 //    st     { o, k, st, amt?, note? }– מנהל: sent (נשלח חזרה) / cr (זיכוי התקבל, amt באגורות) / rej (נדחתה) / open (פתיחה מחדש של נדחתה).
 //                                    מי שביקש (עובד): רק sent / cr כבקשה לאישור מנהל (ret[].req, היסטוריה req-sent / req-cr) – בלי מלאי ובלי כסף.
 //                                    sent: אם השורה נקלטה למלאי (הזמנת הרכש של הקנייה) – הוצאה ממלאי בתנועת rtv (lib/pos-stock.js move),
-//                                    עד הכמות שנקלטה ועוד לא הוצאה. זיכוי: עד הסכום ששולם על השורה פחות זיכויים קודמים →
+//                                    עד הכמות שנקלטה ועוד לא הוצאה (לא בסיבה nar / miss – היחידות לא הגיעו). זיכוי (בכרטיס הספק של השורה, aexo.lines[i].sup; קנייה ישנה – הספק הראשי): עד הסכום ששולם על השורה פחות זיכויים קודמים →
 //                                    שורת זיכוי בתור (amt שלילי, aexx/{o}_r_{k}) + הניצול החודשי של מי שביקש יורד (בחודש של הקנייה, לא מתחת ל-0).
 //    img    { o, k, part, np, data } – צילום (רשות) בחלקים, כמו poImg: aexo/{o}/rimg/{k}_{part}. imgGet { o, k } → { du }
 //    aexo.ret[]: { k, i, qty, why, note, st, by, byName, at, upd, out?, cr?:{ amt, at, by, name }, img?, h:[{ st, at, by, name, note?, amt?, out? }] }
@@ -43,7 +51,7 @@ const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
 const XID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const DEV_RE = /^[A-Za-z0-9_-]{4,80}$/;
 const TID_RE = /^aex_[A-Za-z0-9_-]{8,100}$/;
-const CL_MS = 10 * 60 * 1000, WEB_MS = 24 * 3600 * 1000;
+const CL_MS = 10 * 60 * 1000, WEB_MS = 24 * 3600 * 1000, SEEN_MS = 60 * 1000;
 const MAN_WHY = ['sup', 'cat', 'req', 'form', 'other'];
 const WHY = ['nar', 'dmg', 'wrong', 'miss', 'other'];
 const WHY_HE = { nar: 'לא הגיע', dmg: 'הגיע פגום / שבור', wrong: 'לא תואם להזמנה', miss: 'חסר בחבילה', other: 'אחר' };
@@ -79,8 +87,13 @@ async function mgrOnly(request) {
 const xOut = (s, dev, t) => {
   const x = s.data();
   return { id: s.id, o: x.o, i: x.i, k: x.k, amt: x.amt, n: x.n, qty: x.qty, cat: x.cat || '', sup: x.sup || null, br: x.br, date: x.date, no: x.no || '', byName: x.byName || '',
-    st: x.st, why: x.why || '', relAt: x.relAt || 0, relKind: x.relKind || '', mine: !!dev && x.dev === dev, stale: x.st === 'cl' && !(t - (x.clAt || 0) < CL_MS), at: x.at };
+    ...(x.rk ? { rk: x.rk } : {}),
+    st: x.st, why: x.why || '', relAt: x.relAt || 0, relKind: x.relKind || '', mine: !!dev && x.dev === dev, stale: x.st === 'cl' && !(t - (x.clAt || 0) < CL_MS), at: x.at,
+    ...(x.st === 'man' && x.why === 'rel' ? { relMine: !!dev && x.relDev === dev } : {}) };
 };
+// סבב 2 שלב 4: האם המכשיר שהתחיל לרשום (relDev) בדק את התור אחרי שהשורה עברה לבדיקה (manAt; ברשומה ישנה – relAt)
+const relSince = (x) => x.manAt || x.relAt || 0;
+const seenOf = (x, devDoc) => !!(x.relDev && devDoc && devDoc.exists && (devDoc.get('at') || 0) > relSince(x));
 async function aexLed(request) {
   const w = await mgrOnly(request);
   const input = inputObject(request);
@@ -91,8 +104,21 @@ async function aexLed(request) {
   if (op === 'q') {
     O.onlyKeys(input, ['op', 'dev', 'k']);
     const s = await db.collection('aexx').where('st', 'in', ['new', 'cl', 'man']).limit(300).get();
-    const L = s.docs.map((d) => xOut(d, dev, t)).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
-    return { L, may: kind !== 'web' || L.some((x) => x.st === 'new' && t - x.at >= WEB_MS) };
+    const rd = [...new Set(s.docs.filter((d) => d.get('st') === 'man' && d.get('why') === 'rel' && DEV_RE.test(String(d.get('relDev') || ''))).map((d) => d.get('relDev')))];
+    const DV = new Map(await Promise.all(rd.map(async (k) => [k, await db.doc('aexdev/' + k).get()])));
+    const L = s.docs.map((d) => { const o = xOut(d, dev, t); if (o.relMine !== undefined) o.relSeen = seenOf(d.data(), DV.get(d.get('relDev'))); return o; })
+      .sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
+    return { L, may: kind !== 'web' || L.some((x) => x.st === 'new' && t - x.at >= WEB_MS), now: t };
+  }
+  if (op === 'seen') { // סבב 2 שלב 4: נשלח רק אחרי שהמכשיר טיפל בהצלחה בכל השורות שלו (fin / nohave)
+    O.onlyKeys(input, ['op', 'dev', 'k', 'at']);
+    if (!dev || !(isInt(input.at) && input.at <= t && t - input.at <= 3600 * 1000)) throw bad('bad-input', 'ערך לא תקין');
+    const dref = db.doc('aexdev/' + dev);
+    await db.runTransaction(async (tx) => {
+      const d0 = await tx.get(dref), a0 = d0.exists ? d0.get('at') || 0 : 0;
+      if (!d0.exists || input.at - a0 >= SEEN_MS) tx.set(dref, { at: input.at, uid: w.uid, kind: kind || '' });
+    });
+    return { ok: true };
   }
   if (op === 'retry') {
     O.onlyKeys(input, ['op', 'id']);
@@ -103,14 +129,34 @@ async function aexLed(request) {
       const ok = await db.runTransaction(async (tx) => {
         const s = await tx.get(d.ref);
         if (!s.exists || s.get('st') !== 'man' || s.get('why') === 'rel') return false; // שוחרר מתפיסה של מכשיר אחר – רק החלטה ידנית (take / mark)
-        tx.update(d.ref, { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), retryAt: t });
+        // שורה בלי כרטיס ספק (לא נבחר, או שהכרטיס הוסר – why 'sup'): הכרטיס מחושב מחדש לפי ההגדרות הנוכחיות. אותה שורה – בלי כפילות
+        const x = s.data(), upd = { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), retryAt: t };
+        let oref = null, lines = null;
+        if (!x.sup || x.why === 'sup') {
+          const cs = await tx.get(db.doc('aexcfg/main'));
+          let sup = F.supFor(X.cfgOf(cs.exists ? cs.data() : null), x.cat);
+          if (x.k === 'cr') { // זיכוי – לכרטיס של שורת ההוצאה של אותו מוצר, אם יש לה כרטיס אחר
+            const e = await tx.get(db.doc(`aexx/${x.o}_${x.i}`)), es = e.exists ? e.get('sup') : null;
+            if (es && es.id && es.id !== (x.sup && x.sup.id)) sup = es;
+          }
+          if (sup) {
+            upd.sup = sup;
+            if (x.k === 'exp') { // נשמר גם בשורת הקנייה – זיכוי עתידי יירשם באותו כרטיס
+              oref = db.doc('aexo/' + x.o);
+              const os = await tx.get(oref);
+              if (os.exists && (os.get('lines') || [])[x.i]) lines = os.get('lines').map((l, i) => (i === x.i ? Object.assign({}, l, { sup }) : l));
+            }
+          }
+        }
+        tx.update(d.ref, upd);
+        if (lines) tx.update(oref, { lines });
         return true;
       });
       if (ok) n++;
     }
     return { ok: true, n };
   }
-  if (!['claim', 'fin', 'man', 'take', 'mark'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  if (!['claim', 'fin', 'man', 'take', 'mark', 'nohave'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   O.onlyKeys(input, ['op', 'id', 'dev', 'k', 'tid', 'why']);
   if (!(typeof input.id === 'string' && XID_RE.test(input.id)) || !dev) throw bad('bad-input', 'ערך לא תקין');
   if (op === 'claim' && !kind) throw bad('bad-input', 'ערך לא תקין');
@@ -145,8 +191,18 @@ async function aexLed(request) {
     if (op === 'take') {
       if (x.st === 'cl' && mine) return { id: s.id, claimed: true, again: true, item: xOut(s, dev, t) };
       if (x.st !== 'man') return { id: s.id, st: x.st, mine };
+      const isRel = x.why === 'rel' && DEV_RE.test(String(x.relDev || ''));
+      const relSeen = isRel ? seenOf(x, await tx.get(db.doc('aexdev/' + x.relDev))) : false; // קריאה לפני הכתיבה (כלל הטרנזקציה)
       tx.update(ref, { st: 'cl', dev, clAt: t, kind: kind || 'man', why: FieldValue.delete(), takeBy: w.uid, takeAt: t });
-      return { id: s.id, claimed: true, item: Object.assign(xOut(s, dev, t), { st: 'cl', mine: true, stale: false, why: '' }) };
+      const item = Object.assign(xOut(s, dev, t), { st: 'cl', mine: true, stale: false, why: '' });
+      delete item.relMine;
+      return { id: s.id, claimed: true, relSeen, item };
+    }
+    // nohave – סבב 2 שלב 4: המכשיר שהתחיל לרשום ולא סיים (relDev) בדק ואין אצלו רישום – השורה חוזרת לתור הרגיל (תירשם פעם אחת)
+    if (op === 'nohave') {
+      if (!(x.st === 'man' && x.why === 'rel' && x.relDev === dev)) return { id: s.id, st: x.st, mine };
+      tx.update(ref, { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), relBack: { at: t, dev, uid: w.uid } });
+      return { id: s.id, st: 'new' };
     }
     // mark – "כבר רשום" (נמצא במכשיר אחר / נרשם ידנית): נסגר בלי רישום במכשיר הזה
     if (op === 'mark') {
@@ -237,7 +293,8 @@ async function aexRet(request) {
     if (st === 'open' && x.qty > l.qty - retQty(ret, x.i, x.k)) throw bad('bad-qty', 'הכמות בשורה כבר בהחזרה אחרת');
     // קריאות לפני כתיבות: הזמנת הרכש והמוצר (הוצאה ממלאי בשליחה חזרה)
     let mv = null;
-    if (st === 'sent' && o.po) {
+    // nar (לא הגיע) / miss (חסר בחבילה) – היחידות לא הגיעו מעולם, ולכן "נשלח חזרה" לא מוציא אותן מהמלאי
+    if (st === 'sent' && o.po && x.why !== 'nar' && x.why !== 'miss') {
       const ps = await tx.get(db.doc('po/' + o.po));
       const g = gotOf(ps.exists ? ps.data() : null, x.i);
       const q = Math.min(x.qty - (x.out || 0), Math.max(0, g.got - outSum(ret, x.i))); // תיקון סבב 1, ליקוי 3: החזרה שנפתחה מחדש לא מוציאה שוב
@@ -261,7 +318,7 @@ async function aexRet(request) {
     }
     if (st === 'cr') {
       x.cr = { amt, at: now, by: w.uid, name: w.name }; h.amt = amt;
-      tx.set(db.doc(`aexx/${id}_r_${k}`), F.xRow({ o: id, i: x.i, k: 'cr', amt: -amt, n: l.n, qty: x.qty, cat: l.cat, sup: F.supOf(cfg), br: o.br, date: F.ilDay(now), no: o.no, by: o.by, byName: o.byName, rk: k, at: now }));
+      tx.set(db.doc(`aexx/${id}_r_${k}`), F.xRow({ o: id, i: x.i, k: 'cr', amt: -amt, n: l.n, qty: x.qty, cat: l.cat, sup: l.sup && l.sup.id ? l.sup : F.supOf(cfg), br: o.br, date: F.ilDay(now), no: o.no, by: o.by, byName: o.byName, rk: k, at: now }));
       tx.set(mref, { sum: Math.max(0, R.sumIn(ms) - amt) }, { merge: true });
     }
     if (x.req) { if (x.req.st === st || st === 'rej') h.ok = x.req.name || ''; delete x.req; } // בקשת העובד טופלה
@@ -335,7 +392,7 @@ async function dueAll(now, send) {
   if (!TK.tkBiz(o)) return 0; // לא בשישי, שבת וחג
   let n = 0;
   for (const biz of await T.bizzesWith('aex')) {
-    try { await T.runInBiz({ prefix: T.bizPrefix(biz), bizId: biz.bizId }, async () => { n += await dueBiz(T.tdb(), biz.bizId, now, send); }); } catch (e) { logger.warn('aexDue: biz failed', { bizId: biz.bizId, name: e && e.name, code: e && e.code }); }
+    try { await T.runInBiz({ prefix: T.bizPrefix(biz), bizId: biz.bizId }, async () => { n += await dueBiz(T.tdb(), biz.bizId, now, send); n += await require('./lib/aex-rem').remBiz(T.tdb(), biz.bizId, now, send); }); } catch (e) { logger.warn('aexDue: biz failed', { bizId: biz.bizId, name: e && e.name, code: e && e.code }); }
   }
   return n;
 }
