@@ -1,182 +1,49 @@
 name: Firebase tests (emulator)
-# 6ה: הבדיקות של החוקים והפונקציות מול האמולטור (בלי שום פרויקט אמיתי). לא מפרסם דבר.
+# ענף בדיקה זמני: הוכחת התיקון בעומס, כמה פעמים, מול הקוד הישן
 on:
   push:
-    branches: ["feature/**", "test/**"]  # test/** (18.11.2026): ענפי בדיקה (למשל test/pos-wave2). בטוח: אמולטור ופרויקט demo בלבד, הרשאת קריאה, בלי סודות ובלי פרסום
-    # א2 (7.12.2026): firebase/site (שרת האתר) נבדק ב-site-backend-tests.yml – שינוי רק בתיקייה הזו לא מריץ את בדיקות האפליקציה
-    # ב1 (14.12.2026): גם שינוי בתהליכי הפרסום/הגיבוי ובשומר הפרסום של האתר מריץ את הבדיקות הסטטיות שלהם (site-align-cloud-guard, firestore-backup-workflow)
-    paths: ["firebase/**", "!firebase/site/**", "firebase/site/scripts/predeploy-guard.js", "firebase/site/scripts/lib/project-guard.js", "firebase/site/functions/.env.largpeami", "app-source/**", "large-pami-android-project.zip", ".github/workflows/firebase-tests.yml", ".github/workflows/deploy-firebase-manual.yml", ".github/workflows/firestore-backup.yml"]
-  workflow_dispatch:
+    branches: ["test/**"]
 permissions:
   contents: read
 jobs:
-  test:
+  load:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: firebase
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
-      - run: npm ci || npm install
-      - run: npm test
-      - run: npm run test:migrate
-  # 22.12.2026: ריצה קצרה (דקות) של חוקי תורי ההדפסה – דף אכיל (edbq) ודפים רגילים (a4q), ומגבלת הקריאות ב-Storage
-  print-rules:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: firebase
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
-      - run: npm ci || npm install
-      - run: npx firebase emulators:exec --only auth,firestore,storage --project demo-largpeami "node --test --test-concurrency=1 tests/a4-rules.test.js tests/edb-rules.test.js tests/multi-business-storage-reads.test.js"
-  # בדיקות השרת בקבוצות קטנות ובמקביל (22.12.2026). קודם רצו ברצף על מכונה אחת, נגמר לה הזיכרון (exit 143) וחלק מהבדיקות לא רצו בכלל.
-  # החלוקה אוטומטית: firebase/scripts/run-test-groups.js. בדיקה חדשה מוסיפים כמו תמיד ל-test:multibiz:N ב-package.json. כשל בחלק אחד לא עוצר את האחרים.
-  server:
-    name: server (${{ matrix.part }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: ["unit", "pos", "load", "1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
+        code: ["new", "old"]
+        run: [1, 2, 3, 4]
+        exclude: [{ code: "old", run: 3 }, { code: "old", run: 4 }]
     defaults:
       run:
         working-directory: firebase
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci || npm install
       - run: node scripts/ensure-emulator-secrets.js
-      # ייבוא ברקע (11.11.2026): היומן המלא (כולל יומני הפונקציות באמולטור) נבדק שאין בו מספרי כרטיס מהקבצים המדומים ואין CVV
-      - env: { PART: "${{ matrix.part }}" }
-        run: |
-          set -o pipefail
-          L="$RUNNER_TEMP/server.log"
-          if [ "$PART" = pos ]; then C="npm run test:pos"; else C="node scripts/run-test-groups.js $PART"; fi
-          # כשנכשל – הבדיקות שנכשלו מודפסות בסוף היומן (היומן ארוך, וקל לפספס אותן באמצע)
-          $C 2>&1 | tee "$L" || { echo "===== FAILED TESTS ====="; grep -n -A40 "not ok" "$L" | grep -v "^[0-9]*-  *at " | tail -400; exit 1; }
-          node scripts/scan-log-for-cards.js "$L"
-  # 7: בדיקות הדפדפן (ui-*, b-emulator, extra, scenario+compare) מול האמולטור, ב-Chromium. לא מפרסם דבר.
-  browser:
+      - if: matrix.code == 'old'
+        run: git fetch origin main && git show origin/main:firebase/functions/secretary-wa.js > functions/secretary-wa.js
+      - run: |
+          for i in $(seq 1 4); do (while :; do :; done) & done
+          node scripts/run-test-groups.js load
+  wa:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: firebase
-    env:
-      FUNCTIONS_EMULATOR_HOST: 127.0.0.1:5001
-      EX: npx firebase emulators:exec --only auth,firestore,storage,functions --project demo-largpeami
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci || npm install
       - run: node scripts/ensure-emulator-secrets.js
-      - name: Playwright (global) + Chrome
-        run: |
-          npm install -g playwright@1.48.2 pdf-lib@1.17.1
-          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
-          test -x /usr/bin/google-chrome
-      - name: Short TMPDIR (Chromium socket path)
-        run: mkdir -p /tmp/t && echo "TMPDIR=/tmp/t" >> "$GITHUB_ENV" && mkdir -p ../out
-      - name: b-emulator
-        run: $EX "node tests/app-multibiz/b-emulator.js ../app-source/www ../out/b-emulator.json"
-      - name: ui-admin
-        if: always()
-        run: $EX "node tests/app-multibiz/ui-admin.js ../app-source/www ../out/ui-admin.json ../out/shots-admin"
-      - name: ui-safab
-        if: always()
-        run: $EX "node tests/app-multibiz/ui-safab.js ../app-source/www ../out/ui-safab.json ../out/shots-safab"
-      - name: ui-bizapk
-        if: always()
-        run: $EX "node tests/app-multibiz/ui-bizapk.js ../app-source/www ../out/ui-bizapk.json ../out/shots-bizapk"
-      - name: ui-brand
-        if: always()
-        run: $EX "node tests/app-multibiz/ui-brand.js ../app-source/www ../out/ui-brand.json ../out/shots-brand"
-      - name: ui-bio
-        if: always()
-        run: $EX "node tests/app-multibiz/ui-bio.js ../app-source/www ../out/ui-bio.json ../out/shots-bio"
-      - name: ui-onedev (one device per user – devClaim, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-onedev.js ../app-source/www ../out/ui-onedev.json
-      - name: ui-e2e
-        if: always()
-        run: $EX "node tests/app-multibiz/ui-e2e.js ../app-source/www ../out/ui-e2e.json ../out/shots-e2e"
-      - name: ui-7 + ui-payroll + ui-payroll-comp + ui-emp-notes + ui-payroll-out + ui-payroll-psl + ui-pay-me (mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-7.js ../app-source/www ../out/ui-7.json ../out/shots-7 && node tests/app-multibiz/ui-payroll.js ../app-source/www ../out/ui-payroll.json ../out/shots-payroll&& node tests/app-multibiz/ui-payroll-comp.js ../app-source/www ../out/ui-payroll-comp.json ../out/shots-payroll-comp && node tests/app-multibiz/ui-emp-notes.js ../app-source/www ../out/ui-emp-notes.json ../out/shots-emp-notes && node tests/app-multibiz/ui-payroll-out.js ../app-source/www ../out/ui-payroll-out.json ../out/shots-payroll-out && node tests/app-multibiz/ui-payroll-psl.js ../app-source/www ../out/ui-payroll-psl.json ../out/shots-payroll-psl && node tests/app-multibiz/ui-pay-me.js ../app-source/www ../out/ui-pay-me.json ../out/shots-pay-me
-      - name: ui-us3 + ui-us4 + ui-us5 + ui-us6 + ui-us7 + ui-br1 + ui-cf1 + ui-cf2 + ui-rec1 + ui-rec2 + ui-c3 + ui-rq1 + ui-cash-mgr + ui-dq-date + ui-zreg-gen + ui-sec-1 + ui-sec-kn + ui-sec-2 + ui-sec-3 + ui-sec-4 + ui-sec-5 + ui-sec-6 + ui-sec-7 + ui-sec-7b + ui-sec-rules + ui-sec-8 + ui-sec-9 + ui-sec-10 + ui-sec-11 + ui-sec-12 + ui-sec-13 + ui-sec-14 + ui-sec-15 + ui-sec-16 + ui-sec-perm + ui-sec-trend + ui-sec-th + ui-sec-th-rules + ui-sec-mrq-btn + ui-sec-mrq + ui-sec-form + ui-sec-fweb + no-dup (unified scan, secretary, mocked network)
-        if: always()
-        run: node tests/app-multibiz/no-dup-functions.js ../app-source/www/index.html && node tests/app-multibiz/ui-ds-tokens.js ../app-source/www ../out/ui-ds-tokens.json ../out/shots-ds && node tests/app-multibiz/ui-ds-shell.js ../app-source/www ../out/ui-ds-shell.json ../out/shots-ds-shell && node tests/app-multibiz/ui-ds-scan.js ../app-source/www ../out/ui-ds-scan.json ../out/shots-ds-scan && node tests/app-multibiz/ui-ord-1.js ../app-source/www ../out/ui-ord-1.json ../out/shots-ord-1 && node tests/app-multibiz/ui-ord-legacy.js ../app-source/www && node tests/app-multibiz/ui-ord-cat.js ../app-source/www ../out/ui-ord-cat.json ../out/shots-ord-cat && node tests/app-multibiz/ui-ox-site.js ../app-source/www ../out/ui-ox-site.json ../out/shots-ox-site && node tests/app-multibiz/ui-cx-sync.js ../app-source/www ../out/ui-cx-sync.json ../out/shots-cx-sync && node tests/app-multibiz/ui-cx-sales.js ../app-source/www ../out/ui-cx-sales.json ../out/shots-cx-sales && node tests/app-multibiz/ui-cx-see.js ../app-source/www ../out/ui-cx-see.json ../out/shots-cx-see && node tests/app-multibiz/ui-inc-all.js ../app-source/www ../out/ui-inc-all.json ../out/shots-inc-all && node tests/app-multibiz/ui-cx-bot.js ../app-source/www ../out/ui-cx-bot.json ../out/shots-cx-bot && node tests/app-multibiz/ui-shifts.js ../app-source/www ../out/ui-shifts.json ../out/shots-shifts && node tests/app-multibiz/ui-cx-hours.js ../app-source/www ../out/ui-cx-hours.json ../out/shots-cx-hours && node tests/app-multibiz/ui-ord-cust.js ../app-source/www ../out/ui-ord-cust.json ../out/shots-ord-cust && node tests/app-multibiz/ui-ox-flow.js ../app-source/www ../out/ui-ox-flow.json ../out/shots-ox-flow && (MUTATE=card node tests/app-multibiz/ui-ord-cust.js ../app-source/www > ../out/ui-ord-cust-mutate.txt 2>&1; test $? -ne 0) && node tests/app-multibiz/ui-ord-lines.js ../app-source/www ../out/ui-ord-lines.json ../out/shots-ord-lines && CELL=off node tests/app-multibiz/ui-ord-lines.js ../app-source/www && (MUTATE=nohit node tests/app-multibiz/ui-ord-lines.js ../app-source/www > ../out/ui-ord-lines-mutate.txt 2>&1; test $? -ne 0) && node tests/app-multibiz/ui-ds-multi.js ../app-source/www ../out/ui-ds-multi.json ../out/shots-ds-multi && (MUTATE=bal node tests/app-multibiz/ui-ds-multi.js ../app-source/www > ../out/ui-ds-multi-mutate.txt 2>&1; test $? -ne 0) && node tests/app-multibiz/ui-ds-all-views-1.js ../app-source/www ../out/ui-ds-all-views-1.json ../out/shots-ds-all-1 && node tests/app-multibiz/ui-ds-all-views-2.js ../app-source/www ../out/ui-ds-all-views-2.json ../out/shots-ds-all-2 && node tests/app-multibiz/ui-us3.js ../app-source/www && node tests/app-multibiz/ui-us4.js ../app-source/www && node tests/app-multibiz/ui-us5.js ../app-source/www && node tests/app-multibiz/ui-us6.js ../app-source/www && node tests/app-multibiz/ui-us7.js ../app-source/www && node tests/app-multibiz/ui-br1.js ../app-source/www && node tests/app-multibiz/ui-cf1.js ../app-source/www && node tests/app-multibiz/ui-cf2.js ../app-source/www && node tests/app-multibiz/ui-rec1.js ../app-source/www && node tests/app-multibiz/ui-rec2.js ../app-source/www && node tests/app-multibiz/ui-c3.js ../app-source/www && node tests/app-multibiz/ui-sup-debt.js ../app-source/www && node tests/app-multibiz/ui-sup-merge.js ../app-source/www && node tests/app-multibiz/ui-bq-queue.js ../app-source/www ../out/ui-bq-queue.json && node tests/app-multibiz/ui-inb-live.js ../app-source/www ../out/ui-inb-live.json && node tests/app-multibiz/ui-todo-split.js ../app-source/www ../out/ui-todo-split.json && node tests/app-multibiz/ui-more-clean.js ../app-source/www ../out/ui-more-clean.json && node tests/app-multibiz/ui-reg-cash.js ../app-source/www ../out/ui-reg-cash.json && node tests/app-multibiz/ui-pdf1.js ../app-source/www && node tests/app-multibiz/ui-rq1.js ../app-source/www ../out/shots-rq1 && node tests/app-multibiz/ui-r2b.js ../app-source/www ../out/shots-r2b && node tests/app-multibiz/ui-grp.js ../app-source/www ../out/shots-grp && node tests/app-multibiz/ui-grp-cache.js ../app-source/www && node tests/app-multibiz/ui-offline-cache.js ../app-source/www && node tests/app-multibiz/ui-lp-send.js ../app-source/www && node tests/app-multibiz/ui-offline-q.js ../app-source/www && node tests/app-multibiz/ui-cash-q.js ../app-source/www && node tests/app-multibiz/ui-instant-1.js ../app-source/www && node tests/app-multibiz/ui-instant-2.js ../app-source/www && node tests/app-multibiz/ui-hs.js ../app-source/www ../out/shots-hs && (MUTATE=gen node tests/app-multibiz/ui-hs.js ../app-source/www > ../out/ui-hs-mutate.txt 2>&1; test $? -ne 0) && node tests/app-multibiz/ui-cash-mgr.js ../app-source/www ../out/shots-cash-mgr && node tests/app-multibiz/ui-dq-date.js ../app-source/www ../out/ui-dq-date.png && node tests/app-multibiz/ui-zreg-gen.js ../app-source/www && node tests/app-multibiz/ui-r4b.js ../app-source/www ../out/shots-r4b && node tests/app-multibiz/ui-bal.js ../app-source/www ../out/ui-bal.json ../out/shots-bal && node tests/app-multibiz/ui-ordprof.js ../app-source/www ../out/ui-ordprof.json ../out/shots-ordprof && node tests/app-multibiz/ui-ord-cto.js ../app-source/www ../out/ui-ord-cto.json ../out/shots-ord-cto && node tests/app-multibiz/ui-sec-1.js ../app-source/www && node tests/app-multibiz/ui-sec-kn.js ../app-source/www ../out/shots-sec-kn && node tests/app-multibiz/ui-sec-2.js ../app-source/www && node tests/app-multibiz/ui-sec-3.js ../app-source/www && node tests/app-multibiz/ui-sec-4.js ../app-source/www && node tests/app-multibiz/ui-sec-5.js ../app-source/www && node tests/app-multibiz/ui-sec-6.js ../app-source/www && node tests/app-multibiz/ui-sec-7.js ../app-source/www ../out/shots-sec-7 && node tests/app-multibiz/ui-sec-7b.js ../app-source/www && node tests/app-multibiz/ui-sec-rules.js ../app-source/www ../out/shots-sec-rules.png && node tests/app-multibiz/ui-sec-8.js ../app-source/www && node tests/app-multibiz/ui-sec-9.js ../app-source/www && node tests/app-multibiz/ui-sec-10.js ../app-source/www ../out/shots-sec-10 && node tests/app-multibiz/ui-sec-11.js ../app-source/www && node tests/app-multibiz/ui-sec-12.js ../app-source/www ../out/shots-sec-12 && node tests/app-multibiz/ui-sec-13.js ../app-source/www ../out/shots-sec-13 && node tests/app-multibiz/ui-sec-14.js ../app-source/www ../out/shots-sec-14 && node tests/app-multibiz/ui-sec-15.js ../app-source/www ../out/shots-sec-15 && node tests/app-multibiz/ui-sec-16.js ../app-source/www ../out/shots-sec-16 && node tests/app-multibiz/ui-sec-17.js ../app-source/www ../out/shots-sec17 && node tests/app-multibiz/ui-sec-perm.js ../app-source/www ../out/shots-sec-perm && node tests/app-multibiz/ui-sec-trend.js ../app-source/www ../out/shots-sec-trend && node tests/app-multibiz/ui-sec-th.js ../app-source/www ../out/shots-sec-th && node tests/app-multibiz/ui-sec-th-rules.js ../app-source/www ../out/shots-sec-th-rules && node tests/app-multibiz/ui-sec-mrq-btn.js ../app-source/www ../out/shots-sec-mrq-btn && node tests/app-multibiz/ui-sec-mrq.js ../app-source/www ../out/shots-sec-mrq && node tests/app-multibiz/ui-sec-form.js ../app-source/www ../out/shots-sec-form && node tests/app-multibiz/ui-sec-fweb.js ../app-source/www ../out/shots-sec-fweb && node tests/app-multibiz/ui-pi-hook.js ../app-source/www ../out/ui-pi-hook.json && node tests/app-multibiz/ui-bake.js ../app-source/www ../out/ui-bake.json ../out/ui-bake-360.png && node tests/app-multibiz/ui-pi-ed.js ../app-source/www ../out/ui-pi-ed.json ../out/shots-pi-ed && node tests/app-multibiz/ui-pi-shelf.js ../app-source/www ../out/ui-pi-shelf.json && node tests/app-multibiz/ui-pi-entry.js ../app-source/www ../out/ui-pi-entry.json ../out/shots-pi-entry.png && node tests/app-multibiz/ui-pi-sav.js ../app-source/www ../out/shots-pi-sav && node tests/app-multibiz/ui-ord-edws.js ../app-source/www && node tests/app-multibiz/ui-pi-promo.js ../app-source/www ../out/shots-pi-promo && node tests/app-multibiz/ui-pi-deal.js ../app-source/www ../out/shots-pi-deal && OLD_SERVER=1 node tests/app-multibiz/ui-pi-deal.js ../app-source/www && node tests/app-multibiz/ui-pi-one.js ../app-source/www ../out/shots-pi-one && node tests/app-multibiz/ui-st3d.js ../app-source/www ../out/ui-st3d.json ../out/shots-st3d/st3d && node tests/app-multibiz/ui-st3d-run.js ../app-source/www ../out/ui-st3d-run.json ../out/shots-st3d-run/run && node tests/app-multibiz/ui-st3d-wiz.js ../app-source/www ../out/ui-st3d-wiz.json ../out/shots-st3d-wiz/wiz && node tests/app-multibiz/ui-st3d-setup.js ../app-source/www ../out/ui-st3d-setup.json ../out/shots-st3d-setup/setup && node tests/app-multibiz/ui-st3d-warp.js ../app-source/www ../out/ui-st3d-warp.json ../out/shots-st3d-warp/warp && node tests/app-multibiz/ui-st3d-ai.js ../app-source/www ../out/ui-st3d-ai.json ../out/shots-st3d-ai/ai && node tests/app-multibiz/ui-push-s3.js ../app-source/www && node tests/app-multibiz/ui-st3d-rep.js ../app-source/www ../out/ui-st3d-rep.json ../out/shots-st3d-rep/rep && node tests/app-multibiz/ui-st3d-bk.js ../app-source/www ../out/ui-st3d-bk.json ../out/shots-st3d-bk/bk
-      - name: ui-ar-inv + ui-ar-imp + ui-pos-imp + ui-pos-m6 + ui-ord-auth + ui-ord-pick + ui-ord-terms + ui-ar-led + ui-lbl + ui-lbl-tpl + ui-lbl-design (invoices, payments, picking, terms, ledger, labels, label editor – mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-ar-inv.js ../app-source/www ../out/ui-ar-inv.json && node tests/app-multibiz/ui-ar-pa.js ../app-source/www ../out/ui-ar-pa.json && node tests/app-multibiz/ui-ar-imp.js ../app-source/www ../out/ui-ar-imp.json && node tests/app-multibiz/ui-pos-imp.js ../app-source/www ../out/ui-pos-imp.json ../out/shots-pos-imp && node tests/app-multibiz/ui-pos-m6.js ../app-source/www ../out/ui-pos-m6.json ../out/shots-pos-m6 && node tests/app-multibiz/ui-ord-auth.js ../app-source/www ../out/ui-ord-auth.json && node tests/app-multibiz/ui-ord-pick.js ../app-source/www ../out/ui-ord-pick.json && node tests/app-multibiz/ui-ord-terms.js ../app-source/www ../out/ui-ord-terms.json && node tests/app-multibiz/ui-ar-led.js ../app-source/www ../out/ui-ar-led.json && node tests/app-multibiz/ui-lbl.js ../app-source/www ../out/ui-lbl.json ../out/shots-lbl && node tests/app-multibiz/ui-lbl-tpl.js ../app-source/www ../out/ui-lbl-tpl.json && node tests/app-multibiz/ui-lbl-design.js ../app-source/www ../out/ui-lbl-design.json && node tests/app-multibiz/ui-ord-quote.js ../app-source/www ../out/ui-ord-quote.json
-      - name: ui-welcome (invite welcome page, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-welcome.js ../app-source/www
-      # הדפסת דף אכיל (28.11.2026): עמוד ה-PNG לא ריק בכל המסלולים, אלבום, הורדה חסומה בטלפון, עצירה בדף ריק
-      - name: ui-edb-blank (edible print – page not blank, album, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-edb-blank.js ../app-source/www
-      # הדפסת דף אכיל (28.11.2026): תור הדפסה – שתי הדפסות ברצף מודפסות אחת אחרי השנייה, "ממתין בתור", 600 DPI
-      - name: ui-a4-print (A4 pages to the Samsung printer, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-a4-print.js ../app-source/www
-      - name: ui-edb-queue (edible print – print queue, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-edb-queue.js ../app-source/www
-      # דף אכיל (11.12.2026): "ממתין לאיסוף" – הזמנה מהמייל בחסר נייר נשמרת לאיסוף, "הלקוחה הגיעה", ההוראה הגדולה לחסר נייר
-      - name: ui-edb-pickup (edible print – waiting for pickup, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-edb-pickup.js ../app-source/www
-      # דף אכיל (11.12.2026): קולאז' – כמה תמונות על דף A4 מלא, ברשת שווה (d.cg); ביטול וחזרה
-      - name: ui-edb-collage (edible print – collage grid, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-edb-collage.js ../app-source/www
-      # דף אכיל מהמייל (28.11.2026): תיבת הקבצים מהמייל – חלון בתחנה, מונה, רשימה, פתיחה להדפסה, "טופל" ממכשיר אחר
-      - name: ui-edbm-inbox (edible print from mail – inbox, open, print, done, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-edbm-inbox.js ../app-source/www
-      - name: extra (mocked network)
-        if: always()
-        run: node tests/app-multibiz/extra.js ../app-source/www ../out/extra.json
-      # מילוי טפסים W2 (29.11.2026): הדפדפן של טופס באתר (functions-forms/lib/page.js) – Chrome אמיתי מול שרת HTTPS מקומי, בלי אמולטור ובלי רשת חיצונית
-      - name: sec-web-browser (web form – real Chrome, local HTTPS server)
-        if: always()
-        run: node --test tests/sec-web-browser.test.js
-      - name: ui-mgmt (super-admin management screen, mocked network)
-        if: always()
-        run: node tests/app-multibiz/ui-mgmt.js ../app-source/www ../out/ui-mgmt.json ../out/shots-mgmt
-      # קופה (18.11.2026): מסכי הקופה ובדיקות הקצה של המכירה – רשת מדומה, בלי אמולטור
-      - name: ui-pos + ui-pos-admin + ui-pos-shift + pos-w2-ui + pos-sale-ui (POS screens – mocked network)
-        if: always()
-        env: { CHROME: /usr/bin/google-chrome }
-        run: node tests/app-multibiz/ui-pos.js ../app-source/www ../out/ui-pos.json && node tests/app-multibiz/ui-pos-admin.js ../app-source/www ../out/ui-pos-admin.json && node tests/app-multibiz/ui-pos-shift.js ../app-source/www ../out/ui-pos-shift.json && node tests/pos-w2-ui.e2e.js && node tests/pos-sale-ui.e2e.js
-      - name: scenario + compare (branch vs main)
-        if: always()
-        run: |
-          git -C .. fetch --depth=1 origin main
-          git -C .. worktree add /tmp/t/main FETCH_HEAD
-          for v in legacy-old legacy-new; do
-            node tests/app-multibiz/scenario-all.js ../app-source/www ../out/br-$v.json $v
-            node tests/app-multibiz/scenario-all.js /tmp/t/main/app-source/www ../out/main-$v.json $v
-            node tests/app-multibiz/compare.js legacy ../out/main-$v.json ../out/br-$v.json
-          done
-          node tests/app-multibiz/scenario-all.js ../app-source/www ../out/br-b.json b
-          node tests/app-multibiz/compare.js b ../out/br-b.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: browser-results, path: out, retention-days: 7 }
+      - run: npx firebase emulators:exec --only auth,firestore,storage,functions --project demo-largpeami "node --test --test-concurrency=1 tests/secretary-wa.test.js tests/secretary-wa-es.test.js tests/secretary-mrq.test.js tests/sp-wa.test.js tests/sec-wa-ord.test.js tests/ord-wa-c.test.js"
