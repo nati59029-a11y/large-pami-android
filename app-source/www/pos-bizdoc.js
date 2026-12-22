@@ -44,7 +44,7 @@ async function a4(doc){
  if(!hasDoc(doc))return{ok:false,msg:'המסמך עוד לא התקבל מהשרת'};
  const P=pdfPlug();
  try{
-  if(P){const r=await fn('posDoc',{op:'pdf',sale:saleId(doc)});for(const f of(r&&r.files)||[])await P.print({name:String(f.name||'document').replace(/\.pdf$/,''),data:f.b64});return{ok:true}}
+  if(P){const r=await fn('posDoc',{op:'pdf',sale:saleId(doc)});for(const f of(r&&r.files)||[]){const nm=String(f.name||'document').replace(/\.pdf$/,''),oth=()=>P.print({name:nm,data:f.b64});if(!(root.A4P&&await root.A4P.go({name:nm,pdf:async()=>f.b64,other:oth})))await oth()}return{ok:true}}
   const h=H();if(!h||typeof h.a4!=='function'||!h.a4())return{ok:false,msg:'לא הוגדרה מדפסת A4 במכשיר הזה (אזור הניהול ← ציוד ומכשירים)'};
   const data=await fn('posDoc',{op:'get',sale:saleId(doc)});const R=root.PosReceipt,cfg=UI().cfg;
   const out=R.build(data,{fmt:'a4',cashNo:doc.cashierNo,cfg:{rcptFooter:cfg('rcptFooter'),rcptCashier:cfg('rcptCashier'),rcptQr:false,rcptBarcode:false,docShowSaleId:false}});

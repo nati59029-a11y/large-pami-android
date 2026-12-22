@@ -50,7 +50,8 @@ function items(){const L=[];if(!SY.uid||!SY.refresh||SY.mg)return L;
  if(fbRole()&&bzF('feedback'))for(const r of FBL.out)L.push({id:'fb-'+r.id,q:'fb',r,sig:hash(JSON.stringify([r.f,r.by,r.at,r.st||'ok',r.upd||0,r.man||0])),make:()=>mkFb(r)});
  if(isW()){for(const it of obGet())L.push({id:'ob-'+it.id,q:'ob',r:it,sig:hash(JSON.stringify([it.created,it.data])),make:()=>mkOb(it)});
   for(const it of mqL())L.push({id:'mq-'+it.id,q:'mq',r:it,sig:it.id,make:()=>mkMq(it)})}
- return L.filter(x=>/^[A-Za-z0-9_-]{1,110}$/.test(x.id))}
+ if(window.LPS)LPS.exts.forEach(x=>L.push(...x.items()));
+ return L.filter(x=>/^[A-Za-z0-9_-]{1,118}$/.test(x.id))}
 async function mkFb(r){
  if(r.upd)return[['PATCH','',FSB()+'/fb/'+r.id+'?updateMask.fieldPaths=data&updateMask.fieldPaths=st',J({data:sv(fbRecJ(r)),st:sv('ok')})]];
  const img=r.hi?(await fget('fb:'+r.id))||'':'';
@@ -70,7 +71,7 @@ const list=async P=>((await lim(P.list(),8000))||{}).items||[];
 function later(){if(!plug())return;clearTimeout(S0.t);S0.t=setTimeout(()=>{hand()},navigator.onLine===false||document.hidden?50:1500)}
 /* מעביר לאנדרואיד מה שעוד לא אצלו, ומוחק משם מה שכבר לא בתור */
 function hand(){const P=plug();if(!P)return Promise.resolve();if(S0.h){S0.ag=1;return S0.h}
- S0.h=(async()=>{const u=SY.uid,L=items();if(!L.length&&!S0.had)return;S0.had=1;
+ S0.h=(async()=>{const u=SY.uid;if(!items().length&&!S0.had)return;S0.had=1;await sync();const L=items();
   const N=new Map((await list(P)).map(x=>[x.id,x]));
   for(const x of L){const o=N.get(x.id);if(o&&o.sig===x.sig&&o.uid===u)continue;const st=await x.make();if(!st)continue;if(SY.uid!==u)return;
    await P.begin({id:x.id});for(let k=0;k<st.length;k++)await P.body({id:x.id,k,body:st[k][3]});if(SY.uid!==u)return;
@@ -79,13 +80,14 @@ function hand(){const P=plug();if(!P)return Promise.resolve();if(S0.h){S0.ag=1;r
   if(!q.size&&!N.size)S0.had=0;S0.bad=0})().catch(()=>{/* התור עצמו שמור; המסכים ישלחו גם ברקע */S0.bad=1}).then(()=>{S0.h=null;if(S0.ag){S0.ag=0;later()}});return S0.h}
 /* מה אנדרואיד כבר שלח – יוצא מהתור */
 function sync(){const P=plug();if(!P)return Promise.resolve(0);if(S0.sy)return S0.sy;
- S0.sy=(async()=>{const D=(await list(P)).filter(x=>x.st==='done');if(!D.length)return 0;const M=new Map(items().map(x=>[x.id,x]));let n=0,co=0;
-  for(const d of D){const x=M.get(d.id);if(!x||d.uid!==SY.uid)continue;
+ S0.sy=(async()=>{const A=await list(P);let on=0;/* משימות וחוסרים (offline-q.js): גם פריט שנשלח רק בחלקו */A.forEach(x=>{const h=LPS.exts.find(z=>z.re.test(x.id));if(h&&(x.st==='done'||x.step>0))on+=h.got(x)});
+  const D=A.filter(x=>x.st==='done');if(!D.length)return on;const M=new Map(items().map(x=>[x.id,x]));let n=D.some(d=>/^[oc]q-/.test(d.id))&&on?1:0,co=0;
+  for(const d of D){const x=M.get(d.id);if(!x||x.q==='oq'||x.q==='cq'||d.uid!==SY.uid)continue;
    if(x.q==='mq'){const m=/^id ([A-Za-z0-9_-]{1,80})$/.exec(d.msg||'');mqSent(x.r,m?m[1]:x.r.id);n++;continue}
    if(x.sig!==d.sig)continue;/* הפריט השתנה אחרי ההעברה – נשלח שוב */
    if(x.q==='fb')fbSentOk(x.r);else{obSet(obGet().filter(o=>o.id!==x.r.id));if(/^soft 403/.test(d.msg||''))co=1}n++}
   S0.had=1;await P.del({ids:D.map(x=>x.id)});
-  if(n&&!document.hidden){toast(co?CO_NO:n>1?n+' פריטים נשלחו למנהל':'פריט אחד נשלח למנהל');redraw()}return n})().catch(()=>0).then(n=>{S0.sy=null;return n});return S0.sy}
+  if(n&&!document.hidden){toast(co?CO_NO:on?'מה שחיכה במכשיר נשלח':n>1?n+' פריטים נשלחו למנהל':'פריט אחד נשלח למנהל');redraw()}return n})().catch(()=>0).then(n=>{S0.sy=null;return n});return S0.sy}
 const redraw=()=>{try{const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;if(isW()&&document.body.classList.contains('wk')){if(WS==='home')rerender()}else if(cur().v==='fb')rerender()}catch(e){}};
 /* יציאה מהחשבון: שום דבר לא נשלח בלי משתמש מחובר. התורים עצמם נשארים כמו קודם */
 function out(){clearTimeout(S0.t);const P=plug();if(P)Promise.resolve(P.clear()).catch(()=>{});S0.had=0}
@@ -93,11 +95,11 @@ function out(){clearTimeout(S0.t);const P=plug();if(P)Promise.resolve(P.clear())
 /* ---------- מתי ---------- */
 let kb=0;
 async function kick(){if(kb||document.hidden||!SY.uid||SY.mg||navigator.onLine===false)return;kb=1;
- try{await sync();const a=isW()?obGet().length+mqL().length:0;if(FBL.out.length)await fbPush();if(isW()){if(obGet().length)await flush();await mqPush();if(a!==obGet().length+mqL().length)redraw()}}catch(e){}finally{kb=0}}
+ try{await sync();const a=isW()?obGet().length+mqL().length:0;if(FBL.out.length)await fbPush();if(isW()){if(obGet().length)await flush();await mqPush();if(window.OQ)await OQ.flush();if(window.CQ)await CQ.flush();if(a!==obGet().length+mqL().length)redraw()}else{if(window.OQ)await OQ.flush();if(window.CQ)await CQ.flush()}if(window.OQ)OQ.notes()}catch(e){}finally{kb=0}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hand();else setTimeout(kick,300)});
 window.addEventListener('online',()=>setTimeout(kick,300));
-setInterval(()=>{if(FBL.out.length||(isW()&&(obGet().length||mqL().length)))kick()},60000);
+setInterval(()=>{if(FBL.out.length||(window.OQ&&OQ.n())||(window.CQ&&CQ.n())||(isW()&&(obGet().length||mqL().length)))kick()},60000);
 setTimeout(()=>{S0.had=1;kick().then(later);if(navigator.onLine===false)later()},3500);
 {const P=plug();if(P&&P.addListener)try{P.addListener('sent',()=>{sync()})}catch(e){}}
-window.LPS={bg,note,card,later,hand,sync,out,kick,mqAdd,mqPush,mqN:()=>mqL().length};
+window.LPS={exts:[],bg,note,card,later,hand,sync,out,kick,mqAdd,mqPush,mqN:()=>mqL().length};
 })();

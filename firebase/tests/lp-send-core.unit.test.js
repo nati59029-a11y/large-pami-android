@@ -73,3 +73,8 @@ test('עדכון (PATCH), כניסה שפגה, משתמש אחר, פריט חל�
   e = await env(); assert.deepEqual(await e.j('bad'), ['BAD refused', 'BAD refused']); e.close();
   e = await env(); assert.deepEqual(await e.j('auth', OB, 'stop', 'clear', 'run', 'list'), ['RUN true', 'RUN false']); assert.equal(e.log.length, 0); assert.ok(!fs.existsSync(path.join(e.dir, 'auth'))); e.close();
 });
+test('משימות: זמן שליחה, זמן יחסי ו"באיחור" לפי היעד', async () => {
+  const e = await env(); const past = Date.now() - 5000, fut = Date.now() + 9e6;
+  await e.j('auth', 'oq-tasks-a~w1~k1.k2~PATCH,T,/tasks/a?x=1,{"n":"__LP_NOW__","d":"__LP_NOW__+259200000__","l":"__LP_LATE:' + past + '__","m":"__LP_LATE:' + fut + '__"}', 'run'); e.close();
+  const b = JSON.parse(e.log[1][2]); assert.ok(Math.abs(b.n - Date.now()) < 60e3); assert.equal(+b.d - +b.n, 259200000); assert.equal(b.l, '1'); assert.equal(b.m, '');
+});

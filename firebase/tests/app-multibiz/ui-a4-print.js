@@ -1,0 +1,126 @@
+'use strict';
+// הדפסת דפים רגילים למדפסת שמחוברת למחשב (a4-print.js, 22.12.2026). בדפדפן, עם רשת ועוזר הדפסה מדומים:
+//  טאבלט (עובד בלי edb) בוחר קבצים (PDF, Word, Excel, תמונה) ושולח; המחשב (מנהל) מדפיס דרך העוזר, רק למדפסת סמסונג. גם: מבצע למדף בעיצוב שחור-לבן, חסר נייר, ביטול, "מדפסת אחרת".
+// שימוש: node ui-a4-print.js <www-dir> [<screens-dir>] [<dir עם word.docx, prices.xlsx, two.pdf – לא חובה>]
+const fs = require('fs'), path = require('path');
+const H = require('./harness');
+const www = process.argv[2], shots = process.argv[3] || '', files = process.argv[4] || '';
+let fail = 0; const check = (n, ok, info) => { if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + n + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 400) : '')); };
+const F = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'orders'].map((k) => [k, true]));
+const cfg = { mode: 'new', users: { m: 'biz-o', w: 'biz-o' }, biz: { 'biz-o': { dataRoot: 'b', features: F, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1 }, staff: { 'b/biz-o/|w': { perms: { edb: false } } } };
+const enc = (o) => { const f = {}; for (const k in o) { const v = o[k]; f[k] = typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : { stringValue: String(v) }; } return f; };
+const decF = (f) => { const o = {}; for (const k in f || {}) { const v = f[k]; o[k] = 'integerValue' in v ? +v.integerValue : 'booleanValue' in v ? v.booleanValue : v.stringValue; } return o; };
+const pfx = 'projects/demo-largpeami/databases/(default)/documents/b/biz-o/';
+const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
+
+// "הענן" והעוזר – משותפים לשני הדפים
+const B = { q: {}, seq: 0, files: {}, printed: [], hj: {}, st: null };
+async function routes(page, who) {
+  const dq = (id) => ({ name: pfx + 'a4q/' + id, fields: enc(B.q[id]), updateTime: 'u' + id + (B.q[id].v || 0), createTime: 'c' });
+  const J = (route, s, j) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(j) });
+  await page.route(/:8080\/.*\/documents\/b\/biz-o\/a4q/, async (route) => {
+    const r = route.request(), u = new URL(r.url()), m = r.method(), id = u.pathname.split('/a4q')[1].replace(/^\//, '');
+    if (m === 'POST') { const nid = u.searchParams.get('documentId'); const d = decF(JSON.parse(r.postData()).fields); d.v = 0; B.q[nid] = d; return J(route, 200, dq(nid)); }
+    const d = B.q[id]; if (!d) return J(route, 404, { error: { code: 404 } });
+    if (m === 'DELETE') { delete B.q[id]; return J(route, 200, {}); }
+    if (m === 'PATCH') {
+      const nd = decF(JSON.parse(r.postData()).fields), ut = u.searchParams.get('currentDocument.updateTime');
+      if (ut && ut !== 'u' + id + (d.v || 0)) return J(route, 400, { error: { code: 400, status: 'FAILED_PRECONDITION' } });
+      if (nd.st === 'taken' && nd.tk && d.st !== 'new') return J(route, 403, { error: { code: 403 } }); // כמו החוקים: תפיסה רק מ-new
+      Object.assign(d, nd); d.v = (d.v || 0) + 1; (B.log = B.log || []).push(who + ':' + id + ':' + d.st); return J(route, 200, dq(id));
+    }
+    return J(route, 200, dq(id));
+  });
+  await page.route(/:8080\/.*\/documents\/b\/biz-o:runQuery/, async (route) => {
+    const q = JSON.parse(route.request().postData()).structuredQuery; if (q.from[0].collectionId !== 'a4q') return route.fallback();
+    const ff = q.where && q.where.fieldFilter, want = ff.op === 'IN' ? ff.value.arrayValue.values.map((v) => v.stringValue) : [ff.value.stringValue];
+    const L = Object.keys(B.q).filter((id) => want.includes(B.q[id].st)).map((id) => ({ document: dq(id), readTime: 'x' }));
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(L.length ? L : [{ readTime: 'x' }]) });
+  });
+  await page.route(/:8080\/.*\/documents\/b\/biz-o\/a4s\/main/, async (route) => {
+    const r = route.request();
+    if (r.method() === 'PATCH') { B.st = decF(JSON.parse(r.postData()).fields); }
+    if (!B.st) return J(route, 404, { error: { code: 404 } });
+    return J(route, 200, { name: pfx + 'a4s/main', fields: enc(B.st), updateTime: 'u' });
+  });
+  await page.route(/:9199\/v0\/b\//, async (route) => {
+    const r = route.request(), u = new URL(r.url()), m = r.method();
+    if (m === 'POST') { const n = u.searchParams.get('name'); B.files[n] = { b: r.postDataBuffer(), t: r.headers()['content-type'] }; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: n }) }); }
+    const n = decodeURIComponent(u.pathname.split('/o/')[1]);
+    if (m === 'DELETE') { delete B.files[n]; return route.fulfill({ status: 204, body: '' }); }
+    if (m === 'GET') return B.files[n] ? route.fulfill({ status: 200, contentType: B.files[n].t, body: B.files[n].b }) : route.fulfill({ status: 404, body: '' });
+    route.fulfill({ status: 405, body: '' });
+  });
+  await page.route(/127\.0\.0\.1:17891\//, async (route) => {
+    const r = route.request(), u = new URL(r.url()), h = r.headers(), cors = { 'Access-Control-Allow-Origin': h.origin || '*' };
+    const JS = (o) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(o) });
+    if (u.pathname === '/status') return JS({ ok: true, v: 1, printers: ['EPSON L130 Series', 'Samsung M382x 402x Series'], chosen: /m382|samsung/i.test(u.searchParams.get('p')) ? 'Samsung M382x 402x Series' : 'EPSON L130 Series', saved: true, port: 17891 });
+    if (u.pathname === '/print') {
+      const id = (B.printed.length + 1).toString(16).padStart(18, '0'), buf = r.postDataBuffer();
+      const busy = Object.values(B.hj).some((x) => x.state === 'printing');
+      B.printed.push({ id, name: u.searchParams.get('name'), size: buf.length, w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), overlap: busy, p: u.searchParams.get('p'), buf }); B.hj[id] = { state: 'printing' };
+      return JS({ ok: true, job: id, printer: 'EPSON L130 Series', pages: 1 });
+    }
+    let mm = /^\/job\/([0-9a-f]{18})\/cancel$/.exec(u.pathname); if (mm) { B.hj[mm[1]] = { state: 'err', code: 'canceled' }; return JS(Object.assign({ ok: true }, B.hj[mm[1]])); }
+    mm = /^\/job\/([0-9a-f]{18})$/.exec(u.pathname);
+    if (mm && B.hj[mm[1]]) { const x = B.hj[mm[1]]; return JS({ ok: true, id: mm[1], state: x.state, code: x.state === 'done' ? 'done' : x.code || 'printing', printer: 'EPSON L130 Series', pages: 1 }); }
+    route.fulfill({ status: 404, headers: cors, body: '{}' });
+  });
+}
+const txt = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
+const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(shots, n) }); };
+const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
+(async () => {
+  const browser = await H.launch(); const errs = [];
+  const run = async (pg) => { pg.on('pageerror', (e) => errs.push(String(e))); await pg.clock.setSystemTime(H.T0); await pg.clock.resume(); };
+  // לפני שיש תחנה: אין אריח לעובד, וההדפסה נשארת כמו קודם
+  const P = await H.newPage(browser, www, cfg, [], 'a4-tablet'), ph = P.page; await run(ph); await routes(ph, 'P'); await ph.setViewportSize({ width: 800, height: 1100 }); await H.login(ph, 'w@x.co'); await blank(ph); await H.settle(ph, 1200);
+  check('0 בלי תחנה: go() לא מטפל, אין אריח לעובד', await ph.evaluate(async () => (await A4P.go({ name: 'x', pdf: async () => { throw new Error('no'); } })) === false && a4Tile() === ''));
+  // התחנה: הגדרה במסך
+  const S = await H.newPage(browser, www, cfg, [], 'a4-pc'), st = S.page; await run(st); await routes(st, 'S'); await st.setViewportSize({ width: 1200, height: 900 }); await H.login(st, 'm@x.co'); await blank(st);
+  await st.evaluate(() => go('a4')); await H.settle(st, 800); await st.evaluate(() => ACT.a4H()); await H.settle(st, 800);
+  check('1 בדיקת מדפסות: סמסונג נבחרת לבד', /Samsung/.test(await st.evaluate(() => (document.querySelector('select[name=name]') || {}).value || '')));
+  await st.evaluate(() => { const f = document.querySelector('form[data-f=a4Cfg]'); f.querySelector('[name=on]').checked = true; FRM.a4Cfg(f); });
+  check('1 התחנה פעילה עם סמסונג', await until(() => B.st && B.st.on === true && B.st.hp === true && /Samsung/.test(B.st.pr), 30000), B.st); await H.settle(st, 800); await shot(st, 'a4-1-pc.png');
+  // הטאבלט: קבצים
+  // xlsx.full.min.js מועתק ל-www רק בבנייה (prepare.js) – בבדיקה נטען מ-node_modules
+  if (await ph.evaluate(() => typeof XLSX === 'undefined')) await ph.addScriptTag({ path: require.resolve('xlsx/dist/xlsx.full.min.js', { paths: [path.join(__dirname, '../..')] }) });
+  await ph.evaluate(async () => { await A4P.stn(true); go('a4'); }); await H.settle(ph, 800);
+  check('2 לעובד בלי edb יש אריח, ובלי הגדרת מחשב', await ph.evaluate(() => /הדפסת קבצים/.test(a4Tile()) && !document.querySelector('form[data-f=a4Cfg]')));
+  const png = Buffer.from(await ph.evaluate(() => { const c = document.createElement('canvas'); c.width = 1200; c.height = 800; const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 1200, 800); g.fillStyle = '#fff'; g.font = '120px Arial'; g.fillText('PHOTO', 100, 400); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  const csv = Buffer.from('\ufeffמוצר,מחיר\nצלחות,24.90\nכוסות,18\n');
+  const L = [{ name: 'photo.png', mimeType: 'image/png', buffer: png }, { name: 'מחירים.csv', mimeType: 'text/csv', buffer: csv }, { name: 'ישן.doc', mimeType: 'application/msword', buffer: Buffer.from('x') }];
+  const T = { 'word.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'prices.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'two.pdf': 'application/pdf' };
+  if (files) for (const f in T) L.push({ name: f, mimeType: T[f], buffer: fs.readFileSync(path.join(files, f)) });
+  await ph.setInputFiles('input[data-c=a4F]', L);
+  await until(() => ph.evaluate((n) => A4P.S.F.length === n && A4P.S.F.every((x) => x.st !== 'load'), L.length), 60000);
+  const F2 = await ph.evaluate(() => A4P.S.F.map((x) => ({ n: x.name, st: x.st, p: x.n, e: x.err || '' })));
+  check('3 הקבצים הומרו; doc ישן – הודעה ברורה', F2.every((x) => (x.n === 'ישן.doc' ? x.st === 'bad' && /docx/.test(x.e) : x.st === 'ok')), F2);
+  await H.settle(ph, 500); if (shots) await ph.screenshot({ path: path.join(shots, 'a4-2-tablet.png'), fullPage: true });
+  const pages = F2.reduce((a, x) => a + (x.st === 'ok' ? x.p : 0), 0);
+  // העוזר מסיים כל עבודה אחרי רגע
+  let auto = true; const iv = setInterval(() => { if (auto) for (const k in B.hj) if (B.hj[k].state === 'printing') B.hj[k] = { state: 'done' }; }, 1500);
+  await ph.evaluate(() => { ACT.a4Go(); }); const done = await until(() => B.printed.length >= pages, 120000);
+  check('4 כל העמודים הגיעו לסמסונג, 400 DPI, A4', done && B.printed.length === pages && B.printed.every((x) => /samsung/i.test(x.p) && Math.abs(x.w - 3307) < 3 && Math.abs(x.h - 4677) < 3), B.printed.map((x) => [x.name, x.p, x.w, x.h]).slice(0, 4));
+  if (shots) B.printed.forEach((x, i) => fs.writeFileSync(path.join(shots, 'page-' + String(i + 1).padStart(2, '0') + '.png'), x.buf));
+  check('4 הטאבלט: "הודפס בהצלחה", והקבצים נמחקו מהענן', await until(async () => /הודפס בהצלחה/.test(await txt(ph, '#a4Bn')) && !Object.keys(B.files).length, 40000), [await txt(ph, '#a4Bn'), Object.keys(B.files)]); await shot(ph, 'a4-3-done.png');
+  // מבצע למדף – שחור-לבן, ישר למדפסת
+  const n0 = B.printed.length;
+  await ph.evaluate(() => { A4P.S.F = []; shAdd('p2', { kind: 'A', title: "מבצע בלארג'!", n: 'צלחות פלסטיק גדולות', d: '50 יחידות', k: 2, tot: '19.90', unit: '12.5', reg: '12.5', vf: '2026-12-31' }, 0); shAdd('p2', { kind: 'B', n: 'כוסות', d: '', now: 9.9, reg: 14, vf: '' }, 1); ACT.shPrint({ dataset: { k: 'p2' } }); });
+  check('5 דף מבצעים יצא לסמסונג', await until(() => B.printed.length === n0 + 1, 30000)); if (shots && B.printed[n0]) fs.writeFileSync(path.join(shots, 'promo.png'), B.printed[n0].buf);
+  const ink = await ph.evaluate(async () => { const f = async (bw) => { const im = new Image(); im.src = (await shJpegs('p2', 4, .9, 0, bw))[0]; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) k++; return k / (d.length / 4); }; return [await f(0), await f(1)]; });
+  check('5 העיצוב החדש חוסך טונר; העיצוב הרגיל לא השתנה בשאר המקומות', ink[1] < ink[0] * 0.75, ink);
+  // חסר נייר → הודעה בשני הצדדים, ואז ממשיך
+  await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000); auto = false; await ph.evaluate(() => ACT.shPrint({ dataset: { k: 'p2' } })); await until(() => B.printed.length === n0 + 2, 30000);
+  const jid = B.printed[n0 + 1] && B.printed[n0 + 1].id; B.hj[jid] = { state: 'waiting', code: 'paper-out' };
+  check('6 חסר נייר – הודעה בטאבלט ובמחשב', await until(async () => /חסר נייר/.test(await txt(ph, '#a4Bn')) && /חסר נייר/.test(await txt(st, '#a4Ov')), 30000)); await shot(st, 'a4-4-paper.png');
+  B.hj[jid] = { state: 'done' }; check('6 אחרי שמכניסים נייר – הודפס', await until(async () => !/חסר נייר/.test(await txt(st, '#a4Ov')) && Object.values(B.q).every((x) => x.st === 'done'), 30000), Object.values(B.q).map((x) => x.st));
+  // ביטול באמצע
+  await ph.evaluate(() => ACT.shPrint({ dataset: { k: 'p2' } })); await until(() => B.printed.length === n0 + 3, 30000); const j3 = B.printed[n0 + 2].id;
+  await ph.evaluate((id) => { ACT.a4Cx({ dataset: { v: id } }); ACT.a4Cx({ dataset: { v: id } }); }, Object.keys(B.q).find((k) => B.q[k].st === 'taken'));
+  check('7 ביטול מהטאבלט – נמחק מתור Windows', await until(() => B.hj[j3].state === 'err' && B.hj[j3].code === 'canceled', 30000), B.hj[j3]);
+  // המחשב לא מגיב → שאלה; "מדפסת אחרת" → ההדפסה הרגילה
+  await st.close(); B.st.at = 1; const other = ph.evaluate(async () => { let r = 0; const h = await A4P.go({ name: 'x', pdf: async () => 'JVBERi0=', other: async () => { r = 1; } }); return h; });
+  await ph.waitForSelector('[data-a=a4Ask][data-v=o]', { timeout: 15000 }); await shot(ph, 'a4-5-ask.png'); await ph.click('[data-a=a4Ask][data-v=o]'); check('8 המחשב כבוי – שואל; "מדפסת אחרת" חוזר להדפסה הרגילה', (await other) === false);
+  clearInterval(iv); check('9 אין שגיאות JavaScript', !errs.length, errs); await browser.close(); console.log(fail ? 'נכשלו ' + fail : 'הכול עבר'); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
