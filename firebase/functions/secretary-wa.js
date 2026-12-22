@@ -277,11 +277,12 @@ async function ingest(m, route, biz, now) {
     tx.set(sRef, sd, { merge: true });
     return { dup: false, st: doc.st, overFirst };
   });
+  // העצירה לפני התור: שהעיבוד של ההודעה הזו כבר יראה "עצור". תקלה כאן – Meta שולחת שוב, וההודעה נכנסת לתור במסלול הכפולות
+  if (!r.dup && !cfg.stop.on && await flooded(db, now)) await autoStop(db, 'flood', now);
   const q = getFirestore().doc('sec_waq/' + biz.bizId + '__' + id);
   if (!r.dup && r.st === 'new') await q.create({ biz: biz.bizId, id, t: now });
   else if (r.dup && r.st === 'new') await q.create({ biz: biz.bizId, id, t: now }).catch(() => {}); // Meta שלחה שוב אחרי תקלה – מוודאים שיש תור (בלי כפילות)
   if (r.dup) return r;
-  if (!cfg.stop.on && await flooded(db, now)) await autoStop(db, 'flood', now);
   if (r.overFirst) {
     await db.collection('sec_log').doc().set(wlog('', 'auto', 'rateOver', { tgt: m.from }));
     await notifyMgrs(db, 'over|' + m.from + '|' + h, 'שולח עבר את מגבלת ההודעות', 'מספר ' + W.waShow(m.from) + ' שלח יותר מדי הודעות. ההודעות נשמרות בלי עיבוד אוטומטי.', now).catch(() => {});

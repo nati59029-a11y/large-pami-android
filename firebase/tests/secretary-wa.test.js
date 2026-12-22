@@ -562,13 +562,14 @@ describe('"עצור הכל" (30–33), "קיבלנו" (22), הודעת פתיח�
     await seedIn('flold', 200, { rt: t0 - 36e5 }); await seedIn('flmail', 200, { ch: 'mail' }); await seedIn('flnow', 299);
     await hook(waBody(PN_A, [txt(OUT1, 'wamid.FL0', 'שלום')]));
     assert.ok(!((await get(`b/${A}/sec_cfg/wa`)).stop || {}).on, '300 בשעה – עוד לא עצירה');
+    await processed(A, 'wamid.FL0'); const s0 = WM.sends().length; // לפני העצירה – תשובה אוטומטית רגילה
     await hook(waBody(PN_A, [txt(OUT1, 'wamid.FL1', 'שלום')]));
     await processed(A, 'wamid.FL1');
     const c = await get(`b/${A}/sec_cfg/wa`);
     assert.equal(c.stop.on, true); assert.equal(c.stop.auto, true); assert.equal(c.stop.why, 'flood');
     for (const u of [M1, M2]) assert.ok((await coll(`b/${A}/sec_note/${u}/n`)).some((n) => /עצרה את עצמה/.test(n.title)));
     assert.ok((await coll(`b/${A}/audit`)).some((a) => a.act === 'secAutoStop'));
-    assert.equal(WM.sends().length, 0);
+    assert.equal(WM.sends().length, s0, 'אחרי העצירה לא נשלח כלום');
   });
   it('מגבלת הודעות לשולח (89, מנהל־על קובע): מעבר – נשמר בלי עיבוד AI, והתראה למנהלים', async () => {
     assert.equal((await call('secAdminWa', SUPER, { bizId: A, op: 'set', hour: 2 })).status, 'OK');
