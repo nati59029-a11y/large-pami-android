@@ -123,19 +123,20 @@ const scKeys = (pg) => pg.evaluate(() => new Promise((res) => { const r = indexe
   // תיקון בדיקה 1: פעולות אחרות באפליקציה (ייבוא CSV של הוצאות, בקשות לעדכון) לא נחסמות כשמוצג עותק של ההזמנות
   const un = await pg.evaluate(() => { const A = ['impNo', 'impTpl', 'impCancel', 'impGo', 'impUndo', 'arF', 'arRefresh', 'arSt', 'arDel', 'arImg', 'arPicDel'], Fm = ['impMap', 'arAdd', 'arSt'];
     return { have: A.filter((k) => typeof ACT[k] === 'function').length + Fm.filter((k) => typeof FRM[k] === 'function').length, wrapped: A.filter((k) => ACT[k] && ACT[k].scg).concat(Fm.filter((k) => FRM[k] && FRM[k].scg).map((k) => 'FRM.' + k)),
-      ord: ['oxStat', 'oxSave', 'ocNew', 'arIss', 'hsOrdSel'].filter((k) => !(ACT[k] && ACT[k].scg)).concat(['oxPaidF', 'arPaidF'].filter((k) => !(FRM[k] && FRM[k].scg))), chg: !!(CHG.oxNc && CHG.oxNc.scg) }; });
+      ord: ['oxPaid', 'oxCancel', 'ocNew', 'arIss', 'hsOrdSel'].filter((k) => !(ACT[k] && ACT[k].scg)).concat(['oxPaidF', 'arPaidF'].filter((k) => !(FRM[k] && FRM[k].scg))), chg: !!(CHG.oxNc && CHG.oxNc.scg) }; });
   check('2-1 בזמן עותק שמור של ההזמנות: ייבוא הוצאות (impGo, impMap…) ובקשות לעדכון (arAdd, arF…) לא נחסמים; פעולות ההזמנות כן', sc2 && un.have >= 10 && un.wrapped.length === 0 && un.ord.length === 0 && un.chg, un);
   const ar0 = await pg.evaluate(() => { const t0 = document.querySelectorAll('.toast').length; try { ACT.arF({ dataset: { v: 'all' } }); } catch (e) { /* */ } const T = [...document.querySelectorAll('.toast')].slice(t0).map((x) => x.innerText).join('|'); return T; });
   check('2-2 לחיצה על סינון בקשות לעדכון (arF) בזמן עותק שמור – בלי "מעדכן מהשרת"', !WAIT.test(ar0), ar0);
   await pg.evaluate(() => { const s = document.createElement('select'); s.innerHTML = '<option value="zero">z</option>'; s.value = 'zero'; CHG.oxNc(s); });
   await sleep(150);
   check('2-3 שינוי "מוצר שנגמר" (CHG.oxNc) על עותק שמור – לא נשלח לשרת', !WR.includes('fn setOrderCfg'), WR);
-  await act(pg, 'oxStat', { id: 'o1', s: 'work' }); await act(pg, 'oxPaid', { id: 'o1' }); await act(pg, 'oxSave', {}); await act(pg, 'oxCancel', { id: 'o1' }); await act(pg, 'oxWs', {});
-  await act(pg, 'oxPaidF', { id: 'o1' }, 1); await act(pg, 'oxEdit', { id: 'o1' });
+  await act(pg, 'oxPaid', { id: 'o1' }); await act(pg, 'oxCancel', { id: 'o1' }); await act(pg, 'oxWs', {});
+  await act(pg, 'oxPaidF', { id: 'o1' }, 1);
   await sleep(150); const tt2 = await toasts(pg); const dl2 = await dlgOpen(pg);
-  check('2ג על עותק שמור: שינוי סטטוס, תשלום, שמירה, ביטול, עריכה ומחירי לקוח עסקי לא מבוצעים ("מעדכן מהשרת…", בלי קריאה לשרת)', sc2 && WAIT.test(tt2) && !dl2 && WR.length === 0 && !ANS.wsp, { sc2, tt2, dl2, WR, ANS });
+  check('2ג על עותק שמור: תשלום, ביטול ומחירי לקוח עסקי לא מבוצעים ("מעדכן מהשרת…", בלי קריאה לשרת)', sc2 && WAIT.test(tt2) && !dl2 && WR.length === 0 && !ANS.wsp, { sc2, tt2, dl2, WR, ANS });
   await goV(pg, 'oxNew'); const nw2 = await main(pg);
-  check('2ד "הזמנה חדשה" לא נפתחת מהעותק השמור (מחכה לשרת)', WAIT.test(nw2) && !/מוצרים/.test(nw2), nw2.slice(0, 200));
+  check('2ד "הזמנה חדשה" נפתחת מיד גם מהעותק השמור (22.12.2026)', !WAIT.test(nw2) && /מוצרים/.test(nw2), nw2.slice(0, 200)); await pg.evaluate(() => { window.__ox.draft = null; });
+  await goV(pg, 'oxOrd', 'o1'); await click(pg, '[data-a=oxEd1]'); check('2ד1 עריכת מוצר נפתחת מיד גם מהעותק השמור (22.12.2026)', await dlgOpen(pg));
   await goV(pg, 'oxOrd', 'o1');
   const t2b = await waitFor(() => has(pg, /לקוח ב/), 5000);
   check('2ה אחר כך ההזמנה מתעדכנת מהשרת', t2b >= 0 && !(await has(pg, /לקוח א/)), (await main(pg)).slice(0, 200));

@@ -68,7 +68,8 @@ const vmOf=D=>D&&D.custId&&D.wholesale===true?'ex':'inc';
 function defOf(D,pid,noCp){const p=prod(pid),cp=!noCp&&D.custId&&B.cp[D.custId]&&B.cp[D.custId][pid];return AC.defPrice({cp:cp?AC.cpConv(cp.p,cp.vm,vmOf(D),vatP()):undefined,wp:typeof B.wp[pid]==='number'?B.wp[pid]:undefined,price:unitP(p,D.br),vm:vmOf(D),vat:vatP()})} // סבב 2: מחיר קבוע ביחידה של ההזמנה; noCp = ברירת המחדל בלי מחיר קבוע (לבדיקת מינימום)
 let applying=0;
 async function bizApply(D){if(!D||D!==O.draft)return;const my=++applying;
- try{await cfgL();if(D.custId)await cpL(D.custId);const pids=[...new Set(D.items.filter(it=>it.pid).map(it=>it.pid))];if(vmOf(D)==='ex'&&pids.length)await wpL(D,pids).catch(err);
+ try{await cfgL();if(D.custId)await cpL(D.custId);const pids=[...new Set(D.items.filter(it=>it.pid).map(it=>it.pid))];if(vmOf(D)==='ex'&&pids.length)await wpL(D,pids).catch(e=>{if(!(e&&e.offline))err(e)}); // בלי אינטרנט: המחיר משוער, והשרת קובע בשליחה (ox-offline.js)
+ 
   if(my!==applying||D!==O.draft)return;let k=0;D.items.forEach(it=>{if(!it.pid||!it.auto||it.gk)return;const v=String(defOf(D,it.pid));if(v!==String(it.price)){it.price=v;k++}});
   if(window.__oxRedraw)window.__oxRedraw();sumPaint();if(k&&D.custId)toast(vmOf(D)==='ex'?'הוחלו מחירי לקוח עסקי (לפני מע"מ) על '+k+' שורות':'הוחלו מחירי הלקוח על '+k+' שורות')}catch(e){err(e)}}
 {const f=window.__oxWsChg;window.__oxWsChg=(D,was)=>{if(f)f(D,was);if(D&&D===O.draft)setTimeout(()=>bizApply(D),0)}}
@@ -101,7 +102,7 @@ INP.obQ=el=>{const D=O.draft;if(!D)return;D.obq=el.value;const x=document.getEle
  if(x)x.innerHTML=hitsH(el.value);
  /* ע.מ / ת"ז / טלפון מלא – חיפוש מדויק גם בשרת (גם לקוח שאינו עסקי, ולקוח ישן) */
  const d=String(el.value).replace(/\D/g,'');if(d.length===9||d.length===10){const my=el.value;fnCall('findCust',{q:d}).then(async r=>{if(D.obq!==my)return;const L=(r&&r.list||[]).filter(c=>!(B.L||[]).some(x=>x.id===c.id));if(!L.length)return;const x2=document.getElementById('obhits');if(x2)x2.innerHTML=hitsH(my).replace('<p class="note">לא נמצא לקוח עסקי. אפשר להקים לקוח חדש.</p>','')+L.map(hitH).join('')}).catch(()=>{})}};
-ACT.obPick=async el=>{const D=O.draft;if(!D)return;try{const c=(B.L||[]).find(x=>x.id===el.dataset.id)||await custL(el.dataset.id,1);if(!c)return toast('הלקוח לא נמצא');B.c[c.id]=c;D.cHits=[c];D.obq='';D.obA='';
+ACT.obPick=async el=>{const D=O.draft;if(!D)return;try{const c=(B.L||[]).find(x=>x.id===el.dataset.id)||await custL(el.dataset.id,1).catch(e=>{const y=e&&e.offline&&((window.__oc&&window.__oc.L)||[]).find(z=>z.id===el.dataset.id);if(!y)throw e;return y})/* בלי אינטרנט – הלקוח מהרשימה שבמכשיר */;if(!c)return toast('הלקוח לא נמצא');B.c[c.id]=c;D.cHits=[c];D.obq='';D.obA='';
  if(typeof ACT.ocPick==='function')ACT.ocPick({dataset:{id:c.id}});else rerender()}catch(e){err(e)}};
 CHG.obAddr=el=>{const D=O.draft;if(!D)return;const c=B.c[D.custId],a=(c&&c.addrs||[]).find(x=>x.k===el.value);D.obA=el.value;if(a){D.ship={st:a.st||'',city:a.city||'',fl:'',apt:''};toast('כתובת המשלוח עודכנה')}else D.ship=null;rerender()};
 INP.obDisc=el=>{const D=O.draft;if(!D)return;const v=num(el.value);D.disc=v>0&&v<=100?Math.round(v*100)/100:0;sumPaint()};
