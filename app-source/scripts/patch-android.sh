@@ -309,6 +309,29 @@ print("bg work manifest: OK (LpWorkService dataSync, FOREGROUND_SERVICE, FOREGRO
 PY5
 # --- BG-WORK END ---
 
+# --- LP-SEND BEGIN ---
+# Offline sending (22.12.2026): feedback pages and documents saved without internet are sent by Android (LpSendJob, JobScheduler)
+# also when the app is closed. Kept after a restart of the phone (RECEIVE_BOOT_COMPLETED). Running twice adds nothing twice.
+for P in RECEIVE_BOOT_COMPLETED ACCESS_NETWORK_STATE; do
+  grep -q "android.permission.$P\"" $M || sed -i "s|<application|<uses-permission android:name=\"android.permission.$P\" />\n    <application|" $M
+done
+python3 - "$M" <<'PY6'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+if "LpSendJob" not in s:
+    i = s.rfind("</application>")
+    if i < 0:
+        sys.exit("::error::lp send: </application> not found")
+    s = s[:i] + ('\n        <!-- Offline sending (patch-android.sh) -->'
+                 '\n        <service android:name="com.largepami.finance.LpSendJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />'
+                 '\n    ') + s[i:]
+    open(p, "w", encoding="utf-8").write(s)
+assert s.count("LpSendJob") == 1
+print("lp send manifest: OK (LpSendJob)")
+PY6
+# --- LP-SEND END ---
+
 # --- POS-HW BEGIN ---
 # POS hardware (17.11.2026, LpPosPlugin): receipt printer (USB / Bluetooth / network), cash drawer through the printer,
 # customer second screen. Minimal permissions: Bluetooth only to talk to an already PAIRED printer (no scanning, no
@@ -435,6 +458,8 @@ for f in LpNotif LpMessagingService LpActReceiver LpActActivity LpBootReceiver L
 # Background work (17.11.2026): customer feedback queues keep running outside the app
 cp android-plugin/LpWorkService.java $J/LpWorkService.java
 cp android-plugin/LpWorkPlugin.java $J/LpWorkPlugin.java
+# Offline sending (22.12.2026): Android sends what waits, also when the app is closed (www/lp-send.js)
+for f in LpSendCore LpSendJob LpSendPlugin; do cp android-plugin/$f.java $J/$f.java; done
 # POS hardware (17.11.2026): printer (ESC/POS over USB/Bluetooth/network), drawer, customer display
 for f in LpPosEscPos LpPosTransport LpPosBtUsb LpPosRender LpPosDisplay LpPosPlugin; do cp android-plugin/$f.java $J/$f.java; done
 # Notifications from the phone for the secretary (22.11.2026): listener service + plugin (www/sec-notif.js)
@@ -467,6 +492,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LpSpeechPlugin.class);
         // Background work: feedback queues keep running when the user leaves the app (foreground service)
         registerPlugin(LpWorkPlugin.class);
+        // Offline sending: feedback pages and documents are sent also when the app is closed (www/lp-send.js)
+        registerPlugin(LpSendPlugin.class);
         // POS hardware: receipt printer, cash drawer, customer display (www/pos-hw.js)
         registerPlugin(LpPosPlugin.class);
         // Notifications from the phone for the secretary: allow list, queue, "notification access" settings (www/sec-notif.js)
