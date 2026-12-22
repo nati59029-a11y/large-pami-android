@@ -180,7 +180,7 @@ describe('6ח – תור לא מקוון והטופס של המנהל', () => {
       'zcRegOk=r=>r==="i_yh"||r==="i_nl",s_=v=>String(v==null?"":v).trim(),dfmt=d=>d,sv=v=>({stringValue:String(v)}),iv=v=>({integerValue:String(v)}),fget=async()=>"",' +
       'fsx=async(p,o)=>{REQ.push([(o&&o.method)||"GET",p]);if(p.startsWith("/zlast/")){if(!ZLAST){const e=new Error("nf");e.code=404;throw e}return ZLAST}return{}},' +
       'coPush=async it=>{REQ.push(["COPUSH",it.id])},ymd=d=>d.toISOString().slice(0,10),gv=(d,k)=>(d&&d.f&&d.f[k])||"",idOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s);var ZLAST=null;\n';
-    const parts = ['const zcTime=', 'const coDate=', 'function mk(', 'const zlKey=', 'function zlParse(', 'function zcB(', 'function zcPrev(', 'function coOldX(', 'const coOldMsg=', 'async function coOldB(', 'function coOldTx(', 'async function coOldChk(', 'const obGet=', 'const obSet=', 'const CH=', 'const packPages=', 'function obFlds(', 'async function pushItem(', 'async function flush('];
+    const parts = ['const zcTime=', 'const coDate=', 'function mk(', 'const zlKey=', 'function zlParse(', 'function zcB(', 'function zcPrev(', 'function coOldX(', 'const coOldMsg=', 'async function coOldB(', 'const coOldK=', 'function coOldTx(', 'async function coOldChk(', 'const obGet=', 'const obSet=', 'const CH=', 'const packPages=', 'function obFlds(', 'async function pushItem(', 'async function flush('];
     const post = '\n;({SY,MEM,REQ,TOASTS,S,obGet,obSet,flush,coOldTx,setZ:z=>{ZLAST=z},setAdm:v=>{ADM=v}})';
     return vm.runInNewContext(pre + parts.map((p) => take(L, p)).join('\n') + post, {}, { filename: 'index.html (תור)' });
   }
@@ -211,6 +211,9 @@ describe('6ח – תור לא מקוון והטופס של המנהל', () => {
     assert.ok(M.coOldTx(f({ date: '2026-10-18' }), t0));
     assert.ok(M.coOldTx(f(), { date: '2026-10-19', co: { reg: 'i_nl', tm: '' } }));
     assert.equal(M.coOldTx(f({ co: '' }), null), '');
+    // 23.12: אחרי אישור ("רשום בכל זאת") – מותר, רק לאותם קופה+תאריך+שעה
+    assert.equal(M.coOldTx(f({ coldok: 'i_yh|2026-10-19|' }), null), '');
+    assert.ok(M.coOldTx(f({ date: '2026-10-18', coldok: 'i_yh|2026-10-19|' }), null));
   });
 });
 
