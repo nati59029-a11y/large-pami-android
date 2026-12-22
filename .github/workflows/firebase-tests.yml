@@ -15,7 +15,9 @@ jobs:
           - "tests/pricing.test.js tests/pricing-inbox.test.js"
           - "tests/orders.test.js tests/orders-catalog.test.js tests/quotes.test.js"
           - "tests/customers.test.js tests/ord-pick.test.js tests/ord-fin.test.js"
-          - "tests/multi-business-server.test.js tests/ord-web.test.js tests/site-ord.test.js"
+          - "tests/sec-ord-create.test.js tests/ord-sec-b.test.js tests/sec-wa-ord.test.js"
+          - "tests/ar.test.js tests/ar-docs.test.js tests/ar-direct.test.js"
+          - "tests/ox-flow-stage2.test.js tests/orders-profit.test.js tests/orders-rsv.test.js tests/ord-promo.test.js tests/quotes-pdf.test.js"
     defaults:
       run:
         working-directory: firebase
