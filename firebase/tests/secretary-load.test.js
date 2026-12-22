@@ -62,8 +62,7 @@ function hookReq(msgs) {
 function fakeRes() { return { code: 0, body: '', headersSent: false, status(c) { this.code = c; return this; }, set() { return this; }, send(b) { this.body = b; this.headersSent = true; return this; } }; }
 // Meta: אם התשובה אינה 200 – שולחת שוב (במציאות במשך שעות; כאן עד 40 ניסיונות עם המתנה שגדלה ופיזור אקראי).
 // הפיזור חשוב: בלי פיזור כל הבקשות שנכשלו יחד מנסות שוב באותו רגע ומתנגשות שוב על מונה ההצפה (נכשל ב-CI אחרי מיזוג main, 12.11)
-// 16.11.2026: הבדיקה עדיין לא יציבה ב-CI – כל קבלת הודעה (גם כפולה) נועלת את sec_cfg/wa_use, ובעומס חלק מהבקשות נדחות שוב ושוב
-// ("Transaction lock timeout"; גם חלון של 10 דקות לא הספיק). זה בטיפול בנפרד (שרת). כאן רק מוצגים סוגי השגיאות בהודעת הכשל.
+// 23.12.2026: תוקן בשרת – מונה ההצפה המשותף (sec_cfg/wa_use) בוטל, וקליטת הודעה נועלת רק את ההודעה ואת כרטיס השולח. סוגי השגיאות מוצגים בהודעת הכשל
 const ERRS = {};
 async function deliver(msgs, now) {
   for (let i = 0; i < 40; i++) {
@@ -108,7 +107,8 @@ describe('עומס: ווצאפ, מייל ותור חשבוניות – בלי א
     if (!(await fnLive())) { const q = (await coll('sec_waq')).filter((x) => x.biz === A); assert.equal(q.length, 160, 'רשומה אחת בתור לכל הודעה לעיבוד – בלי כפילות'); }
     const snd = await coll(`b/${A}/sec_snd`);
     assert.ok(snd.every((x) => x.n === 10 && x.rn === 10), 'מונה לכל שולח – מדויק');
-    assert.equal((await get(`b/${A}/sec_cfg/wa_use`)).n, 320, 'מונה ההצפה – מדויק');
+    assert.ok(Math.max(...tries) <= 5, 'קליטה בלי דחיות חוזרות. מקסימום ניסיונות: ' + Math.max(...tries) + ', שגיאות: ' + JSON.stringify(ERRS));
+    console.log('# עומס ווצאפ: מקסימום ניסיונות ' + Math.max(...tries) + ', נדחו זמנית ' + tries.filter((n) => n > 1).length + ' מתוך ' + tries.length);
     const wa = await get(`b/${A}/sec_cfg/wa`);
     assert.equal(wa.stop && wa.stop.on, true, 'מעל 300 הודעות בשעה – עצירה אוטומטית'); assert.ok((await fnLive()) ? ['flood', 'errors'].includes(wa.stop.why) : wa.stop.why === 'flood', wa.stop.why); // ב-CI הטריגר מעבד במקביל (מול שרתי דמה) ועשוי לעצור קודם בגלל שגיאות חוזרות
     assert.equal((await coll(`b/${A}/sec_log`)).filter((l) => l.act === 'autoStop').length, 1, 'עצירה אחת בלבד');

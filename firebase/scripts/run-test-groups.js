@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path'), { spawnSync } = require('child
 const ROOT = path.join(__dirname, '..'), DIR = path.join(ROOT, 'tests');
 const MAX = 8; // קבצים בהפעלת אמולטור אחת
 const ELSE = ['all.test.js', 'sec-web-browser.test.js']; // all – npm test; sec-web-browser – עבודת browser (Chrome אמיתי)
-const LOAD = ['secretary-load.test.js']; // בדיקת עומס, לא יציבה (ראו deliver בקובץ, 16.11.2026) – חלק נפרד (load), באמולטור משלה
+const LOAD = ['secretary-load.test.js']; // בדיקת עומס – חלק נפרד (load), באמולטור משלה, כדי שלא תתחרה בבדיקות אחרות
 
 const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
 const filesOf = (s) => (s.match(/tests\/[\w.-]+\.test\.js/g) || []).map((f) => f.slice(6));
