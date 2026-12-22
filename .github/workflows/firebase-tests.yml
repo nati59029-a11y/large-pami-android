@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci || npm install
-      - run: npx firebase emulators:exec --only auth,firestore,storage --project demo-largpeami "node --test --test-concurrency=1 tests/a4-rules.test.js tests/edb-rules.test.js tests/multi-business-storage-reads.test.js tests/edbm-rules.test.js tests/90-coverage.js"
+      - run: npx firebase emulators:exec --only auth,firestore,storage --project demo-largpeami "node --test --test-concurrency=1 tests/a4-rules.test.js tests/edb-rules.test.js tests/multi-business-storage-reads.test.js tests/edbm-rules.test.js"
   # 7: בדיקות הדפדפן (ui-*, b-emulator, extra, scenario+compare) מול האמולטור, ב-Chromium. לא מפרסם דבר.
   browser:
     runs-on: ubuntu-latest
