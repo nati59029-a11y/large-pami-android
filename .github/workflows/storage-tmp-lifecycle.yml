@@ -61,7 +61,7 @@ jobs:
           [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
 
-      - name: Set lifecycle rules for sec_tmp, edb_tmp and edb_job (1 day), edb_mail (30 days), sec_form (14 days), grpv and grpf (90 days) (keeps all other rules)
+      - name: Set lifecycle rules for sec_tmp, edb_tmp, edb_job and a4_tmp (1 day), edb_mail (30 days), sec_form (14 days), grpv and grpf (90 days) (keeps all other rules)
         env:
           P: ${{ inputs.project }}
         run: |
@@ -82,8 +82,8 @@ jobs:
                   print('::error::' + msg); sys.exit(1)
           meta = call(API + '?fields=lifecycle')
           rules = (meta.get('lifecycle') or {}).get('rule') or []
-          KINDS = (('sec_tmp/', 1), ('edb_tmp/', 1), ('edb_job/', 1), ('edb_mail/', 30), ('sec_form/', 14), ('grpv/', 90), ('grpf/', 90))  # (תחילית, ימים) – הכללים שהתהליך הזה מנהל
-          OURS = re.compile(r'^(b/[^/]+/)?(sec_tmp|edb_tmp|edb_job|edb_mail|sec_form|grpv|grpf)/$')  # רק תחיליות שהתהליך הזה יוצר (הערה 3 של הבודק)
+          KINDS = (('sec_tmp/', 1), ('edb_tmp/', 1), ('edb_job/', 1), ('a4_tmp/', 1), ('edb_mail/', 30), ('sec_form/', 14), ('grpv/', 90), ('grpf/', 90))  # (תחילית, ימים) – הכללים שהתהליך הזה מנהל
+          OURS = re.compile(r'^(b/[^/]+/)?(sec_tmp|edb_tmp|edb_job|a4_tmp|edb_mail|sec_form|grpv|grpf)/$')  # רק תחיליות שהתהליך הזה יוצר (הערה 3 של הבודק)
           ours = lambda p: bool(OURS.match(p))
           mine = lambda r: all(ours(p) for p in ((r.get('condition') or {}).get('matchesPrefix') or ['x']))
           keep = [r for r in rules if not mine(r)]
