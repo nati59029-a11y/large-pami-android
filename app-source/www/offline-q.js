@@ -1,4 +1,4 @@
-/* OFFLINE-Q (22.12.2026, שלב 2 של "עבודה בלי אינטרנט"): משימות (tasks), משימות פרטיות (ptk) וחוסרים (hsr).
+/* OFFLINE-Q (22.12.2026, שלב 2 של "עבודה בלי אינטרנט"): משימות (tasks), משימות פרטיות (ptk) וחוסרים (hsr). שלב 4: בקשות למנהל (rq), כולל תגובות ותמונות.
    עוטף את fsx: כתיבה לאוספים האלה בלי חיבור – או כשלאותו פריט כבר יש שינוי שמחכה – נשמרת בתור במכשיר ונחשבת הצלחה, והמסכים ממשיכים כרגיל.
    קריאה (שאילתה / רשימת תגובות ותמונות) מחזירה את מה שבשרת (או העותק השמור) עם השינויים שמחכים מעליו.
    שליחה: לפי הסדר בכל פריט. האפליקציה על המסך – מכאן (flush); לא על המסך או סגורה – אנדרואיד (lp-send.js / LpSend).
@@ -9,8 +9,10 @@
 'use strict';
 if(typeof window.fsx!=='function'||!window.LPS)return;
 const base=window.fsx,NOW='__LP_NOW__',QK=LK('lp-oq'),NK=LK('lp-oqn');
-const PH=/^\/(tasks|ptk|hsr)(?:\/([A-Za-z0-9_-]{1,80})(?:\/(c|p)(?:\/([A-Za-z0-9_-]{1,80}))?)?)?(?:\?(.*))?$/;
-const TF={sub:1,ok:1,clt:1,cAt:1,cr:1,sa:1,nd:1,t:1,ut:1};
+/* [1] אוסף, [2] מזהה, [3] תת-אוסף ("c", "p", "c/<תגובה>/p"), [4] מזהה בתוכו, [5] פרמטרים */
+const PH=/^\/(tasks|ptk|hsr|rq)(?:\/([A-Za-z0-9_-]{1,80})(?:\/(c\/[A-Za-z0-9_-]{1,80}\/p|c|p)(?:\/([A-Za-z0-9_-]{1,80}))?)?)?(?:\?(.*))?$/;
+const dir=x=>x.slice(0,x.lastIndexOf('/')),last=x=>x.slice(x.lastIndexOf('/')+1);
+const TF={sub:1,ok:1,clt:1,cAt:1,cr:1,sa:1,nd:1,t:1,ut:1,aAt:1};
 const off=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
 const offE=()=>{const e=new Error('אין חיבור לאינטרנט');e.offline=true;return e};
 const cl=x=>JSON.parse(JSON.stringify(x));
@@ -32,12 +34,12 @@ const dName=(c,id)=>'x/documents/'+c+'/'+id;
 const fv=s=>{const f=Object.assign({},s.f);for(const k in s.big||{})f[k]={stringValue:BIG[s.big[k]]||''};return f};
 function doc(it){let d=it.b?cl(it.b):null;for(const s of it.S){if(s.s)continue;if(!d)d={name:dName(it.c,it.id),fields:{},updateTime:''};d.fields=d.fields||{};(s.x||Object.keys(s.f)).forEach(k=>{if(k in s.f||(s.big&&k in s.big)){if(s.big&&k in s.big)d.fields[k]={stringValue:'x'};else d.fields[k]=s.f[k]}else delete d.fields[k]})}return d}
 const val=v=>v?('stringValue'in v?v.stringValue:'integerValue'in v?String(v.integerValue):'booleanValue'in v?v.booleanValue:undefined):undefined;
-function hit(w,d){if(!w)return true;if(w.compositeFilter)return w.compositeFilter.op==='AND'&&w.compositeFilter.filters.every(x=>hit(x,d));const f=w.fieldFilter;return!!f&&f.op==='EQUAL'&&val(d.fields&&d.fields[f.field.fieldPath])===val(f.value)}
+function hit(w,d){if(!w)return true;if(w.compositeFilter)return w.compositeFilter.op==='AND'&&w.compositeFilter.filters.every(x=>hit(x,d));const f=w.fieldFilter;if(f&&f.op==='IN')return((f.value.arrayValue||{}).values||[]).some(v=>val(v)===val(d.fields&&d.fields[f.field.fieldPath]));return!!f&&f.op==='EQUAL'&&val(d.fields&&d.fields[f.field.fieldPath])===val(f.value)}
 function overQ(sq,r){const c=sq.from[0].collectionId,Q=mine().filter(x=>x.c===c),R=(r||[]).filter(x=>x.document);R.forEach(x=>{RAW[c+'/'+idOf(x.document)]=x.document});if(!Q.length)return r;
  const M=new Map(Q.map(x=>[x.id,x]));return R.filter(x=>!M.has(idOf(x.document))).concat(Q.map(it=>{const fr=R.find(x=>idOf(x.document)===it.id);const d=doc(fr?Object.assign({},it,{b:fr.document}):it);return d&&hit(sq.where,d)?{document:d}:null}).filter(Boolean))}
 
 /* ---------- כניסה לתור ---------- */
-const label=(c,d)=>{const f=d&&d.fields||{};return String(val(f.txt)||val(f.n)||(c==='hsr'?'חוסר':'משימה')).slice(0,80)};
+const label=(c,d)=>{const f=d&&d.fields||{};return String(val(f.txt)||val(f.n)||(c==='hsr'?'חוסר':c==='rq'?'בקשה למנהל':'משימה')).slice(0,80)};
 async function enq(P,m,body){const[,c,id0,sub,sid0,qs]=P,q=new URLSearchParams(qs||''),dq=q.get('documentId'),id=id0||dq,sid=sub?(sid0||dq):'';
  const u=SY.uid,now=Date.now(),F=body&&body.fields||{},s={k:now.toString(36)+Math.random().toString(36).slice(2,6),m,t:now,f:{}};if(sub)s.s=sub+'/'+sid;
  const mk=q.getAll('updateMask.fieldPaths');if(mk.length)s.x=mk;else if(m==='PATCH'&&!sub)s.x=Object.keys(F);
@@ -51,12 +53,12 @@ async function enq(P,m,body){const[,c,id0,sub,sid0,qs]=P,q=new URLSearchParams(q
 window.fsx=fsx=async function(path,opt,root){
  const m=String(opt&&opt.method||'GET').toUpperCase();
  if(root||!SY.uid||SY.mg)return base.apply(this,arguments);
- if(path===':runQuery'){let sq=null;try{sq=JSON.parse(opt.body).structuredQuery}catch(e){}const c=sq&&sq.from&&sq.from[0]&&sq.from[0].collectionId;if(!/^(tasks|ptk|hsr)$/.test(c||''))return base.apply(this,arguments);
+ if(path===':runQuery'){let sq=null;try{sq=JSON.parse(opt.body).structuredQuery}catch(e){}const c=sq&&sq.from&&sq.from[0]&&sq.from[0].collectionId;if(!/^(tasks|ptk|hsr|rq)$/.test(c||''))return base.apply(this,arguments);
   let r;try{r=await base.apply(this,arguments)}catch(e){if(!(e&&e.offline)||!mine().some(x=>x.c===c))throw e;r=[]}return overQ(sq,r)}
  const P=PH.exec(path);if(!P)return base.apply(this,arguments);
  const c=P[1],id=P[2],sub=P[3],sid=P[4],q=P[5]||'';
  if(m==='GET'){const it=id&&get(c,id);if(!it||!sub){return base.apply(this,arguments)}
-  const L=it.S.filter(s=>s.s&&s.s.split('/')[0]===sub);if(!L.length&&!off())return base.apply(this,arguments);
+  const L=it.S.filter(s=>s.s&&dir(s.s)===sub);if(!L.length&&!off())return base.apply(this,arguments);
   for(const s of L)for(const k of Object.values(s.big||{}))if(!BIG[k])BIG[k]=await fget(k).catch(()=>'')||'';
   const D=L.filter(s=>s.m!=='DELETE').map(s=>({name:dName(c,id)+'/'+s.s,fields:fv(s)}));
   if(sid){const d=D.filter(x=>idOf(x)===sid).pop();return d||base.apply(this,arguments)}
@@ -81,7 +83,7 @@ function build(it,s,T){const at=o=>T==null?NOW+(o?'+'+o+'__':''):String(T+o),nea
  const f=Object.fromEntries(Object.entries(s.f).map(([k,v])=>[k,st(v,k,1)]));
  if(it.c==='tasks'&&!s.s&&val(s.f.st)==='done'&&s.f.sub&&s.f.late){const dl=dlOf(doc(Object.assign({},it,{S:it.S.slice(0,it.S.indexOf(s))})));f.late={stringValue:!dl?'':T==null?'__LP_LATE:'+dl+'__':T>dl?'1':''}}
  return f}
-const pathOf=(it,s)=>{const b='/'+it.c;if(s.s){const[a,i]=s.s.split('/');return s.m==='POST'?b+'/'+it.id+'/'+a+'?documentId='+encodeURIComponent(i):b+'/'+it.id+'/'+s.s}
+const pathOf=(it,s)=>{const b='/'+it.c;if(s.s)return s.m==='POST'?b+'/'+it.id+'/'+dir(s.s)+'?documentId='+encodeURIComponent(last(s.s)):b+'/'+it.id+'/'+s.s;
  return s.m==='POST'?b+'?documentId='+encodeURIComponent(it.id):b+'/'+it.id+'?'+(s.x||[]).map(k=>'updateMask.fieldPaths='+encodeURIComponent(k)).join('&')+'&currentDocument.exists=true'};
 async function full(it,s,T){const f=build(it,s,T);for(const k in s.big||{}){const v=await fget(s.big[k]);if(!v){const e=new Error('הצילום לא נמצא במכשיר');e.gone=1;throw e}f[k]={stringValue:v}}return f}
 
@@ -102,6 +104,7 @@ async function one(it,s){const go=async f=>base(pathOf(it,s),s.m==='DELETE'?{met
  try{seen(it.c,it.id,s.s,await go(f))}catch(e){if(e.offline||!e.code||e.code>=500||e.code===429||e.code===401)throw e;if(e.code===409)return;if(s.m==='DELETE'&&e.code===404)return;
   if(s.s){let x=null;try{x=await base('/'+it.c+'/'+it.id+'/'+s.s)}catch(z){if(z.offline)throw z}if(x&&s.m!=='DELETE'&&val(x.fields&&x.fields.uid)===SY.uid)return}
   else if(d=await cur1(it)){if(same(s,d))return;
+   if(it.c==='rq'&&s.f.st&&fbAdmin()&&it.b&&!it.sent&&!eqv(it.b.fields.st,d.fields.st))throw Object.assign(new Error('מנהל אחר כבר טיפל בבקשה'),{conf:1});
    if(it.c==='tasks'){const ow=val(d.fields.ow);if(ow&&ow!==SY.uid&&!fbAdmin())throw Object.assign(new Error('המשימה כבר נלקחה על ידי '+(val(d.fields.owN)||'עובד אחר')),{conf:1});
     if(val(d.fields.st)!=='open'&&s.f.st&&!fbAdmin())throw Object.assign(new Error('המשימה כבר נסגרה'),{conf:1});
     /* נכתבה בה הערה בינתיים: "בוצע" הופך להמתנה לאישור המנהל, כמו ב-ACT.tkDone */
@@ -116,7 +119,7 @@ async function run(){const u=SY.uid;await LPS.sync();let n=0,bad=0;
     const x=get(k[0],k[1])||it;noteAdd(x,e.message);dropF(x.S);x.S=[];put(x);bad++;break}}}
  return end(n,bad)}
 function end(n,bad){if(n||bad){LPS.later();if(n&&!bad)toast(n>1?'השינויים שחיכו נשלחו':'השינוי שחיכה נשלח');refresh()}notes();return n}
-function refresh(){try{TK.at=0;tkLoad().catch(()=>{})}catch(e){}try{if(cur().v==='hs'&&ACT.hsRe){const d=document.querySelector('#dlg[open]');if(!d)ACT.hsRe()}}catch(e){}}
+function refresh(){try{TK.at=0;tkLoad().catch(()=>{})}catch(e){}try{if(isW()){RQ.mat=0;rqMine().catch(()=>{})}else if(isA()){RQ.at=0;rqLoad().catch(()=>{})}}catch(e){}try{if(cur().v==='hs'&&ACT.hsRe){const d=document.querySelector('#dlg[open]');if(!d)ACT.hsRe()}}catch(e){}}
 /* הודעה על מה שלא התקבל – נשארת עד "הבנתי" */
 function notes(){try{if(document.hidden)return;const L=rd(NK).filter(x=>x.u===SY.uid);if(!L.length||document.querySelector('#dlg[open]'))return;
  dlg(`<h3>שינויים שלא נשמרו</h3><p class="note">עבדת בלי אינטרנט, ובינתיים הפריטים האלה השתנו:</p><div style="max-height:50vh;overflow:auto">${L.map(x=>`<div class="card" style="margin:0 0 8px"><b style="white-space:pre-wrap">${esc(x.n)}</b><p class="note" style="margin:4px 0 0">${esc(x.w)}.${x.p?' התמונות שצילמת לא נשלחו.':''}</p>${(x.cm||[]).map(c=>`<p style="margin:4px 0 0;white-space:pre-wrap">התגובה שכתבת: ${esc(c)}</p>`).join('')}</div>`).join('')}</div><button class="btn w" data-a="oqOk">הבנתי</button>`)}catch(e){}}
@@ -131,12 +134,12 @@ LPS.exts.push({re:/^oq-/,items:()=>mine().filter(natOk).map(it=>({id:'oq-'+it.c+
    if(it.c==='hsr'&&!s.s&&s.m==='PATCH'&&!it.sent&&it.S[0]===s&&it.b&&it.b.updateTime)p=p.replace('currentDocument.exists=true','currentDocument.updateTime='+encodeURIComponent(it.b.updateTime));
    L.push([s.m,'T'+(s.s&&s.m==='POST'?'U':''),FSB()+p,JSON.stringify({fields:await full(it,s,null)})])}return L}})),
  /* מה אנדרואיד כבר שלח מהפריט: d.sig = הצעדים שנמסרו, d.step = כמה מהם נשלחו */
- got:d=>{const m=/^oq-(tasks|ptk|hsr)-(.+)$/.exec(d.id);if(!m||d.uid!==SY.uid)return 0;const it=get(m[1],m[2]);if(!it)return 0;const K=String(d.sig||'').split('.'),S=new Set(d.st==='done'?K:K.slice(0,+d.step||0));
+ got:d=>{const m=/^oq-(tasks|ptk|hsr|rq)-(.+)$/.exec(d.id);if(!m||d.uid!==SY.uid)return 0;const it=get(m[1],m[2]);if(!it)return 0;const K=String(d.sig||'').split('.'),S=new Set(d.st==='done'?K:K.slice(0,+d.step||0));
   const go=it.S.filter(s=>S.has(s.k));if(!go.length)return 0;it.S=it.S.filter(s=>!S.has(s.k));it.sent=1;put(it);dropF(go);if(d.st==='done')setTimeout(refresh,100);return go.length}});
 
 /* ---------- תצוגה ומתי ---------- */
 const bar=c=>{const L=mine().filter(x=>c.includes(x.c));return L.length?`<div class="card" id="oqbar" role="status" style="border-color:var(--acc);margin-bottom:10px"><b>${L.length>1?L.length+' פריטים ממתינים':'פריט אחד ממתין'} לשליחה</b><p class="note" style="margin:4px 0 0">${L.slice(0,4).map(x=>esc(x.nm.slice(0,40))).join(' · ')}${L.length>4?' ועוד':''}</p><p class="note" style="margin:4px 0 8px">${LPS.note()}</p><button type="button" class="btn g s" data-a="oqNow">נסה לשלוח עכשיו</button></div>`:''};
-function wrap(){[['tk',['tasks','ptk']],['hs',['hsr']]].forEach(([v,c])=>{const f=V[v];if(f)V[v]=function(){const r=f.apply(this,arguments);try{const h=bar(c);if(h&&r&&r.h)r.h=h+r.h}catch(e){}return r}})}
+function wrap(){[['tk',['tasks','ptk']],['hs',['hsr']],['rq',['rq']]].forEach(([v,c])=>{const f=V[v];if(f)V[v]=function(){const r=f.apply(this,arguments);try{const h=bar(c);if(h&&r&&r.h)r.h=h+r.h}catch(e){}return r}})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrap);else setTimeout(wrap,0);
 setTimeout(notes,6000);
 window.OQ={flush,n:()=>mine().length,notes,mine,build};

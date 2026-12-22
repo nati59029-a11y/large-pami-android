@@ -18,6 +18,7 @@ function hit(w, f) { if (!w) return true; if (w.compositeFilter) return w.compos
 function rule(p, o, n, mask) { // החוקים העיקריים של עובד
   if (/^\/tasks\/[^/]+$/.test(p) && o) { if (mask.includes('ow')) return val(o.ow) === '' && near(n.clt); if (mask.includes('st')) return val(o.st) === 'open' && val(o.ow) === 'w1' && near(n.sub) && (val(n.st) !== 'done' || (val(o.nc) !== '1' && val(n.late) === (NOW > (val(o.dl) || val(o.due)) ? '1' : ''))); if (mask.includes('wp')) return val(o.ow) === 'w1'; if (mask.includes('cAt')) return near(n.cAt); }
   if (/^\/tasks\/[^/]+\/c\//.test(p)) return near(n.t);
+  if (/^\/rq\/[^/]+$/.test(p)) return o ? near(n.cAt) : near(n.t); if (/^\/rq\/.*\/c\/[^/]+$/.test(p)) return near(n.t);
   if (/^\/ptk\//.test(p) && !o) return near(n.cr);
   if (/^\/hsr\/[^/]+$/.test(p)) { if (!o) return near(n.t); if (!near(n.ut)) return false; if (mask.includes('h')) { const a = (o.h && o.h.arrayValue.values) || [], b = n.h.arrayValue.values; return b.length === a.length + 1 && JSON.stringify(b.slice(0, -1)) === JSON.stringify(a) && val(b[b.length - 1].mapValue.fields.t) === val(n.ut); } }
   return true; }
@@ -27,9 +28,9 @@ async function open(br, www, uid) {
   await x.ctx.route((u) => ['8080', '5001', '9099'].includes(new URL(u).port), async (r) => { if (x.off) return r.abort('internetdisconnected'); const q = r.request(), u = new URL(q.url()), m = q.method(); if (u.port !== '8080') return r.fallback();
     const i = u.pathname.indexOf('/documents'); let R = decodeURIComponent(u.pathname.slice(i + 10)).replace(/^\/b\/biz-o/, ''); const B = q.postData() ? JSON.parse(q.postData()) : {};
     const ok = (o) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) }), er = (c) => r.fulfill({ status: c, contentType: 'application/json', body: JSON.stringify({ error: { code: c, message: 'E' + c } }) }); const D = (k) => ({ name: PRE + '/b/biz-o' + k, fields: DB.get(k).f, updateTime: DB.get(k).u });
-    if (R === ':runQuery') { const sq = B.structuredQuery, c = sq.from[0].collectionId; if (!/^(tasks|ptk|hsr)$/.test(c)) return r.fallback(); return ok([...DB.keys()].filter((k) => k.split('/')[1] === c && k.split('/').length === 3 && hit(sq.where, DB.get(k).f)).map((k) => ({ document: D(k) }))); }
-    if (!/^\/(tasks|ptk|hsr)(\/|$)/.test(R)) return r.fallback(); const did = u.searchParams.get('documentId'); if (did) R += '/' + did;
-    if (m === 'GET') { if (DB.has(R)) return ok(D(R)); if (R.split('/').length === 4) return ok({ documents: [...DB.keys()].filter((k) => k.startsWith(R + '/')).map(D) }); return er(404); }
+    if (R === ':runQuery') { const sq = B.structuredQuery, c = sq.from[0].collectionId; if (!/^(tasks|ptk|hsr|rq)$/.test(c)) return r.fallback(); return ok([...DB.keys()].filter((k) => k.split('/')[1] === c && k.split('/').length === 3 && hit(sq.where, DB.get(k).f)).map((k) => ({ document: D(k) }))); }
+    if (!/^\/(tasks|ptk|hsr|rq)(\/|$)/.test(R)) return r.fallback(); const did = u.searchParams.get('documentId'); if (did) R += '/' + did;
+    if (m === 'GET') { if (DB.has(R)) return ok(D(R)); if (R.split('/').length % 2 === 0) return ok({ documents: [...DB.keys()].filter((k) => k.startsWith(R + '/') && k.split('/').length === R.split('/').length + 1).map(D) }); return er(404); }
     if (m === 'DELETE') { DB.delete(R); return ok({}); }
     const o = DB.get(R), mask = u.searchParams.getAll('updateMask.fieldPaths'), n = o ? Object.assign({}, o.f) : {}; if (did && o) return er(409); if (u.searchParams.get('currentDocument.exists') === 'true' && !o) return er(404); const pt = u.searchParams.get('currentDocument.updateTime'); if (pt && o && pt !== o.u) return er(400);
     (mask.length ? mask : Object.keys(B.fields)).forEach((k) => { if (/^rd\./.test(k)) return; if (k in B.fields) n[k] = B.fields[k]; else delete n[k]; }); LOG.push(m + ' ' + R + ' ' + mask.join(','));
@@ -73,6 +74,14 @@ const f = (p) => (DB.get(p) || { f: {} }).f;
   await x.go('hs'); await p.evaluate(() => ACT.hsTab({ dataset: { v: 'arr' } })); await sleep(500); await x.net(0); await x.act('hsArr', 'h2'); await sleep(200); await x.act('hsUndo', 'h1'); await sleep(200); await x.act('hsArr', 'h1'); await sleep(300); Object.assign(f('/hsr/h2'), { st: S('del'), ut: I(NOW + 1) }); await x.net(1); await sleep(3000);
   const d2 = await p.innerText('#dlg').catch(() => ''); check('18 פריט שהשתנה אצל אחר לא נדרס, ויש הודעה', val(f('/hsr/h2').st) === 'del' && /קמח/.test(d2) && /עודכן בינתיים/.test(d2), [f('/hsr/h2'), d2]);
   check('19 שני שינויים ברצף באותו חוסר נשלחו לפי הסדר', val(f('/hsr/h1').st) === 'arr' && f('/hsr/h1').h.arrayValue.values.length === 4, f('/hsr/h1').h);
+  // שלב 4: בקשות למנהל
+  await p.evaluate(() => { const d = document.querySelector('#dlg[open]'); if (d) closeDlg(); wr0(); function wr0() { ACT.oqOk(); } }); await x.go('rq'); await x.net(0); LOG.length = 0; const big = 'data:image/jpeg;base64,' + 'A'.repeat(5000);
+  await p.evaluate((u) => { RQI.n = [u]; }, big); await p.fill('form[data-f=rqNew] textarea', 'צריך מדפסת חדשה'); await p.evaluate(() => FRM.rqNew(document.querySelector('form[data-f=rqNew]'))); await sleep(700); const rid = await p.evaluate(() => RQ.mine[0] && RQ.mine[0].id);
+  check('22 בקשה בלי אינטרנט מופיעה ברשימה', rid && /צריך מדפסת חדשה/.test(await p.innerText('#main')) && /פריט אחד ממתין לשליחה/.test(await p.innerText('#main')), (await p.innerText('#main')).slice(0, 400)); if (shots) await p.screenshot({ path: shots + '/rq.png' });
+  await p.evaluate((i) => rqThreadOpen(i), rid); await sleep(400); await p.evaluate((u) => { RQI.c = [u]; }, big); await p.fill('#dlg textarea[name=txt]', 'וגם דיו'); await p.evaluate(() => FRM.rqCm(document.querySelector('#dlg form[data-f=rqCm]'))); await sleep(700);
+  check('23 תגובה עם תמונה מוצגת בשרשור', /וגם דיו/.test(await p.innerText('#dlg')) && (await p.locator('#dlg .rqim').count()) === 2, [await p.innerText('#dlg'), await p.locator('#dlg .rqim').count()]); await p.evaluate(() => closeDlg()); check('24 לא נשלח', !LOG.length, LOG);
+  await x.time(6 * HR); await x.net(1); await sleep(3500); const rk = [...DB.keys()].filter((k) => k.startsWith('/rq/'));
+  check('25 נשלחו פעם אחת: בקשה, תמונה, תגובה ותמונת התגובה', (await p.evaluate(() => OQ.n())) === 0 && rk.length === 4 && rk.some((k) => /\/c\/[^/]+\/p\/1$/.test(k)) && rk.some((k) => /\/p\/r1$/.test(k)) && !LOG.some((l) => /^403/.test(l)), [rk, LOG, await p.evaluate(() => OQ.mine())]);
   const b = await p.evaluate(() => { const it = { c: 'tasks', id: 'z', b: { fields: { dl: { integerValue: '5' } } }, S: [{ k: 'a', m: 'PATCH', t: Date.now(), x: ['st', 'sub', 'ok', 'late'], f: { st: { stringValue: 'done' }, sub: { integerValue: String(Date.now()) }, ok: { integerValue: String(Date.now()) }, late: { stringValue: '' } } }] }; return OQ.build(it, it.S[0], null); });
   check('20 לאנדרואיד: סימוני זמן ואיחור', b.sub.integerValue === '__LP_NOW__' && b.late.stringValue === '__LP_LATE:5__', b);
   check('21 אין שגיאות JS', !p.__errors.length, p.__errors); await br.close(); console.log(fail ? 'נכשלו ' + fail : 'הכול עבר'); process.exit(fail ? 1 : 0);
