@@ -63,8 +63,9 @@ ACT.repX=async el=>{if(!Q.d||Q.x)return;const k=el.dataset.k;Q.x=1;el.disabled=t
   else if(k==='csv'){const q=v=>{const s=String(v==null?'':v);return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};await shareOut(fname('csv'),'﻿'+aoa().map(r=>r.map(q).join(',')).join('\r\n'),'text/csv;charset=utf-8')}
   else if(k==='pdf'){toast('מכין PDF…');await shareOut(fname('pdf'),new Uint8Array(await pdfBuf()),'application/pdf')}
   else{toast('מכין להדפסה…');const C=window.Capacitor,P=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.PdfPrint;const buf=await pdfBuf();
-   if(P)await P.print({name:fname('pdf').replace(/\.pdf$/,''),data:b64(buf)});
-   else{const u=URL.createObjectURL(new Blob([buf],{type:'application/pdf'}));const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';f.src=u;document.body.appendChild(f);f.onload=()=>{try{f.contentWindow.print()}catch(e){window.open(u)}setTimeout(()=>{f.remove();URL.revokeObjectURL(u)},60000)}}}}
+   const oth=async()=>{if(P)await P.print({name:fname('pdf').replace(/\.pdf$/,''),data:b64(buf)});
+   else{const u=URL.createObjectURL(new Blob([buf],{type:'application/pdf'}));const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';f.src=u;document.body.appendChild(f);f.onload=()=>{try{f.contentWindow.print()}catch(e){window.open(u)}setTimeout(()=>{f.remove();URL.revokeObjectURL(u)},60000)}}};
+   if(!(window.A4P&&await A4P.go({name:repN(Q.d.r),pdf:async()=>new Uint8Array(buf),other:oth})))await oth()}}
  catch(e){err(e)}finally{Q.x=0;try{el.disabled=false}catch(e){}}};
 
 /* ---------- כניסה ---------- */

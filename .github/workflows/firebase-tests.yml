@@ -32,6 +32,20 @@ jobs:
           npm run test:multibiz 2>&1 | tee "$RUNNER_TEMP/multibiz.log" || { echo "===== FAILED TESTS ====="; grep -n -A40 "not ok" "$RUNNER_TEMP/multibiz.log" | grep -v "^[0-9]*-  *at " | tail -400; exit 1; }
           node scripts/scan-log-for-cards.js "$RUNNER_TEMP/multibiz.log"
       - run: npm run test:migrate
+  # 22.12.2026: ריצה קצרה (דקות) של חוקי תורי ההדפסה – דף אכיל (edbq) ודפים רגילים (a4q), ומגבלת הקריאות ב-Storage
+  print-rules:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci || npm install
+      - run: npx firebase emulators:exec --only auth,firestore,storage --project demo-largpeami "node --test --test-concurrency=1 tests/a4-rules.test.js tests/edb-rules.test.js tests/multi-business-storage-reads.test.js"
   # 7: בדיקות הדפדפן (ui-*, b-emulator, extra, scenario+compare) מול האמולטור, ב-Chromium. לא מפרסם דבר.
   browser:
     runs-on: ubuntu-latest
@@ -96,6 +110,9 @@ jobs:
         if: always()
         run: node tests/app-multibiz/ui-edb-blank.js ../app-source/www
       # הדפסת דף אכיל (28.11.2026): תור הדפסה – שתי הדפסות ברצף מודפסות אחת אחרי השנייה, "ממתין בתור", 600 DPI
+      - name: ui-a4-print (A4 pages to the Samsung printer, mocked network)
+        if: always()
+        run: node tests/app-multibiz/ui-a4-print.js ../app-source/www
       - name: ui-edb-queue (edible print – print queue, mocked network)
         if: always()
         run: node tests/app-multibiz/ui-edb-queue.js ../app-source/www

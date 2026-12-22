@@ -60,16 +60,24 @@ function vzInit(v){const box=v.querySelector('.vimg');if(!box)return;const imgs=
 ACT.vwZoom=el=>{const v=document.getElementById('viewer'),Z=v&&v._vz;if(!Z)return;const C=Z.box.getBoundingClientRect();vzTo(Z,+el.dataset.d>0?Z.s*1.5:Z.s/1.5,C.left+C.width/2,C.top+C.height/2)};
 
 /* ---- כפתורי מסך הצפייה ---- */
+// 22.12.2026: "הדפסה" – ישר למדפסת הדפים (a4-print.js). מופיע רק כשהוגדר מחשב עם מדפסת
+const prB=()=>window.A4P&&A4P.on()?'<button class="btn g" data-a="vwPrint">הדפסה</button>':'';
 function vwEnh(){const v=document.getElementById('viewer');if(!v||v.dataset.enh||!VW)return;v.dataset.enh='1';const bar=v.querySelector('.vbar');if(!bar)return;
  if(VW.pdf){const sh=bar.querySelector('[data-a="vwShare"]'),r=document.createElement('div');r.className='vbar vact';
-  r.innerHTML='<button class="btn g" data-a="vwSave">שמירה במכשיר</button>';if(sh)r.append(sh);bar.after(r);return}
+  r.innerHTML='<button class="btn g" data-a="vwSave">שמירה במכשיר</button>'+prB();if(sh)r.append(sh);bar.after(r);return}
  const n=(VW.pgs||[]).length;if(!n)return;
  bar.innerHTML=`<button class="btn" data-a="vwClose">חזרה</button><button class="btn g" data-a="vwGal">שמירה בגלריה</button><button class="btn g" data-a="vwShare">${n>1?'שיתוף (PDF)':'שיתוף'}</button>`;
+ if(prB()){const r=document.createElement('div');r.className='vbar vact';r.innerHTML=prB();bar.after(r)}
  const z=document.createElement('div');z.className='vzb';z.innerHTML='<button type="button" class="btn g" data-a="vwZoom" data-d="1" aria-label="הגדלה">+</button><button type="button" class="btn g" data-a="vwZoom" data-d="-1" aria-label="הקטנה">−</button>';v.append(z);
  vzInit(v)}
 {const o=viewImg;viewImg=async function(){const r=await o.apply(this,arguments);try{vwEnh()}catch(e){}return r}}
 
 const busy=async(el,f)=>{if(!el||el.dataset.busy)return;el.dataset.busy='1';try{await f()}finally{delete el.dataset.busy}};
+ACT.vwPrint=el=>busy(el,async()=>{if(!VW||!window.A4P)return;
+ try{let u8;if(VW.pdf){if(!pdfDU(VW.du))return toast('הקובץ לא תקין ולא יודפס');u8=new Uint8Array(await du2b(VW.du).arrayBuffer())}else{const P=(VW.pgs||[]).filter(imgOk);if(!P.length)return toast('התמונה לא תקינה ולא תודפס');u8=await A4P.imgsPdf(P)}
+  const C=typeof shNat==='function'?shNat():null,nm=base(),oth=async()=>{if(C&&C.Plugins&&C.Plugins.PdfPrint)await C.Plugins.PdfPrint.print({name:nm,data:shB64(u8)});else window.open(URL.createObjectURL(new Blob([u8],{type:'application/pdf'})),'_blank')};
+  if(!await A4P.go({name:nm,pdf:async()=>u8,other:oth,fit:true}))await oth()}
+ catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}});
 /* שיתוף אמיתי (חלון השיתוף של הטלפון): תמונה אחת – כתמונה; כמה עמודים – PDF אחד; PDF – כמו שהוא */
 ACT.vwShare=el=>busy(el,async()=>{if(!VW)return;
  try{if(VW.pdf){if(!pdfDU(VW.du))return toast('הקובץ לא תקין ולא ישותף');await share({b:du2b(VW.du),name:base()+'.pdf',mime:'application/pdf'});return}

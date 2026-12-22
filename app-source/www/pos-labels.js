@@ -33,11 +33,12 @@ function page(items,kind){const c=document.createElement('canvas');c.width=W;c.h
   if(it.barcode){const bw=Math.min(cw-50,kind==='shelf'?380:300),bh=kind==='shelf'?60:50;g.direction='ltr';barsTo(g,it.barcode,cx+(cw-bw)/2,cy+ch-(kind==='shelf'?110:88),bw,bh);g.direction='rtl'}});
  return c.toDataURL('image/jpeg',.9)}
 function sheets(list,kind){const per=kind==='shelf'?10:24,flat=[];list.forEach(x=>{for(let i=0;i<Math.max(1,Math.min(200,x.n||1));i++)flat.push(x)});const out=[];for(let i=0;i<flat.length;i+=per)out.push(page(flat.slice(i,i+per),kind));return out}
-async function printPdf(imgs,name){const pdf=shMkPdf(imgs,W,H),C=typeof shNat==='function'?shNat():null;
+async function printPdf(imgs,name,a4){const pdf=shMkPdf(imgs,W,H),oth=()=>printPdf(imgs,name);if(a4&&window.A4P&&await A4P.go({name:'שלטי מדף',pdf:async()=>pdf,other:oth}))return; // 22.12.2026: שלטי מדף – למדפסת הדפים (מדבקות – כמו קודם, צריך נייר מדבקות)
+ const C=typeof shNat==='function'?shNat():null;
  if(C&&C.Plugins&&C.Plugins.PdfPrint)await C.Plugins.PdfPrint.print({name,data:shB64(pdf)});else window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}
 ACT.lbPrint=async el=>{const kind=el.dataset.k==='shelf'?'shelf':'lbl';const L=(S.L||[]).filter(x=>S.sel.has(x.id)&&(kind==='shelf'||x.kind!=='shelf'));if(!L.length)return toast('לא נבחרו שורות');
  if(typeof shMkPdf!=='function')return toast('ההדפסה לא זמינה');
- toast('מכין להדפסה…');try{await printPdf(sheets(L,kind),kind==='shelf'?'shelf-signs':'price-labels');
+ toast('מכין להדפסה…');try{await printPdf(sheets(L,kind),kind==='shelf'?'shelf-signs':'price-labels',kind==='shelf');
   dlg(`<h3>ההדפסה נשלחה</h3><p class="note">האם הודפס כמו שצריך? "הודפס" מוריד את ${L.length} השורות מהתור.</p><div class="row"><button class="btn grow" data-a="lbDone" data-ids="${esc(L.map(x=>x.id).join(','))}">הודפס</button><button class="btn g grow" data-a="closeDlg">עוד לא</button></div>`)}catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}};
 ACT.lbDone=async el=>{const ids=String(el.dataset.ids||'').split(',').filter(Boolean);try{await M().fnCall('posLbl',{op:'done',ids});closeDlg();S.L=null;rerender()}catch(e){M().err(e)}};
 window.PosLabels={sheets,page};
