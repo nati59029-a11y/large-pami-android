@@ -800,7 +800,8 @@ async function piFinish(request) {
             const price = l.price != null ? l.price : o.price;
             const name = l.nm && l.nm !== o.name ? l.nm : o.name; // שינוי שם (שלב 2): השם הקודם והשם בחשבונית – לכינויים
             const cs = l.cat ? { cat: l.cat, sub: l.sub || null } : {}; // 2.12.2026: שינוי קטגוריה במוצר קיים (sub ריק = נמחקת)
-            const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: o.on !== false }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
+            // 22.12.2026: מוצר מוסתר ("מלאי לא פעיל", on:false) שנכנס בחשבונית – חוזר לבד להיות פעיל
+            const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: true }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
             const extra = qty ? { [`q.${br}`]: O.r3(O.qOf(o, br) + qty), lin: now } : {}; // lin = הגעה אחרונה ("הגיע השבוע" בהזמנה), 7.12.2026
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
