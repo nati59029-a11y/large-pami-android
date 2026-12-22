@@ -3,12 +3,14 @@
 // הרשימות: הסקריפטים test:multibiz:N ב-package.json (שם מוסיפים בדיקה חדשה, כמו תמיד). קובץ *.test.js שלא רשום בשום סקריפט – רץ גם הוא, כדי ששום בדיקה לא תישכח.
 // שימוש: node scripts/run-test-groups.js <חלק>/<מתוך>   – חלק מהבדיקות מול האמולטור, אמולטור חדש לכל MAX קבצים
 //        node scripts/run-test-groups.js unit          – בדיקות יחידה (*.unit.test.js), בלי אמולטור
+//        node scripts/run-test-groups.js load          – בדיקת העומס, לבד
 //        node scripts/run-test-groups.js all           – הכול, בזה אחר זה (מקומית)
 //        --list – רק להציג את החלוקה
 const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..'), DIR = path.join(ROOT, 'tests');
 const MAX = 8; // קבצים בהפעלת אמולטור אחת
 const ELSE = ['all.test.js', 'sec-web-browser.test.js']; // all – npm test; sec-web-browser – עבודת browser (Chrome אמיתי)
+const LOAD = ['secretary-load.test.js']; // בדיקת עומס, לא יציבה (ראו deliver בקובץ, 16.11.2026) – חלק נפרד (load), באמולטור משלה
 
 const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
 const filesOf = (s) => (s.match(/tests\/[\w.-]+\.test\.js/g) || []).map((f) => f.slice(6));
@@ -19,7 +21,7 @@ function plan() {
   if (missing.length) throw new Error('קובצי בדיקה שרשומים ב-package.json ולא קיימים: ' + missing.join(', '));
   const extra = fs.readdirSync(DIR).filter((f) => f.endsWith('.test.js') && !listed.includes(f) && !other.has(f)).sort();
   const all = [...new Set(listed.concat(extra))];
-  return { extra, unit: all.filter((f) => f.endsWith('.unit.test.js')), emu: all.filter((f) => !f.endsWith('.unit.test.js')) };
+  return { extra, unit: all.filter((f) => f.endsWith('.unit.test.js')), emu: all.filter((f) => !f.endsWith('.unit.test.js') && !LOAD.includes(f)) };
 }
 // חלוקה קבועה ומאוזנת לפי גודל הקובץ: הגדול ביותר לחלק הקל ביותר
 function split(files, n) {
@@ -41,12 +43,13 @@ function main(argv) {
   const m = /^(\d+)\/(\d+)$/.exec(what);
   if (what === 'unit' || what === 'all') runs.push(['בדיקות יחידה', P.unit, (l) => sh('node', node(l))]);
   if (what === 'all') split(P.emu, 1).forEach((l) => groups(l).forEach((g, i) => runs.push([`קבוצה ${i + 1}`, g, emu])));
+  if (what === 'load' || what === 'all') runs.push(['בדיקת עומס', LOAD, emu]);
   if (m) {
     const i = +m[1], n = +m[2];
     if (i < 1 || i > n) throw new Error('חלק לא תקין: ' + what);
     groups(split(P.emu, n)[i - 1]).forEach((g, k) => runs.push([`חלק ${what}, קבוצה ${k + 1}`, g, emu]));
   }
-  if (!runs.length) throw new Error('שימוש: run-test-groups.js <חלק>/<מתוך> | unit | all [--list]');
+  if (!runs.length) throw new Error('שימוש: run-test-groups.js <חלק>/<מתוך> | unit | load | all [--list]');
   if (P.extra.length) console.log('לא רשומים ב-package.json ורצים בכל זאת: ' + P.extra.join(', '));
   const bad = [];
   for (const [name, l, f] of runs) { console.log(`===== ${name} (${l.length}): ${l.join(' ')}`); if (!list && !f(l)) bad.push(`${name}: ${l.join(' ')}`); }
