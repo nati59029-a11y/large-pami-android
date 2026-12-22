@@ -79,12 +79,12 @@ async function open(browser, www, calls) {
   const card = await page.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' '));
   check('7 כרטיס הזמנה: "2 × קרטון (6 מארזים) · ₪5.00 למארז", סה"כ שורה 60', /2 × קרטון \(6 מארזים\)/.test(card) && /למארז/.test(card) && /60\.00/.test(card), card.slice(0, 400));
   await shot(page, '02-כרטיס-הזמנה');
-  await page.evaluate(() => ACT.oxEdit({ dataset: { id: 'o2' } })); await H.settle(page, 400);
-  const ed = await page.evaluate(() => ({ t: document.getElementById('dlg').innerText.replace(/\s+/g, ' '), q: document.querySelector('#dlg input[name=q0]').value }));
+  await page.evaluate(() => ACT.oxEd1({ dataset: { id: 'o2', n: '0' } })); await H.settle(page, 400);
+  const ed = await page.evaluate(() => ({ t: document.getElementById('dlg').innerText.replace(/\s+/g, ' '), q: document.querySelector('#dlg input[name=q]').value }));
   check('8 עריכה: כמות בקרטונים (2) עם תגית', ed.q === '2' && /קרטון \(6 מארזים\)/.test(ed.t) && /מחיר למארז/.test(ed.t), ed);
   await shot(page, '03-עריכה');
-  await page.fill('#dlg input[name=q0]', '3');
-  calls.length = 0; await page.click('#dlg form[data-f=oxEdF] button:not([type=button])'); await H.settle(page, 1200);
+  await page.fill('#dlg input[name=q]', '3');
+  calls.length = 0; await page.click('#dlg form[data-f=oxEd1F] button:not([type=button])'); await H.settle(page, 1200);
   const up = calls.find((x) => x.n === 'updateOrder');
   check('9 עריכה ל-3 קרטונים → updateOrder עם 18 מארזים; הלחם נשאר 1', up && up.d.items[0].qty === 18 && up.d.items[1].qty === 1, up && up.d);
   // חזרה ללקוח רגיל – השורות חוזרות לרגילות
