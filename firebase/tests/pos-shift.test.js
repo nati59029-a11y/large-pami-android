@@ -362,8 +362,9 @@ describe('ש5 – שעון נוכחות', () => {
   it('כניסה מאוחרת ב-6 דקות ממשמרת היום → התראה אחת למנהל (shfsent.late); כניסה חוזרת באותו יום → אין; עובד בלי משמרת → אין', async () => {
     const SC = require('../functions/lib/shifts-core.js');
     const now = Date.now(), st = now - 6 * 60000, today = SC.todayOf(now);
-    const can = !SC.quiet(now) && SC.todayOf(st) === today && SC.todayOf(now + 3600000) === today;
-    await put(`b/${A}/shf/PL1`, { d: today, s: SC.hmOf(st), e: SC.hmOf(now + 3600000), u: CASH, nm: 'קופאית', fx: false });
+    const can = !SC.quiet(now) && SC.todayOf(st) === today;
+    const end = SC.todayOf(now + 3600000) === today ? SC.hmOf(now + 3600000) : '23:59'; // ריצה בין 23:00 לחצות: המשמרת נגמרת היום
+    await put(`b/${A}/shf/PL1`, { d: today, s: SC.hmOf(st), e: end, u: CASH, nm: 'קופאית', fx: false });
     PUSH.length = 0;
     assert.equal(R(await clk(CASH, { op: 'in', dev: 'K1' })), 'ok');
     assert.equal(R(await clk(CASH2, { op: 'in', dev: 'K1' })), 'ok', 'בלי משמרת');
