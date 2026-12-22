@@ -1,0 +1,39 @@
+{
+  "_note": "שלב 3: תשובה מומצאת של GET /bo/promotions/{id} בכספית, במבנה המפתחות מדוח ההיכרות 0.1.40 (מפתחות וסוגים בלבד; כל הערכים מומצאים). שני אובייקטים ב-salim[0] – הפריטים = האיחוד.",
+  "promotion": {
+    "id": 4501,
+    "name": "שתייה 2 ב-12",
+    "is_active": true,
+    "discount_type": "Fix",
+    "discount_value": "12.00",
+    "minimum_buy_quantity": 2,
+    "minimum_buy_amount": 1,
+    "allow_multiple_times_same_sale": true,
+    "allow_with_other_promotions": true,
+    "priority": 1,
+    "promotion_as_discount": false,
+    "has_barcode": false,
+    "from_date": "2026-12-01 00:00:00",
+    "to_date": "2026-12-31 23:59:00",
+    "start_hour": null, "end_hour": null, "start_minute": null, "end_minute": null,
+    "is_happy_hour": null, "happy_hour_days": null, "happy_hour_start_hour": null, "happy_hour_end_minutes": null,
+    "customer_group_id": null, "is_club_member_only": null, "club_memeber_promotion_type": null,
+    "discount_percent1": null, "discount_percent2": null, "discount_percent3": null, "discount_percent4": null,
+    "quantity_sal2": null, "quantity_sal3": null, "quantity_sal4": null,
+    "data": {
+      "is_item_groups_promotion": false,
+      "salim": [[
+        { "selectAllMode": false, "filter": { "by_code": "", "by_barcode": "" },
+          "manualySelectedRows": [
+            { "code": "201", "barcode": "7290000002013", "name": "פריט א", "search": "201", "has_weight": false, "locked": false, "no_vat": false, "hide_from_menu": false },
+            { "code": "202", "barcode": "12", "name": "פריט ב", "search": "202", "has_weight": false }
+          ] },
+        { "selectAllMode": false, "filter": { "by_code": "", "by_barcode": "" },
+          "manualySelectedRows": [
+            { "code": "203", "barcode": "", "name": "פריט ג", "has_weight": false },
+            { "code": "201", "barcode": "7290000002013", "name": "פריט א", "has_weight": false }
+          ] }
+      ]]
+    }
+  }
+}

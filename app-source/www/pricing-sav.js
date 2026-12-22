@@ -1,7 +1,7 @@
 /* חיסכון לפי עובד וממתין לזיכויים (29.11.2026, משימה 2026-11-29_חיסכון-עובדים-וזיכויים). קובץ עצמאי, נטען אחרי pricing.js.
    - "השוואת מחירים" (V.piSav, פירוט לעובד V.piSavE): כמה כל עובד חסך לחנות בירידות מחיר שהוא דאג להן – לפי חודש ו-24 החודשים האחרונים.
      רואים: מנהל, ועובד עם המתג sav ("רואה השוואת מחירים"). עובד שהמתג דלוק אצלו רואה את כל העובדים. השרת (piSavList) אוכף.
-   - "ממתין לזיכויים" (V.piCred): שורות "צריך חשבונית זיכוי" מתמחור החשבוניות, עם "התקבל זיכוי" (piCredClose). רואים: מנהל, ועובד עם המתג crd.
+   - "ממתין לזיכויים" (V.piCred – רשימת ספקים, V.piCredS – מוצרי הספק, V.piCredSend – עריכה ושליחה): שורות "צריך חשבונית זיכוי" מתמחור החשבוניות, עם "התקבל זיכוי" (piCredClose). רואים: מנהל, ועובד עם המתג crd.
      מנהל בלבד: "סגור (התקבל חלקית)" על שורה שהתקבל בה רק חלק מהסכום.
    - חיבור אוטומטי: חשבונית זיכוי של ספק שהמנהל שומר בהוצאות (או מאשר מעובד) – אם לספק יש זיכויים ממתינים, מחברים (piCredLink):
      סכום זהה לשורה אחת (±1 ₪) או לסך כל השורות של הספק – מחובר לבד; אחרת חלון "לחבר לזיכויים ממתינים?". עוטף את נקודות השמירה בלבד,
@@ -55,24 +55,113 @@ V.piSavE=emp=>{const T='חיסכון לפי עובד';if(!canSav())return svDeny
 /* ---------- ממתין לזיכויים ---------- */
 const CR={r:null,b:0,err:'',t:0};PI.cred=CR;
 async function crLoad(force){if(CR.b||(!force&&CR.r&&Date.now()-CR.t<30e3))return CR.r;CR.b=1;CR.err='';
- try{CR.r=await fnc('piCredList',{});CR.t=Date.now()}catch(e){CR.err=errOf(e)}finally{CR.b=0}re('piCred');return CR.r}
+ try{CR.r=await fnc('piCredList',{});CR.t=Date.now()}catch(e){CR.err=errOf(e)}finally{CR.b=0}re('piCred');re('piCredS');return CR.r}
 const rest=c=>Math.max(0,(Number(c.diffInc)||0)-(Number(c.lnk)||0));
 const lnkH=c=>Array.isArray(c.links)&&c.links.length?`<small style="display:block;color:var(--mut)">חובר להוצאות: ${c.links.map(k=>`${sh(k.amt)}${k.inv?' · זיכוי '+esc(k.inv):''}${k.date?' · '+esc(dfmt(k.date)):''}`).join(' | ')}</small>`:'';
-function crRow(c,open){const part=(Number(c.lnk)||0)>0&&rest(c)>1;
- return`<div class="card"><b>${esc(c.sup||'ספק')} – צריך חשבונית זיכוי על ${esc(c.pn||'מוצר')}</b>`
+/* 22.12.2026 (בקשת בעל העסק): לפי ספקים, סטטוס לכל מוצר (לא נשלח / נשלח לספק / הספק דחה + סיבה / התקבל זיכוי), שרשור תשובות, עריכה לכל מוצר
+   ושליחת הרשימה לספק אחרי עריכה. הכול דרך piCredUpd (שרת v:2). האפליקציה לא יודעת אם הודעה נשלחה – "נשלח" מסומן רק אחרי אישור המשתמש. */
+const NEWS=()=>!!(CR.r&&CR.r.v>=2);
+const WST={'':['לא נשלח','t1'],sent:['נשלח לספק','t2'],rej:['הספק דחה','t4']},wst=c=>WST[c.wst]?c.wst:'';
+const dt=t=>{try{const d=new Date(t);return d.toLocaleDateString('he-IL',{timeZone:'Asia/Jerusalem',day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('he-IL',{timeZone:'Asia/Jerusalem',hour:'2-digit',minute:'2-digit'})}catch(e){return''}};
+const nm=v=>String(v||'').replace(/\s+/g,' ').trim();
+const crid=()=>'q'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+/* קבוצות לפי ספק; שורה בלי מזהה ספק מצטרפת לספק עם אותו שם */
+function crG(){const O=(CR.r&&CR.r.open)||[],N=new Map(),G=new Map();O.forEach(c=>{if(c.supId&&nm(c.sup))N.set(nm(c.sup),c.supId)});
+ O.forEach(c=>{const k=c.supId||N.get(nm(c.sup))||'n:'+nm(c.sup);if(!G.has(k))G.set(k,{k,id:c.supId||N.get(nm(c.sup))||'',name:nm(c.sup)||'ספק לא ידוע',L:[]});G.get(k).L.push(c)});
+ G.forEach(g=>{const D=new Set();g.dup=new Set();g.L.sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.inv).localeCompare(String(b.inv))||(a.at||0)-(b.at||0)||String(a.id).localeCompare(String(b.id)));
+  g.L.forEach(c=>{if(!c.inv)return;const q=[c.inv,c.pid||c.pn,c.oldEx,c.newEx,c.qty].join('|');if(D.has(q))g.dup.add(c.id);else D.add(q)});g.sum=g.L.reduce((a,c)=>a+rest(c),0)});
+ return[...G.values()].sort((a,b)=>a.name.localeCompare(b.name,'he'))}
+const crGf=k=>crG().find(g=>g.k===k);
+const TK={sent:'סומן: נשלח לספק',new:'הוחזר ל"לא נשלח"',rej:'הספק דחה',sup:'הספק ענה',us:'אנחנו',edit:'השורה נערכה',rm:'הוסר'};
+const thH=t=>`<div style="padding:7px 10px;margin:5px 0;border-radius:10px;border:1px solid var(--line);${t.k==='us'?'margin-inline-start:18px':t.k==='sup'||t.k==='rej'?'margin-inline-end:18px;border-inline-start:4px solid var(--warn)':''}"><small style="color:var(--mut)"><b>${esc(TK[t.k]||'')}</b> · ${t.k==='us'||t.k==='sup'?'נרשם ע"י ':''}${esc(t.name||'')} · ${esc(dt(t.at))}</small>${t.x?`<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.x)}</div>`:''}</div>`;
+function crRow(c,open,dup){const part=(Number(c.lnk)||0)>0&&rest(c)>1,w=wst(c),T=Array.isArray(c.th)?c.th:[],id=esc(c.id),M=T.filter(t=>t.k==='sup'||t.k==='us');
+ return`<div class="card" data-cr="${id}"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><b style="min-width:0;overflow-wrap:anywhere">${open?'':esc(c.sup||'ספק')+' – '}${esc(c.pn||'מוצר')}</b>${open?`<span class="tag ${WST[w][1]}">${WST[w][0]}</span>`:''}</div>`
+  +(dup?'<p style="margin:4px 0;color:var(--bad);font-weight:700">אולי כפול: אותו מוצר מאותה חשבונית כבר מופיע ברשימה</p>':'')
   +`<p style="margin:6px 0">קודם ${sh(c.oldEx)}, עכשיו ${sh(c.newEx)}, כמות ${esc(String(c.qty))} ← הפרש ${sh(c.diffEx)} לפני מע"מ, <b>${sh(c.diffInc)}</b> אחרי מע"מ</p>`
-  +`<small style="display:block;color:var(--mut)">${[c.inv?'חשבונית '+esc(c.inv):'',c.date?esc(dfmt(c.date)):'',c.byName?'נרשם ע"י '+esc(c.byName):''].filter(Boolean).join(' · ')}</small>`
+  +`<small style="display:block;color:var(--mut)">${[c.inv?'חשבונית '+esc(c.inv):'',c.date?esc(dfmt(c.date)):'',c.byName?'נרשם ע"י '+esc(c.byName):'',open&&w==='sent'&&c.sAt?'נשלח '+esc(dt(c.sAt)):'',c.or?'נערך':''].filter(Boolean).join(' · ')}</small>`
+  +(open&&w==='rej'&&c.why?`<p style="margin:6px 0"><b>סיבת הדחייה:</b> ${esc(c.why)}</p>`:'')
   +(open&&part?`<span class="tag t1">התקבל חלקית ${sh(c.lnk)} מתוך ${sh(c.diffInc)}</span>`:'')+lnkH(c)
-  +(open?`<div class="row" style="margin-top:8px;flex-wrap:wrap">${part&&!mgr()?'<small style="color:var(--mut)">התקבל חלקית – רק המנהל סוגר</small>':`<button class="btn grow" data-a="pcDone" data-id="${esc(c.id)}">התקבל זיכוי</button>`}${part&&mgr()?`<button class="btn g grow" data-a="pcPart" data-id="${esc(c.id)}">סגור (התקבל חלקית)</button>`:''}</div>`
-   :`<small style="display:block;color:var(--mut)">${c.pc?`נסגר חלקית: התקבל ${sh(c.got)}, חסר ${sh(c.rest)}`:'התקבל'}${c.cName?' · '+esc(c.cName):''}${c.cAt?' · '+esc(dfmt(new Date(c.cAt).toLocaleDateString('en-CA',{timeZone:'Asia/Jerusalem'}))):''}${c.note?' · מס׳ '+esc(c.note):''}</small>`)+'</div>'}
-V.piCred=()=>{const T='ממתין לזיכויים';if(!canCrd())return{t:T,h:'<div class="empty">אין לך הרשאה לממתין לזיכויים. פנה למנהל.</div>'};
+  +(open&&M.length?thH(M[M.length-1]):'')
+  +(open?(NEWS()?`<div class="chips" role="group" aria-label="סטטוס" style="margin-top:8px">${['','sent','rej'].map(k=>`<button type="button" class="chip${w===k?' on':''}" aria-pressed="${w===k}" data-a="pcSt" data-id="${id}" data-st="${k||'new'}">${WST[k][0]}</button>`).join('')}${part&&!mgr()?'':`<button type="button" class="chip" data-a="pcDone" data-id="${id}">התקבל זיכוי</button>`}</div>
+   <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn g s grow" data-a="pcTh" data-id="${id}">תשובות והערות${M.length?' ('+M.length+')':''}</button><button class="btn g s grow" data-a="pcEd" data-id="${id}">עריכה</button>${part&&mgr()?`<button class="btn g s grow" data-a="pcPart" data-id="${id}">סגור (התקבל חלקית)</button>`:''}</div>${part&&!mgr()?'<small style="color:var(--mut)">התקבל חלקית – רק המנהל סוגר</small>':''}`
+   :`<div class="row" style="margin-top:8px;flex-wrap:wrap">${part&&!mgr()?'<small style="color:var(--mut)">התקבל חלקית – רק המנהל סוגר</small>':`<button class="btn grow" data-a="pcDone" data-id="${id}">התקבל זיכוי</button>`}${part&&mgr()?`<button class="btn g grow" data-a="pcPart" data-id="${id}">סגור (התקבל חלקית)</button>`:''}</div>`)
+   :`<small style="display:block;color:var(--mut)">${c.pc?`נסגר חלקית: התקבל ${sh(c.got)}, חסר ${sh(c.rest)}`:'התקבל זיכוי'}${c.cName?' · '+esc(c.cName):''}${c.cAt?' · '+esc(dfmt(new Date(c.cAt).toLocaleDateString('en-CA',{timeZone:'Asia/Jerusalem'}))):''}${c.note?' · מס׳ '+esc(c.note):''}</small>${T.length?`<details><summary class="note" style="min-height:40px;display:flex;align-items:center">היסטוריה ותשובות (${T.length})</summary>${T.map(thH).join('')}</details>`:''}`)+'</div>'}
+const crWait=T=>{if(!canCrd())return{t:T,h:'<div class="empty">אין לך הרשאה לממתין לזיכויים. פנה למנהל.</div>'};
  if(!CR.r){if(!CR.b&&!CR.err)crLoad();return{t:T,h:CR.err?`<div class="card"><p class="note">${esc(CR.err)}</p><button class="btn g w" data-a="pcRe">נסה שוב</button></div>`:'<div class="empty">טוען…</div>'}}
- if(!CR.b&&Date.now()-CR.t>=30e3)setTimeout(()=>crLoad(),0);
- const O=CR.r.open||[],D=CR.r.done||[],tot=O.reduce((a,c)=>a+rest(c),0);
+ return null};
+const crOld=()=>{if(!CR.b&&Date.now()-CR.t>=30e3)setTimeout(()=>crLoad(),0)};
+const cntH=L=>['','sent','rej'].map(k=>{const n=L.filter(c=>wst(c)===k).length;return n?`<span class="tag ${WST[k][1]}">${WST[k][0]} ${n}</span>`:''}).join('');
+V.piCred=()=>{const T='ממתין לזיכויים',x=crWait(T);if(x)return x;crOld();
+ const O=CR.r.open||[],D=CR.r.done||[],G=crG(),tot=O.reduce((a,c)=>a+rest(c),0);
  return{t:T,s:O.length?`${O.length} ממתינים · ${sh(tot)} אחרי מע"מ`:'',h:(CR.err?`<p class="note">${esc(CR.err)}</p>`:'')
-  +(O.length?O.map(c=>crRow(c,true)).join(''):'<div class="empty">אין זיכויים ממתינים</div>')
-  +(D.length?`<h3 style="margin:14px 0 6px">נסגרו לאחרונה</h3>`+D.map(c=>crRow(c,false)).join(''):'')
+  +(G.length?G.map(g=>`<button class="li" data-a="go" data-v="piCredS" data-arg="${esc(g.k)}"><div class="m"><b>${esc(g.name)}</b><small>${g.L.length===1?'מוצר אחד':g.L.length+' מוצרים'}${g.dup.size?` · <span style="color:var(--bad)">${g.dup.size} אולי כפולים</span>`:''}</small><div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px">${cntH(g.L)}</div></div><div class="a">${sh(g.sum)}<small>אחרי מע"מ</small></div></button>`).join(''):'<div class="empty">אין זיכויים ממתינים</div>')
+  +(D.length?`<details><summary style="min-height:48px;display:flex;align-items:center;font-weight:700">נסגרו לאחרונה (${D.length})</summary>${D.map(c=>crRow(c,false)).join('')}</details>`:'')
   +'<button class="btn g s w" style="margin-top:8px" data-a="pcRe">רענן</button>'}};
+V.piCredS=k=>{const x=crWait('זיכויים מספק');if(x)return x;crOld();const g=crGf(k);
+ if(!g)return{t:'זיכויים מספק',h:'<div class="empty">אין זיכויים ממתינים לספק הזה</div>'};
+ return{t:g.name,s:`${g.L.length===1?'מוצר אחד':g.L.length+' מוצרים'} · ${sh(g.sum)} אחרי מע"מ`,h:(CR.err?`<p class="note">${esc(CR.err)}</p>`:'')
+  +(NEWS()?`<button class="btn w" style="margin-bottom:12px" data-a="pcSend" data-k="${esc(k)}">עריכה ושליחת הרשימה לספק</button>`:'')
+  +g.L.map(c=>crRow(c,true,g.dup.has(c.id))).join('')}};
+/* שינוי בשרת: השורות שחזרו מחליפות את המקומיות (בלי טעינה מחדש) */
+async function crUpd(d){const r=await fnc('piCredUpd',Object.assign({rq:crid()},d)),M=new Map(((r&&r.rows)||[]).map(c=>[c.id,c]));
+ if(CR.r)CR.r.open=(CR.r.open||[]).map(c=>M.get(c.id)||c).filter(c=>c.st==='open');['piCred','piCredS','piCredSend'].forEach(re);return r}
+const crFail=(e,b)=>{if(b)b.disabled=false;toast(errOf(e));if(e&&e.reason==='closed'){closeDlg();crLoad(true)}};
+ACT.pcSt=async el=>{const c=crFind(el.dataset.id),to=el.dataset.st;if(!c)return;if((wst(c)||'new')===to&&to!=='rej')return;
+ if(to==='rej')return dlg(`<h3>הספק דחה</h3><p class="note">${esc(c.pn||'')} · ${sh(c.diffInc)} אחרי מע"מ</p><form data-f="pcRejF"><input type="hidden" name="id" value="${esc(c.id)}"><label class="f"><span>למה הספק דחה? (חובה)</span><textarea name="x" rows="3" maxlength="500" required></textarea></label><div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`);
+ el.disabled=true;try{await crUpd({op:'st',ids:[c.id],to});toast(to==='sent'?'סומן: נשלח לספק':'סומן: לא נשלח')}catch(e){crFail(e,el)}};
+FRM.pcRejF=async f=>{const x=fd(f),t=String(x.x||'').trim(),b=f.querySelector('button');if(!t)return toast('כתבו למה הספק דחה');b.disabled=true;
+ try{await crUpd({op:'st',ids:[x.id],to:'rej',note:t});closeDlg();toast('סומן: הספק דחה')}catch(e){crFail(e,b)}};
+const thDlg=c=>dlg(`<h3>תשובות והערות</h3><p class="note">${esc(c.sup||'')} · ${esc(c.pn||'')}</p><div id="pcThL" style="max-height:42vh;overflow:auto">${(c.th||[]).map(thH).join('')||'<p class="note">עוד לא נרשם כלום.</p>'}</div>
+ <form data-f="pcThF"><input type="hidden" name="id" value="${esc(c.id)}"><div class="row" style="gap:18px"><label class="cb"><input type="radio" name="who" value="sup" checked>הספק ענה</label><label class="cb"><input type="radio" name="who" value="us">אנחנו כתבנו</label></div>
+ <label class="f"><span>טקסט</span><textarea name="x" rows="3" maxlength="500" required></textarea></label><div class="row"><button class="btn grow">הוספה</button><button type="button" class="btn g grow" data-a="closeDlg">סגירה</button></div></form>`);
+const thEnd=()=>{const b=document.getElementById('pcThL');if(b)b.scrollTop=b.scrollHeight};
+ACT.pcTh=el=>{const c=crFind(el.dataset.id);if(c){thDlg(c);thEnd()}};
+FRM.pcThF=async f=>{const x=fd(f),t=String(x.x||'').trim(),b=f.querySelector('button');if(!t)return toast('כתבו את התשובה');b.disabled=true;
+ try{await crUpd({op:'msg',id:x.id,who:x.who==='us'?'us':'sup',txt:t});const c=crFind(x.id);if(c&&document.querySelector('#dlg[open] form[data-f="pcThF"]')){thDlg(c);thEnd()}toast('נרשם')}catch(e){crFail(e,b)}};
+ACT.pcEd=el=>{const c=crFind(el.dataset.id);if(!c)return;const n=(l,k,v)=>`<label class="f grow"><span>${l}</span><input name="${k}" inputmode="decimal" value="${esc(String(v))}" autocomplete="off" required></label>`;
+ dlg(`<h3>עריכת מוצר לזיכוי</h3><form data-f="pcEdF"><input type="hidden" name="id" value="${esc(c.id)}"><label class="f"><span>שם המוצר</span><input name="pn" maxlength="60" value="${esc(c.pn||'')}" autocomplete="off" required></label>
+ <div class="row">${n('מחיר קודם לפני מע"מ','oldEx',c.oldEx)}${n('מחיר בחשבונית לפני מע"מ','newEx',c.newEx)}</div><div class="row">${n('כמות','qty',c.qty)}<label class="f grow"><span>מספר חשבונית</span><input name="inv" maxlength="30" value="${esc(c.inv||'')}" autocomplete="off"></label></div>
+ <p class="note">משנה רק את בקשת הזיכוי. המלאי והעלות לא משתנים.</p><div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div>${mgr()?`<button type="button" class="btn g w" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" data-a="pcRm" data-id="${esc(c.id)}">הסרה מהרשימה</button>`:''}</form>`)};
+const nu=v=>{const t=String(v==null?'':v).replace(',','.').replace(/[₪\s]/g,'');return t!==''&&isFinite(+t)?+t:NaN};
+FRM.pcEdF=async f=>{const x=fd(f),b=f.querySelector('button'),o=nu(x.oldEx),n=nu(x.newEx),q=nu(x.qty);if(!nm(x.pn))return toast('כתבו שם מוצר');if(!(o>=0&&n>=0&&q>0))return toast('מחיר או כמות לא תקינים');if(!(n>o))return toast('המחיר בחשבונית צריך להיות גבוה מהמחיר הקודם');b.disabled=true;
+ try{await crUpd({op:'edit',id:x.id,pn:nm(x.pn),oldEx:o,newEx:n,qty:q,inv:nm(x.inv)});closeDlg();sdFix();toast('נשמר')}catch(e){crFail(e,b)}};
+ACT.pcRm=el=>{const c=crFind(el.dataset.id);if(!c||!mgr())return;dlg(`<h3>להסיר מהרשימה?</h3><p class="note">${esc(c.pn||'')} · ${sh(c.diffInc)}. לא נחכה יותר לזיכוי הזה.</p><form data-f="pcRmF"><input type="hidden" name="id" value="${esc(c.id)}"><label class="f"><span>סיבה (חובה)</span><input name="x" maxlength="200" value="${(crG().find(g=>g.dup.has(c.id)))?'רשום פעמיים':''}" autocomplete="off" required></label><div class="row"><button class="btn r grow">הסרה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.pcRmF=async f=>{const x=fd(f),b=f.querySelector('button'),t=nm(x.x);if(!t)return toast('כתבו סיבה');b.disabled=true;try{await crUpd({op:'rm',id:x.id,note:t});closeDlg();sdFix();toast('הוסר מהרשימה')}catch(e){crFail(e,b)}};
+
+/* ---------- עריכה ושליחה לספק ---------- */
+const SD={k:'',sel:new Set(),txt:'',man:false,ph:''};PI.credSend=SD;
+const sdG=()=>crGf(SD.k),sdL=()=>{const g=sdG();return g?g.L.filter(c=>SD.sel.has(c.id)):[]};
+function credTx(L){const I=new Map();L.forEach(c=>{const k=c.inv?'חשבונית '+c.inv+(c.date?' מתאריך '+dfmt(c.date):''):c.date?'תאריך '+dfmt(c.date):'בלי מספר חשבונית';if(!I.has(k))I.set(k,[]);I.get(k).push(c)});
+ let n=0;const part=L.some(c=>(Number(c.lnk)||0)>0);let biz='';try{biz=bzNm()}catch(e){}
+ return'שלום,\nנבקש חשבונית זיכוי על הפרשי מחיר:\n'+[...I].map(([h,A])=>'\n'+h+'\n'+A.map(c=>`${++n}. ${c.pn||'מוצר'}\nכמות ${c.qty}, מחיר קודם ${sh(c.oldEx)}, חויבנו ${sh(c.newEx)}. הפרש ${sh(c.diffEx)} לפני מע"מ${(Number(c.lnk)||0)>0?` (כבר התקבלו ${sh(c.lnk)} כולל מע"מ)`:''}`).join('\n')).join('\n')
+  +'\n\n'+(part?'':`סה"כ לפני מע"מ: ${sh(L.reduce((a,c)=>a+(Number(c.diffEx)||0),0))}\n`)+`${part?'יתרה לזיכוי':'סה"כ'} כולל מע"מ: ${sh(L.reduce((a,c)=>a+rest(c),0))}\n\nתודה,\n${biz}`}
+/* אחרי שינוי: הודעה שלא נערכה ביד נבנית מחדש; הודעה שנערכה נשארת, עם כפתור לעדכון */
+const sdFix=()=>{if(!SD.k)return;const g=sdG(),A=new Set(g?g.L.map(c=>c.id):[]);[...SD.sel].forEach(i=>{if(!A.has(i))SD.sel.delete(i)});if(!SD.man)SD.txt=credTx(sdL());else SD.old=true;re('piCredSend')};
+ACT.pcSend=el=>{const g=crGf(el.dataset.k);if(!g)return;let L=g.L.filter(c=>!g.dup.has(c.id)&&!wst(c));if(!L.length)L=g.L.filter(c=>!g.dup.has(c.id)&&wst(c)==='sent');Object.assign(SD,{k:g.k,sel:new Set(L.map(c=>c.id)),man:false,old:false});SD.txt=credTx(sdL());go('piCredSend',g.k)};
+V.piCredSend=k=>{const T='שליחה לספק',x=crWait(T);if(x)return x;const g=crGf(k);if(!g||SD.k!==k)return{t:T,h:'<div class="empty">חזרו לרשימת הספק ולחצו שוב על "עריכה ושליחה"</div>'};const L=sdL();
+ return{t:T,s:g.name,h:`<div class="card"><b>מה לשלוח</b><p class="note" style="margin:4px 0">${L.length} מתוך ${g.L.length} מסומנים · ${sh(L.reduce((a,c)=>a+rest(c),0))} אחרי מע"מ</p>
+  ${g.L.map(c=>`<div class="row" style="border-top:1px solid var(--line);padding:6px 0;align-items:center;gap:8px"><label class="cb grow" style="min-width:0;font-weight:400"><input type="checkbox" data-c="pcSel" value="${esc(c.id)}"${SD.sel.has(c.id)?' checked':''}><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(c.pn||'מוצר')}</b><small style="display:block;color:var(--mut)">${sh(rest(c))} · ${WST[wst(c)][0]}${c.inv?' · חשבונית '+esc(c.inv):''}${g.dup.has(c.id)?' · <span style="color:var(--bad)">אולי כפול</span>':''}</small></span></label><button class="btn g s" data-a="pcEd" data-id="${esc(c.id)}">עריכה</button></div>`).join('')}</div>
+  <div class="card"><label class="f"><span>ההודעה לספק (אפשר לערוך)</span><textarea data-i="pcTxt" rows="14" style="width:100%;box-sizing:border-box">${esc(SD.txt)}</textarea></label>${SD.old?'<p style="color:var(--bad);margin:4px 0">הרשימה השתנתה, וההודעה שערכת לא התעדכנה.</p>':''}${SD.man?'<button class="btn g s w" data-a="pcTxRe">בנה את ההודעה מחדש מהרשימה</button>':''}</div>
+  <button class="btn w" data-a="pcWa"${L.length?'':' disabled'}>שליחה בוואטסאפ</button><div class="row" style="margin-top:8px"><button class="btn g grow" data-a="pcShr"${L.length?'':' disabled'}>מייל / שיתוף</button><button class="btn g grow" data-a="pcCp"${L.length?'':' disabled'}>העתקה</button></div>`}};
+CHG.pcSel=el=>{if(el.checked)SD.sel.add(el.value);else SD.sel.delete(el.value);sdFix()};
+INP.pcTxt=el=>{SD.txt=el.value;if(!SD.man){SD.man=true}};
+ACT.pcTxRe=()=>{SD.man=false;SD.old=false;SD.txt=credTx(sdL());rerender()};
+const sdOk=()=>{if(!sdL().length)toast('סמנו לפחות מוצר אחד');else if(!SD.txt.trim())toast('ההודעה ריקה');else return true;return false};
+/* האפליקציה לא יודעת אם ההודעה נשלחה – שואלים */
+const sentAsk=()=>{const L=sdL().map(c=>c.id),k=SD.k;if(!L.length)return;SD.ask={ids:L,k};dlg(`<h3>שלחת את ההודעה לספק?</h3><p class="note">אם כן, ${L.length===1?'המוצר יסומן':L.length+' המוצרים יסומנו'} "נשלח לספק".</p><div class="row"><button class="btn grow" data-a="pcSentOk">כן, נשלח</button><button class="btn g grow" data-a="closeDlg">עוד לא</button></div>`)};
+ACT.pcSentOk=async el=>{const a=SD.ask;if(!a)return;el.disabled=true;try{for(let i=0;i<a.ids.length;i+=200)await crUpd({op:'st',ids:a.ids.slice(i,i+200),to:'sent'});SD.ask=null;closeDlg();if(cur().v==='piCredSend')goBack();toast('סומן: נשלח לספק')}catch(e){crFail(e,el)}};
+const phN=v=>{const d=String(v||'').replace(/\D/g,'');return /^0\d{8,9}$/.test(d)?'972'+d.slice(1):d},phG=v=>/^972\d{8,9}$/.test(phN(v));
+ACT.pcWa=async el=>{const g=sdG();if(!g||!sdOk())return;el.disabled=true;let ph='';try{const s=g.id&&subById(g.id);ph=s&&s.ph||''}catch(e){}
+ if(!ph&&ID_OK(g.id))try{const d=await fsx('/hsph/'+g.id);ph=d&&d.fields&&d.fields.ph&&d.fields.ph.stringValue||''}catch(e){}el.disabled=false;SD.ph=ph;
+ dlg(`<h3>שליחה בוואטסאפ</h3><form data-f="pcWaF"><label class="f"><span>הטלפון של ${esc(g.name)}</span><input name="ph" type="tel" inputmode="tel" dir="ltr" maxlength="20" value="${esc(ph)}" autocomplete="off" required></label><p class="note">וואטסאפ ייפתח עם ההודעה מוכנה, והשליחה עצמה שם. טלפון חדש נשמר לפעם הבאה.</p><div class="row"><button class="btn grow">פתיחת וואטסאפ</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.pcWaF=f=>{const v=fd(f).ph,g=sdG();if(!phG(v))return toast('מספר טלפון לא תקין');const ph=phN(v),u='https://wa.me/'+ph+'?text='+encodeURIComponent(SD.txt);closeDlg();
+ if(u.length>30000)return toast('הרשימה ארוכה מדי לקישור וואטסאפ. השתמשו ב"מייל / שיתוף" או שלחו בחלקים.');
+ if(g&&ID_OK(g.id)&&ph!==phN(SD.ph))try{fsx('/hsph/'+g.id,{method:'PATCH',body:JSON.stringify({fields:{ph:{stringValue:ph},n:{stringValue:g.name.slice(0,60)},byN:{stringValue:fbBy().slice(0,100)},t:{integerValue:String(Date.now())}}})}).catch(()=>{})}catch(e){}
+ window.open(u,'_system');setTimeout(sentAsk,600)};
+ACT.pcShr=async()=>{if(!sdOk())return;const C=window.Capacitor,t='בקשה לחשבונית זיכוי';
+ try{if(typeof isNat==='function'&&isNat()&&C.Plugins.Share)await C.Plugins.Share.share({title:t,text:SD.txt,dialogTitle:'שליחה לספק'});else if(navigator.share)await navigator.share({title:t,text:SD.txt});else window.open('mailto:?subject='+encodeURIComponent(t)+'&body='+encodeURIComponent(SD.txt),'_blank')}
+ catch(e){if(/cancel|abort/i.test(String(e&&(e.name+' '+e.message))))return;return toast('השיתוף נכשל')}sentAsk()};
+ACT.pcCp=async()=>{if(!sdOk())return;try{await navigator.clipboard.writeText(SD.txt);toast('ההודעה הועתקה')}catch(e){const a=document.querySelector('textarea[data-i="pcTxt"]');if(a){a.focus();a.select()}return toast('סמנו והעתיקו ידנית')}sentAsk()};
 ACT.pcRe=()=>{CR.err='';crLoad(true)};
 const crFind=id=>((CR.r&&CR.r.open)||[]).find(c=>c.id===id);
 ACT.pcDone=el=>{const c=crFind(el.dataset.id);if(!c)return;

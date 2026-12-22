@@ -50,7 +50,7 @@
 const crypto = require('node:crypto');
 const { onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const { onCall, NEW_REGION, LEGACY_REGION } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
@@ -60,10 +60,11 @@ const O = require('./orders')._core;
 const CX = require('./caspit')._core;
 const SC = require('./lib/shifts-core');
 const HK = require('./hk-import')._core;
+const XM = require('./lib/cx-promo-map');
 
 const EXT_ORIGIN = 'chrome-extension://mianlmahikfdnffiipdfpojnfjhcipbp';
 const MIN_VER = '0.1.0';
-const OPS = ['hello', 'cfg', 'upload', 'preview', 'apply', 'export', 'report', 'importResult', 'poll', 'hkSnap', 'promoQ', 'promoMark']; // 0.1.31: promoQ / promoMark – העברת מבצעים חדשים לכספית
+const OPS = ['hello', 'cfg', 'upload', 'preview', 'apply', 'export', 'report', 'importResult', 'poll', 'hkSnap', 'promoQ', 'promoMark', 'promoIn']; // 0.1.31: promoQ / promoMark – העברת מבצעים חדשים לכספית; שלב 3: promoIn – ייבוא מבצעים מכספית
 const HK_DAY = 12; // לקוחות הקפה: תמונות ביום לעסק (לילה + "סנכרן עכשיו" + ניסיונות חוזרים)
 const MAX_BODY = 10 * 1024 * 1024;
 const DISC_MAX = 1024 * 1024;
@@ -186,7 +187,7 @@ async function verify(tok) {
 
 // cxBotTok({ op }) – מנהל. new → { token, id } (פעם אחת). revoke → { ok }. info → מצב הרובוט
 async function cxBotTok(w, input) {
-  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : input.op === 'promoAuto' ? ['op', 'on'] : ['op']);
+  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : input.op === 'promoAuto' || input.op === 'promoInDry' || input.op === 'promoInAll' ? ['op', 'on'] : ['op']);
   if (!w.bizId) throw pre('no-biz', 'בחרו עסק');
   const ref = priv(w.bizId, 'cxbot');
   if (input.op === 'new') {
@@ -226,6 +227,9 @@ async function cxBotTok(w, input) {
     out.pauto = pqAuto(c.exists ? c.data() : null); // 0.1.32: מתג ההעברה האוטומטית (ועצירה באזעקה)
     out.pa = d.h ? d.pa || null : null; // 0.1.32: התוצאה האוטומטית האחרונה (מספרים בלבד)
     out.pp = d.h ? d.pp || null : null;
+    out.pi = d.h ? d.pi || null : null; // שלב 3: ייבוא המבצעים האחרון (מספרים בלבד)
+    out.piDry = !(c.exists && c.get('promoInDry') === false); // שלב 3: ריצה יבשה (ברירת מחדל: כן)
+    out.piAll = !(c.exists && c.get('promoInAll') === false); // מבצע מיובא גם מחוץ לקופה (ברירת מחדל: כן – החלטת בעל העסק 17.12.2026)
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
   }
@@ -301,6 +305,20 @@ async function cxBotTok(w, input) {
     });
     logger.info('cxBotTok: promoAuto', { biz: w.bizId, on: input.on });
     return { ok: true, pauto: pqAuto((await ref2.get()).data()) };
+  }
+  // שלב 3: ייבוא מבצעים מכספית – ריצה יבשה (on:true, ברירת מחדל: רק סופר) או כתיבה (on:false). מנהל בלבד (mgrW)
+  if (input.op === 'promoInDry') {
+    if (typeof input.on !== 'boolean') throw bad('bad-on', 'ערך לא תקין');
+    await T.tdb().doc(CX.CFG).set({ promoInDry: input.on, promoInDryBy: { at: Date.now(), by: w.uid } }, { merge: true });
+    logger.info('cxBotTok: promoInDry', { biz: w.bizId, on: input.on });
+    return { ok: true, piDry: input.on };
+  }
+  // סבב בדיקה 1 (החלטת בעל העסק 17.12.2026): מבצע מיובא חל בכל המקומות (ברירת מחדל); on:false – רק בקופה (מתג חירום) (lib/promo-read.js). מנהל בלבד
+  if (input.op === 'promoInAll') {
+    if (typeof input.on !== 'boolean') throw bad('bad-on', 'ערך לא תקין');
+    await T.tdb().doc(CX.CFG).set({ promoInAll: input.on, promoInAllBy: { at: Date.now(), by: w.uid } }, { merge: true });
+    logger.info('cxBotTok: promoInAll', { biz: w.bizId, on: input.on });
+    return { ok: true, piAll: input.on };
   }
   throw bad('bad-op', 'פעולה לא מוכרת');
 }
@@ -520,12 +538,22 @@ const OPF = {
       }
       return stop && stop.rec ? { aid } : {}; // aid בתשובה = השרת רשם את האזעקה והתריע (התוסף מסמן sent רק כך); full → בלי aid, התוסף ינסה שוב
     }
+    // שלב 3: סיום ייבוא המבצעים מכספית – מספרים בלבד (בלי שמות, בלי סכומים) → pi ב-private/cxbot (כרטיס "רובוט")
+    if (b.kind === 'promoIn') {
+      O.onlyKeys(b, ['run', 'kind', 'st', 'c', 'n', 'dry']);
+      if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || !['ok', 'fail', 'alarm', 'part'].includes(b.st) || (b.c !== undefined && (typeof b.c !== 'string' || !TF_C.test(b.c))) || (b.dry !== undefined && typeof b.dry !== 'boolean')) throw bad('bad-report', 'דיווח לא תקין');
+      const nn = b.n && typeof b.n === 'object' && !Array.isArray(b.n) ? b.n : {};
+      const n = {}; for (const k of PI_N.concat(['tot', 'err', 'drop'])) if (Number.isInteger(nn[k]) && nn[k] >= 0) n[k] = Math.min(nn[k], 100000);
+      await priv(w.bizId, 'cxbot').set({ pi: Object.assign({ at: x.now, st: b.st, run: b.run, n }, b.c ? { c: b.c } : {}, b.dry !== undefined ? { dry: b.dry } : {}) }, { merge: true });
+      return {};
+    }
     if (b.kind !== 'run') throw bad('bad-kind', 'סוג דיווח לא תקין');
     // דיווח ריצה שנכשל (קלט פגום, תקלה) – המנעול של הרובוט משתחרר בכל זאת
     try { return await reportRun(w, b, x, o); } catch (er) { await CX.lockFree(w.bizId, 'bot:' + x.dev.id).catch(() => {}); throw er; }
   },
   promoQ: (w, b, x) => promoQ(w, b, x),
   promoMark: (w, b, x) => promoMark(w, b, x),
+  promoIn: (w, b, x) => promoIn(w, b, x), // שלב 3: ייבוא מבצעים מכספית
   // לקוחות הקפה (24.11): תמונת יתרות – אימות ושמירה ב-hk-import.js. קצב בטרנזקציה, לפני כל כתיבה
   async hkSnap(w, b, x) {
     O.onlyKeys(b, ['run', 'day', 'rows']);
@@ -554,7 +582,7 @@ const OPF = {
 //   רישום p ישן מ-PQ_STALE (קריסה / שחרור שנכשל): לא נספר ב-max, man why:'stale', ואם הוא מהמחשב הזה – גם cl (עד PQ_CL): התוסף רק מחפש את השם
 //   בכספית – נמצא אחד → d (rc), לא → m (rc). רישום m → man why:'check'. מנהל משחרר p ישן / m מהאפליקציה (cxBotTok op:'promoRel' → x).
 //   רישום p צעיר מ-PQ_STALE – ריצה אחרת באמצע: busy, לא נוגעים.
-// promoMark { id, st, run, nm?, rc? } – cxPromo/{id} { st:'p'|'d'|'x'|'m', nm, at, run, dev, pu, done?, rel? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות).
+// promoMark { id, st, run, nm?, rc?, xid? (שלב 3 – רק עם d) } – cxPromo/{id} { st:'p'|'d'|'x'|'m', nm, at, run, dev, pu, done?, rel? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות).
 //   run חובה. p = לפני "שמור מבצע": רק אם אין רישום או שוחרר, המבצע cx:'q', חדש (crAt ≥ promoCut) ומתאים לסוג 1; אחרת לא שומרים.
 //   d = נשמר ואומת (N+1 ונמצא בשם) → promo.cx = 'ok' (נערך מאז p → 'ed'). x = שחרור – רק כשבטוח שלא נלחץ "שמור מבצע".
 //   d / x – רק אותה ריצה ואותו מחשב כמו p (promo-not-owner). חריג: rc:true (בדיקת קריסה) – אותו מחשב, ו-p ישן מ-PQ_STALE; רק d או m.
@@ -623,6 +651,7 @@ async function pqAlerted(db, aid) {
 // מבצע (נתוני promo) → { x } (מוכן למילוי בכספית) | { why } (טיפול ידני) | { off } (כבוי / הסתיים – לא עכשיו). codes: [קוד כספית לכל pid, '' = לא ידוע]
 function pqPlan(id, p, today, codes) {
   const nm = typeof p.n === 'string' ? p.n.replace(/\s+/g, ' ').trim() : '';
+  if (p.src === 'cx') return { why: 'cx' }; // שלב 3: מבצע שיובא מכספית – לעולם לא חוזר לכספית
   if (!PQ_T.includes(p.type)) return { why: 'type' };
   if (p.on !== true) return { off: 'off' };
   for (const k of ['from', 'to']) if (p[k] != null && p[k] !== '' && !(typeof p[k] === 'string' && CX.DATE_RE.test(p[k]))) return { why: 'dates' };
@@ -685,7 +714,8 @@ async function promoQ(w, b, x) {
   // כל cx:'q' (עד PQ_READ), ובנוסף החדשים ביותר שנוצרו אחרי promoCut – כדי שמבצעים ישנים רבים לא ידחקו מבצע חדש מחוץ לקריאה
   const [g1, g2] = await Promise.all([db.collection('promo').where('cx', '==', 'q').limit(PQ_READ).get(), db.collection('promo').where('crAt', '>=', cut).orderBy('crAt', 'desc').limit(PQ_READ).get()]);
   const seen = new Set(), docs = [];
-  for (const s of g1.docs.concat(g2.docs)) if (!seen.has(s.id) && s.get('cx') === 'q' && (!ids || ids.has(s.id))) { seen.add(s.id); docs.push(s); }
+  // שלב 3: מבצע שיובא מכספית (src:'cx') לא נכנס לתור בכלל – גם אם מישהו סימן אותו cx:'q'
+  for (const s of g1.docs.concat(g2.docs)) if (!seen.has(s.id) && s.get('cx') === 'q' && s.get('src') !== 'cx' && (!ids || ids.has(s.id))) { seen.add(s.id); docs.push(s); }
   docs.sort((a, c) => (a.get('at') || 0) - (c.get('at') || 0) || a.id.localeCompare(c.id)); // הישן קודם
   const ms = docs.length ? await db.getAll(...docs.map((s) => db.doc('cxPromo/' + s.id))) : [];
   const out = { list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: docs.length, auto: auto.on, pauto: auto };
@@ -716,8 +746,10 @@ async function promoQ(w, b, x) {
   return out;
 }
 async function promoMark(w, b, x) {
-  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc', 'auto']);
+  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc', 'auto', 'xid']);
   if (typeof b.id !== 'string' || !PQ_RE.test(b.id) || !['p', 'd', 'x', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
+  // שלב 3 (תוסף 0.1.58): xid – מזהה המבצע בכספית (השורה שנמצאה בשם אחרי השמירה), רק עם d; לא חובה. נשמר ב-cxPromo/{id}.xid – הקישור של promoIn (piLink)
+  if (b.xid !== undefined && (b.st !== 'd' || typeof b.xid !== 'string' || !XM.XID_RE.test(b.xid))) throw bad('bad-mark', 'סימון לא תקין');
   if (b.auto !== undefined && (b.auto !== true || b.st !== 'p')) throw bad('bad-mark', 'סימון לא תקין');
   if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || (b.rc !== undefined && b.rc !== true)) throw bad('bad-mark', 'סימון לא תקין');
   if (b.rc && !['d', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
@@ -728,6 +760,7 @@ async function promoMark(w, b, x) {
     const md = m.exists ? m.data() || {} : null;
     if (!p.exists) throw new HttpsError('not-found', 'המבצע לא נמצא', { reason: 'no-promo' });
     if (b.st === 'p') {
+      if (p.get('src') === 'cx') throw pre('promo-ro', 'מבצע שיובא מכספית – לא מועבר בחזרה לכספית'); // שלב 3
       if (md && md.st !== 'x') throw pre('promo-claimed', 'המבצע כבר בתהליך העברה או הועבר');
       if (p.get('cx') !== 'q') throw pre('promo-not-q', 'המבצע לא ממתין לכספית');
       const pd = p.data() || {};
@@ -740,12 +773,12 @@ async function promoMark(w, b, x) {
       tx.set(mref, { st: 'p', nm: str(b.nm, 80), at: x.now, run: b.run, dev: x.dev.id, pu: p.get('upd') || 0 });
       return { st: 'p' };
     }
-    if (b.st === 'd' && md && md.st === 'd') return { st: 'd', dup: true };
+    if (b.st === 'd' && md && md.st === 'd') { if (b.xid && !md.xid) tx.update(mref, { xid: b.xid }); return { st: 'd', dup: true }; } // שלב 3: d חוזר – משלים xid חסר (לא מחליף)
     if (!md || md.st !== 'p') throw pre('promo-not-claimed', b.st === 'x' ? 'אין מה לשחרר' : 'המבצע לא סומן לפני השמירה');
     const own = b.rc ? md.dev === x.dev.id && pqStale(md, x.now) : md.run === b.run && md.dev === x.dev.id;
     if (!own) throw pre('promo-not-owner', 'הרישום שייך לריצה או למחשב אחר');
     if (b.st === 'd') {
-      tx.update(mref, Object.assign({ st: 'd', done: x.now, drun: b.run }, b.rc ? { rc: true } : {}));
+      tx.update(mref, Object.assign({ st: 'd', done: x.now, drun: b.run }, b.rc ? { rc: true } : {}, b.xid ? { xid: b.xid } : {}));
       if (p.get('cx') === 'q') tx.update(pref, (p.get('upd') || 0) === (md.pu || 0) ? { cx: 'ok', cxAt: x.now } : { cx: 'ed', cxAt: x.now }); // נערך מאז p → "שונה אחרי ההעברה"
       return { st: 'd' };
     }
@@ -770,6 +803,171 @@ async function promoRel(w, id, now) {
 async function promoStuck(db, now) {
   const g = await db.collection('cxPromo').where('st', 'in', ['p', 'm']).limit(50).get();
   return g.docs.map((s) => ({ id: s.id, nm: str(s.get('nm'), 80), st: s.get('st'), at: s.get('at') || 0 })).filter((r) => r.st === 'm' || pqStale(r, now)).slice(0, 20);
+}
+// ---------- שלב 3 (17.12.2026): ייבוא מבצעים מכספית – cxBot op:'promoIn' (חוזה: docs/caspit-handoff.md "שלב 3 – ייבוא מבצעים") ----------
+// { run, items:[עד PI_MAX מבצעים – lib/cx-promo-map.js clean], snap?:{ ids:[כל מזהי המבצעים ברשימה], tot, full } } → { dry, n:{…} } (מספרים בלבד).
+//   ריצה יבשה (cxcfg/main.promoInDry – ברירת מחדל: פועלת, כל ערך חוץ מ-false): השרת רק סופר ולא כותב כלום (לא promo, לא cxPromoX, לא cxPromo).
+//   לכל מבצע – טרנזקציה אחת: cxPromoX/{xid} (אוסף שרת חדש) { imp?, app?, lnk?, h, seen, on, nf?, nfRun?, gone?, chg? } + promo/cx_<xid> (מזהה קבוע – בלי כפילות).
+//   קישור למבצע שנוצר באפליקציה (cxPromo – העברה לכספית): cxPromoX.app, או cxPromo עם xid זהה, או – פעם אחת, כשאין עדיין cxPromoX –
+//     cxPromo במצב d עם שם זהה בדיוק, רק כשההתאמה יחידה ו-cxPromo הזה לא מקושר כבר. אז לא יוצרים cx_<xid> ולא נוגעים במבצע של האפליקציה;
+//     טביעה שהשתנתה → רק cxPromoX.chg ("שונה בכספית"). כמה התאמות בשם → amb: לא מקשרים ולא מייבאים (בדיקה ידנית), נבדק שוב בכל ריצה.
+//   דריסה: רק רשומה עם src:'cx'. promo/cx_<xid> קיים בלי src:'cx' → conf, בלי כתיבה. רשומה מיובאת – בלי crAt ובלי cx:'q' (לא חוזרת לכספית).
+//   לא פעיל / הסתיים ולא יובא קודם → off (לא מייבאים). יובא קודם → מתעדכן (on:false).
+//   snap.full (ids.length === tot): מבצע שיובא / קושר ולא הופיע – nf+1 (פעם אחת לכל run); בשתי ריצות מלאות רצופות → gone + on:false (רק cx_<xid>;
+//     מבצע של האפליקציה – רק cxPromoX.gone). אף פעם לא מוחקים. הופיע שוב → nf / gone מתאפסים (on חוזר לערך האחרון שחושב). snap לא מלא → כלום.
+const PI_MAX = 25, PI_IDS = 3000, PI_PAGE = 1000, PI_SCAN = 20000;
+const PI_N = ['new', 'upd', 'same', 'link', 'chg', 'ro', 'miss', 'off', 'amb', 'conf', 'gone', 'back', 'nf'];
+const piZero = () => Object.fromEntries(PI_N.map((k) => [k, 0]));
+// התאמת מוצרים לכל המבצעים במנה (קריאות בלבד): קוד פריט בכספית → prod.cx + cxItem חי (לא nw / old); אחרת ברקוד → prod.barcode / bcx.
+//   שני מוצרים לאותו קוד / ברקוד → לא מותאם. → Map xid → { pids, miss:[קוד (או ברקוד) שלא הותאם] }
+async function piMatch(db, list) {
+  const codes = [...new Set(list.flatMap((c) => c.it.map((e) => e.c).filter(Boolean)))];
+  const bcs = [...new Set(list.flatMap((c) => c.it.map((e) => e.b).filter(Boolean)))];
+  const ch = (a) => { const o = []; for (let i = 0; i < a.length; i += 30) o.push(a.slice(i, i + 30)); return o; };
+  const byCode = new Map(), byBc = new Map();
+  const add = (m, k, id) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
+  for (const part of ch(codes)) for (const s of (await db.collection('prod').where('cx', 'in', part).get()).docs) add(byCode, s.get('cx'), s.id);
+  const xs = codes.length ? await db.getAll(...codes.map((c) => db.doc('cxItem/' + c))) : [];
+  const live = new Set(xs.filter((s) => s.exists && !s.get('nw') && !s.get('old')).map((s) => s.id));
+  for (const part of ch(bcs)) {
+    const [g1, g2] = await Promise.all([db.collection('prod').where('barcode', 'in', part).get(), db.collection('prod').where('bcx', 'array-contains-any', part).get()]);
+    for (const s of g1.docs) add(byBc, String(s.get('barcode')), s.id);
+    for (const s of g2.docs) for (const b of (Array.isArray(s.get('bcx')) ? s.get('bcx') : [])) if (part.includes(b)) add(byBc, b, s.id);
+  }
+  const one = (m, k) => { const v = m.get(k); return v && v.size === 1 ? [...v][0] : ''; };
+  const out = new Map();
+  for (const c of list) {
+    const pids = [], miss = [];
+    for (const e of c.it) {
+      const pid = (e.c && live.has(e.c) && one(byCode, e.c)) || (e.b && one(byBc, e.b)) || '';
+      if (pid) pids.push(pid); else miss.push(e.c || e.b);
+    }
+    out.set(c.xid, { pids, miss });
+  }
+  return out;
+}
+// קישור למבצע שנוצר באפליקציה (רק כשאין עדיין cxPromoX): → { app, how:'xid'|'name' } | { amb:true } | null
+async function piLink(tx, db, c) {
+  const g = await tx.get(db.collection('cxPromo').where('xid', '==', c.xid).limit(2));
+  if (g.size === 1) return { app: g.docs[0].id, how: 'xid' };
+  if (g.size > 1) return { amb: true };
+  if (!c.nm) return null;
+  // סבב בדיקה 1: כל מצב, לא רק d – מבצע מהאפליקציה בשם הזה שההעברה שלו תקועה (p, גם צעיר) או ממתינה לבדיקה (m) כנראה כבר נוצר בכספית:
+  //   ספק (amb) – לא מייבאים, ונבדק שוב בריצה הבאה (אחרת – כפילות קבועה). x (שוחרר, לא נוצר) – לא נחשב
+  const n = await tx.get(db.collection('cxPromo').where('nm', '==', c.nm).limit(10));
+  const live = n.docs.filter((s) => s.get('st') !== 'x');
+  if (n.size >= 10 || live.some((s) => s.get('st') !== 'd')) return live.length || n.size >= 10 ? { amb: true } : null;
+  const free = live.filter((s) => !s.get('xid'));
+  if (!free.length) return null;
+  if (free.length > 1 || live.length > free.length) return { amb: true }; // ספק – לא מקשרים, לא יוצרים
+  const used = await tx.get(db.collection('cxPromoX').where('app', '==', free[0].id).limit(1));
+  return used.size ? { amb: true } : { app: free[0].id, how: 'name' };
+}
+async function piOne(db, c, today, m, now, dry, uid) {
+  const xref = db.doc('cxPromoX/' + c.xid), pref = db.doc('promo/cx_' + c.xid);
+  const r = XM.build(c, today, m);
+  return db.runTransaction(async (tx) => {
+    const [xs, ps] = await tx.getAll(xref, pref);
+    const X = xs.exists ? xs.data() || {} : null;
+    const back = X && (X.gone || X.nf) ? { nf: 0, nfRun: FieldValue.delete(), gone: FieldValue.delete() } : {};
+    let link = X && typeof X.app === 'string' && X.app ? { app: X.app } : null;
+    if (!X && r.skip && !ps.exists) return { k: 'off' }; // סבב בדיקה 1: לא פעיל / הסתיים ולא יובא – בלי קישור (לא "תופס" את מבצע האפליקציה בשם הזה)
+    if (!X) {
+      link = await piLink(tx, db, c);
+      if (link && link.amb) return { k: 'amb' };
+    }
+    if (link) { // מבצע של האפליקציה – לא נוגעים בו
+      const k = !X ? 'link' : X.h !== r.h ? 'chg' : 'same';
+      if (!dry) {
+        tx.set(xref, Object.assign({ app: link.app, h: r.h, seen: now }, !X ? { lnk: link.how, lAt: now } : {}, k === 'chg' ? { chg: now } : {}, back), { merge: true });
+        if (link.how === 'name') tx.update(db.doc('cxPromo/' + link.app), { xid: c.xid });
+      }
+      return { k };
+    }
+    if (ps.exists && ps.get('src') !== 'cx') return { k: 'conf' }; // לעולם לא דורסים רשומה שאינה מיובאת
+    if (!ps.exists && !(X && X.imp) && r.skip) return { k: 'off' };
+    const old = ps.exists ? ps.data() || {} : null;
+    const k = !old ? 'new' : X && X.h === r.h && !old.gone ? 'same' : 'upd';
+    if (!dry) {
+      if (k !== 'same') tx.set(pref, Object.assign({}, r.doc, { at: (old && old.at) || now, xAt: now, upd: now, by: uid }));
+      tx.set(xref, Object.assign({ imp: true, h: r.h, seen: now, on: r.on }, back), { merge: true });
+    }
+    return { k, ro: r.ro, miss: r.miss > 0 };
+  });
+}
+// snap מלא: מעבר על כל cxPromoX (בעמודים) – nf / gone / חזרה
+async function piSnap(db, snap, run, now, dry, n) {
+  const ids = new Set(snap.ids);
+  for (let last = null, seen = 0; seen < PI_SCAN;) {
+    let q = db.collection('cxPromoX').orderBy(FieldPath.documentId()).limit(PI_PAGE);
+    if (last) q = q.startAfter(last);
+    const g = await q.get();
+    seen += g.size;
+    for (const s of g.docs) {
+      const d = s.data() || {}, here = ids.has(s.id);
+      if (!d.imp && !d.app) continue;
+      if (here ? !(d.nf || d.gone) : d.gone || d.nfRun === run) continue;
+      const k = here ? 'back' : (d.nf || 0) + 1 >= 2 ? 'gone' : 'nf';
+      n[k]++;
+      if (dry) continue;
+      const xref = s.ref, pref = db.doc('promo/cx_' + s.id);
+      await db.runTransaction(async (tx) => {
+        const [x2, p2] = await tx.getAll(xref, pref);
+        const X = x2.exists ? x2.data() || {} : null;
+        if (!X) return;
+        const mine = X.imp && p2.exists && p2.get('src') === 'cx';
+        if (k === 'back') {
+          tx.update(xref, { nf: 0, nfRun: FieldValue.delete(), gone: FieldValue.delete() });
+          if (X.gone && mine && p2.get('gone')) tx.update(pref, { gone: FieldValue.delete(), on: X.on === true, upd: now });
+          return;
+        }
+        if (X.gone || X.nfRun === run) return;
+        const nf = (X.nf || 0) + 1;
+        if (nf < 2) { tx.update(xref, { nf, nfRun: run }); return; }
+        tx.update(xref, { nf, nfRun: run, gone: now });
+        if (mine) tx.update(pref, { gone: now, on: false, upd: now }); // מבצע של האפליקציה – רק הסימון ב-cxPromoX
+      });
+    }
+    if (g.size < PI_PAGE) break;
+    last = g.docs[g.size - 1].id;
+    if (seen >= PI_SCAN) logger.warn('promoIn: snap scan cap', { n: seen, max: PI_SCAN }); // סבב בדיקה 1: תקרה – ביומן, מספרים בלבד
+  }
+}
+async function promoIn(w, b, x) {
+  O.onlyKeys(b, ['run', 'items', 'snap']);
+  if (typeof b.run !== 'string' || !SRUN_RE.test(b.run)) throw bad('bad-run', 'מזהה לא תקין');
+  if (!Array.isArray(b.items) || b.items.length > PI_MAX) throw bad('bad-items', 'מבצעים: עד ' + PI_MAX + ' במנה');
+  const list = [];
+  for (const it of b.items) { const r = XM.clean(it); if (r.err) throw bad('bad-items', 'מבצע לא תקין: ' + r.err); list.push(r.c); }
+  if (new Set(list.map((c) => c.xid)).size !== list.length) throw bad('bad-items', 'מבצע כפול במנה');
+  let snap = null;
+  if (b.snap !== undefined) {
+    const sp = b.snap;
+    if (!sp || typeof sp !== 'object' || Array.isArray(sp) || Object.keys(sp).some((k) => !['ids', 'tot', 'full'].includes(k))) throw bad('bad-snap', 'רשימה לא תקינה');
+    if (!Array.isArray(sp.ids) || typeof sp.full !== 'boolean' || !Number.isInteger(sp.tot) || sp.tot < 0) throw bad('bad-snap', 'רשימה לא תקינה');
+    if (sp.ids.length > PI_IDS || sp.tot > PI_IDS) {
+      // סבב בדיקה 1: מעל התקרה – הרשימה לא נחשבת (בלי gone), אבל המבצעים שבמנה נקלטים. ביומן – מספרים בלבד
+      logger.warn('promoIn: snap over cap', { biz: w.bizId, n: sp.ids.length, tot: sp.tot, max: PI_IDS });
+    } else {
+      if (sp.ids.some((q) => typeof q !== 'string' || !XM.XID_RE.test(q)) || new Set(sp.ids).size !== sp.ids.length) throw bad('bad-snap', 'רשימה לא תקינה');
+      if (list.some((c) => !sp.ids.includes(c.xid))) throw bad('bad-snap', 'מבצע שלא ברשימה');
+      snap = sp;
+    }
+  }
+  if (!list.length && b.snap === undefined) throw bad('bad-items', 'אין מה לייבא');
+  const db = T.tdb(), today = ilDay(x.now), cfg = await db.doc(CX.CFG).get();
+  const dry = !(cfg.exists && cfg.get('promoInDry') === false);
+  const n = piZero(), mm = list.length ? await piMatch(db, list) : new Map();
+  n.drop = list.reduce((t, c) => t + c.drop, 0); // ערכים פגומים בשורות פריט שנזרקו (ברקוד קצר / עם אותיות…)
+  for (const c of list) {
+    const r = await piOne(db, c, today, mm.get(c.xid), x.now, dry, w.uid);
+    n[r.k]++;
+    if (r.ro) n.ro++;
+    if (r.miss) n.miss++;
+  }
+  const full = !!(snap && snap.full && snap.ids.length === snap.tot);
+  if (full) await piSnap(db, snap, b.run, x.now, dry, n);
+  return { dry, n, full };
 }
 // מכירות היום (חלקי): רק היום, משעה 07:00 ולא בשבת וחג, חלק אחד. בלי cxRun, בלי מלאי, בלי sd – caspit.js cxPartial
 async function uploadToday(w, b, x) {
@@ -1124,4 +1322,4 @@ exports.cxBotWatch = onSchedule({ region: LEGACY_REGION, schedule: 'every 60 min
   if (Object.values(r).some((x) => x && (x.length || x.error))) logger.info('cxBotWatch', r);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, pqNew, pqAuto, addYear, PQ_MAX, PQ_CL, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, ipBlocked, ipFail, EXT_ORIGIN, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { promoIn, piMatch, PI_MAX, pqPlan, pqNew, pqAuto, addYear, PQ_MAX, PQ_CL, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, ipBlocked, ipFail, EXT_ORIGIN, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });

@@ -89,6 +89,7 @@ async function run(browser, vp, label, station) {
   await enter();
   await page.setInputFiles('input[data-c=edbImg]:not([capture])', { name: 'menorah.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await photo(page, 0), 'base64') });
   await page.waitForFunction(() => EdbPrint.S.img && EdbPrint.S.st === 2, null, { timeout: 15000 }); await H.settle(page, 600);
+  await page.evaluate(() => { if (!document.querySelector('[data-a=edbLay]')) ACT.edbSec({ dataset: { v: 'lay' } }); }); await H.settle(page, 400); // 11.12.2026: "פריסה" נפתחת בלחיצה
   await page.click('[data-a=edbLay][data-v=c24]'); await H.settle(page, 600);
   const L = await page.evaluate(() => ({ k: EdbPrint.S.k, n: EdbPrint.lay().n }));
   check(T + 'פריסת 24 עיגולים', L.k === 'c24' && L.n === 24, L);

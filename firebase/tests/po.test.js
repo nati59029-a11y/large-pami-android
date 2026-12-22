@@ -179,6 +179,21 @@ describe('הזמנת רכש – קליטת סחורה', () => {
   });
 });
 
+describe('הזמנת רכש מאליאקספרס – יחידות בהחזרה', () => {
+  it('poGet מחזיר rt לפי ext.li (נדחתה לא נספרת; nc – רק "לא הגיע" / "חסר בחבילה"); הזמנה רגילה – בלי rt; ההזמנה השמורה לא משתנה', async () => {
+    const id = (await ok(mk())).id;
+    assert.equal((await ok(call('poGet', E1, { id }))).rt, undefined);
+    const r = (i, qty, why, st) => ({ k: 'k' + rid(), i, qty, why, st: st || 'open' });
+    await prep(async (d) => {
+      await d.doc(`b/${A}/po/${id}`).update({ ext: { src: 'aex', o: 'aexo1', li: [2, 0], lc: [1, 1] } });
+      await d.doc(`b/${A}/aexo/aexo1`).set({ ret: [r(2, 2, 'nar'), r(2, 1, 'dmg', 'sent'), r(2, 5, 'miss', 'rej'), r(0, 1, 'miss', 'cr'), r(0, 3, 'wrong'), r(1, 4, 'nar')] });
+    });
+    const before = await po(id);
+    assert.deepEqual((await ok(call('poGet', E1, { id }))).rt, { t: [3, 4], nc: [2, 1] });
+    assert.deepEqual(await po(id), before);
+  });
+});
+
 describe('הצעות להשלמת מלאי ורף מינימום', () => {
   it('מתחת לרף (סניף / כללי) או חוסר להזמנות פתוחות; כמות מומלצת פחות מה שכבר בהזמנת רכש פתוחה; ספקים ומחיר אחרון', async () => {
     await ok(call('poMin', E1, { pid: 'pB', br: 'br1', min: 12 }));
@@ -201,6 +216,23 @@ describe('הצעות להשלמת מלאי ורף מינימום', () => {
     assert.deepEqual(s.L.map((x) => [x.pid, x.rec]), [['pA', 3]]);
     await ok(call('poMin', E1, { pid: 'pB', br: 'br1', min: null }));
     assert.deepEqual((await prod('pB')).min, {});
+  });
+});
+
+// אליאקספרס סבב 1 שלב G1 (21.12.2026): קליטה שהחזירה את המלאי ל-≥ מינימום סוגרת התראת מלאי חסר פתוחה (lowq) – אחרי הקליטה, בלי להכשיל אותה
+describe('קליטה סוגרת התראת מלאי חסר (G1)', () => {
+  it('pA (יש 2, מינימום 5) – קליטת קרטון (4) ← 6 ≥ 5 ← done; pB (יש 10, מינימום 20) – 15 עדיין מתחת ← נשארת open; בלי התראה – לא נוצר מסמך', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/prod/pA`).set({ minQ: { br1: 5 } }, { merge: true });
+      await d.doc(`b/${A}/prod/pB`).set({ min: { '*': 20 } }, { merge: true });
+      for (const p of ['pA', 'pB']) await d.doc(`b/${A}/lowq/${p}_br1`).set({ pid: p, br: 'br1', n: p, q: 1, min: 5, st: 'open', at: 1, push: false });
+    });
+    const id = (await ok(mk())).id; await ok(call('poAct', MGR, { id, act: 'approve' }));
+    await ok(call('poRecv', E1, { id, reqId: rid(), lines: [{ i: 0, qty: 1 }, { i: 1, qty: 5 }] }));
+    const a = await get(`b/${A}/lowq/pA_br1`), b = await get(`b/${A}/lowq/pB_br1`);
+    assert.deepEqual([a.st, a.q, a.dBy], ['done', 6, 'poRecv']);
+    assert.equal(b.st, 'open');
+    assert.equal((await coll(`b/${A}/lowq`)).length, 2);
   });
 });
 

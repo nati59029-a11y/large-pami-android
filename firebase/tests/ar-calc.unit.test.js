@@ -12,6 +12,12 @@ describe('לקוח עסקי – חישובים טהורים (ar-calc)', () => {
     const b = fs.readFileSync(path.join(__dirname, '../functions/lib/ar-calc.js'), 'utf8');
     assert.equal(a, b);
   });
+  it('cpFor (21.12.2026): מחיר קבוע לפי צורת המכירה; מחיר ישן כללי – בשתי הצורות, ובמוצר cto רק בקרטון', () => {
+    const p = (r, f, cto) => { const x = AC.cpFor(r, f, cto); return x ? x.p : null; };
+    const R = [[{ p: 6 }, [6, 6, 6]], [{ p: 6, pf: 'ct' }, [6, null, null]], [{ pn: 9 }, [null, 9, 9]], [{ p: 6, pf: 'ct', pn: 9 }, [6, 9, 9]], [{ p: 6, pn: 9 }, [6, 9, 6]], [null, [null, null, null]]];
+    for (const [r, w] of R) assert.deepEqual(['ct', 'nc', ''].map((f) => p(r, f)), w, JSON.stringify(r));
+    assert.deepEqual([p({ p: 6 }, 'ct', true), p({ p: 6 }, 'nc', true)], [6, null]);
+  });
   it('מינימום פרטי (inc): עלות כוללת מע"מ × (1+X%), עיגול כלפי מעלה לאגורה', () => {
     assert.equal(AC.floorOf(10, 'inc', 18, 15), 11.5);
     assert.equal(AC.floorOf(10.01, 'inc', 18, 15), 11.52); // 11.5115 → 11.52
@@ -42,7 +48,9 @@ describe('לקוח עסקי – חישובים טהורים (ar-calc)', () => {
     assert.equal(AC.defPrice({ cp: 7, wp: 8, price: 11.8, vm: 'ex', vat: 18 }), 7);
     assert.equal(AC.defPrice({ wp: 8, price: 11.8, vm: 'ex', vat: 18 }), 8);
     assert.equal(AC.defPrice({ price: 11.8, vm: 'ex', vat: 18 }), 10);
-    assert.equal(AC.defPrice({ price: 10, vm: 'ex', vat: 18 }), 8.47);
+    assert.equal(AC.defPrice({ price: 10, vm: 'ex', vat: 18 }), 8.5); // 22.12.2026: 8.47 מעוגל למעלה, כמו מחיר סיטונאי
+    for (const [p, w] of [[9.9, 8.5], [6.9, 5.9], [4.9, 4.5], [15.9, 13.5], [12.9, 11], [0, 0]]) assert.equal(AC.defPrice({ price: p, vm: 'ex', vat: 18 }), w, String(p));
+    assert.equal(AC.defPrice({ wp: 8.39, price: 9.9, vm: 'ex', vat: 18 }), 8.39, 'סיטונאי שהוזן – לא משתנה');
     assert.equal(AC.defPrice({ wp: 8, price: 11.8, vm: 'inc', vat: 18 }), 11.8);
     assert.equal(AC.defPrice({ cp: 9, price: 11.8, vm: 'inc', vat: 18 }), 9);
   });

@@ -161,14 +161,14 @@ try{window.addEventListener('online',()=>later(1000));setInterval(()=>{if(qGet()
    (חזרה / מעבר לשונית – piEd כבר לא ב-NAV) = טיוטה אחרונה + piRelease. מעבר קדימה ממסך התמחור (למשל פתק מדף, שלב 6) לא משחרר.
    סיום = piFinish אחרי אישור (כמה מוצרים יעודכנו / ייווצרו / יחידות למלאי), מזהה בקשה קבוע לכניסה (ניסיון חוזר לא מכפיל).
    מימין בכל שורה – מה שזוהה (שם, ברקוד, כמות, במארז, בקרטון, עלות לפני מע"מ) + תגית ההתאמה; משמאל – מחיר לצרכן כולל מע"מ,
-   % רווח, סיטונאי לפני מע"מ ("מהמלאי" / "חושב אוטומטית"), "רק קרטונים סגורים", הדפסה (שלב 6). עסק עם מדף בלבד – בלי סיטונאי וקרטונים.
+   % רווח, סיטונאי לפני מע"מ ("מהמלאי" / "חושב אוטומטית"), הדפסה (שלב 6). "רק קרטונים סגורים" ירד ב-21.12.2026: קרטון הוא ברירת המחדל לסיטונאי, והבחירה בשורת ההזמנה. עסק עם מדף בלבד – בלי סיטונאי וקרטונים.
    כל החישובים – PricingCalc (אותו קוד כמו בשרת). */
 (function(){
 'use strict';
 if(typeof V==='undefined'||typeof ACT==='undefined'||typeof INP==='undefined'||!window.PI||typeof PricingCalc==='undefined')return;
 const PC=PricingCalc,PI=window.PI,LOCK_MS=30*60e3;
 const BC_RE=/^[0-9A-Za-z-]{3,30}$/,ID_OK=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(v);
-const KEYS=['n','bc','sku','qty','unit','pk','ct','cost','raw','chk','pid','nw','skip','price','wp','wpSrc','cto','nm','cat','sub','dn','dnN','up','rc','dk','dt','bg','bx'];/* rc/dk/dt/bg (15.12.2026): מבצעים בקנייה – pricing-deal.js, רק מול שרת שמכיר (dl) *//* dn/dnN/up (29.11.2026): מי הוריד את המחיר (כרטיס עובד במשכורות) / עלייה – "במודע" (ok) או "צריך זיכוי" (cr); השרת מחליט לפי העלות במלאי *//* cat/sub (26.11.2026) – קטגוריה ותת קטגוריה למוצר חדש; נשלחים רק כשהשרת מכיר אותם (e.cats) *//* nm – "שם במלאי" (שלב 2, 2026-11-14): שינוי שם; השם הקודם נשמר בשרת ככינוי */
+const KEYS=['n','bc','sku','qty','unit','pk','ct','cost','raw','chk','pid','nw','skip','price','wp','wpSrc','nm','cat','sub','dn','dnN','up','rc','dk','dt','bg','bx'];/* rc/dk/dt/bg (15.12.2026): מבצעים בקנייה – pricing-deal.js, רק מול שרת שמכיר (dl) *//* dn/dnN/up (29.11.2026): מי הוריד את המחיר (כרטיס עובד במשכורות) / עלייה – "במודע" (ok) או "צריך זיכוי" (cr); השרת מחליט לפי העלות במלאי *//* cat/sub (26.11.2026) – קטגוריה ותת קטגוריה למוצר חדש; נשלחים רק כשהשרת מכיר אותם (e.cats) *//* nm – "שם במלאי" (שלב 2, 2026-11-14): שינוי שם; השם הקודם נשמר בשרת ככינוי */
 const fnc=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return fnCall(n,d)};
 const rid=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return 'r'+[...a].map(x=>x.toString(36).padStart(2,'0')).join('').slice(0,22)};
 const r2=x=>Math.round(x*100)/100,r3=x=>Math.round(x*1000)/1000;
@@ -276,10 +276,10 @@ const cands=(e,i)=>{const m=e.M[i]||{},L=[];if(m.m&&m.k!=='pid')L.push(m.m);else
 const regL=l=>l&&l.dk!=='fix'&&l.rc!=null&&l.cost!=null&&l.rc>l.cost?l.rc:l&&l.cost;
 const reg=(e,i)=>{const l=e.L[i];if(!e.dl||!l||l.cost==null)return regL(l);try{const p=PC.dealPlan(e.L).L[i];return p?p.reg:l.cost}catch(x){return l.cost}};PI.reg=reg;
 function autoWp(e,l){if(!e.ord)return;if(l.wpSrc==='auto'||l.wp==null){const w=PC.wsDefault(e.dl?(e.L&&e.L.indexOf(l)>=0?reg(e,e.L.indexOf(l)):regL(l)):l.cost);if(w!=null){l.wp=w;l.wpSrc='auto'}else if(l.wpSrc==='auto'){delete l.wp;delete l.wpSrc}}}
-/* קישור למוצר: ממלא מהמלאי מה שעוד לא הוזן (מחיר לצרכן, סיטונאי אם חושב אוטומטית, "קרטונים סגורים") */
+/* קישור למוצר: ממלא מהמלאי מה שעוד לא הוזן (מחיר לצרכן, סיטונאי אם חושב אוטומטית) */
 function link(e,i,p){const l=e.L[i];l.pid=p.pid;delete l.nw;
  if(l.price==null&&p.price!=null)l.price=p.price;
- if(e.ord){if((l.wp==null||l.wpSrc==='auto')&&p.wp!=null){l.wp=p.wp;l.wpSrc='stock'}if(l.cto==null&&typeof p.cto==='boolean')l.cto=p.cto}}
+ if(e.ord){if((l.wp==null||l.wpSrc==='auto')&&p.wp!=null){l.wp=p.wp;l.wpSrc='stock'}}}
 function unlink(e,i){const l=e.L[i];delete l.pid;l.nw=true;if(l.wpSrc==='stock'){delete l.wp;l.wpSrc='auto';autoWp(e,l)}}
 /* שמות נוספים לאותו ספק (19.11.2026): בכרטיס הספק (s.al) אפשר לרשום שמות נוספים – למשל "פלאס" (השם בכספית) לספק "נטו".
    השרת משווה ספק לפי השם בלבד, ולכן מוצר עם אותו ברקוד שרשום על "פלאס" חוזר כ"קיים אצל ספק אחר" (k:'otherSup').
@@ -299,7 +299,7 @@ function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.
   e.S0[i]=m.m&&['bc','sku','name','al'].includes(m.k)?m.k:(m.k==='pid'?'pid':'');
   if(!l.pid&&!l.nw&&m.m&&['bc','sku','name','al'].includes(m.k)){link(e,i,m.m);delete l.cat;delete l.sub;if(m.k==='bc')AB.push(i)}/* הצעה – מקושרת כברירת מחדל; אפשר לבטל ("מוצר חדש") */
   else if(l.pid&&m.m&&m.m.pid===l.pid)link(e,i,m.m);
-  if(!e.ord){delete l.wp;delete l.wpSrc;delete l.cto;delete l.nm}else autoWp(e,l);
+  if(!e.ord){delete l.wp;delete l.wpSrc;delete l.nm}else autoWp(e,l);
   e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null});bcChk(e,AB);if(e.dl&&PI.dealInit){PI.dealInit(e);e.L.forEach(l=>autoWp(e,l))}}/* סבב 1, ליקוי 6: הסיטונאי האוטומטי מחושב שוב אחרי זיהוי המבצעים (עלות רגילה) *//* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
 /* 3.12.2026 (חשבונית פאלאס 1759372: שורת מגבונים קיבלה בסריקה את הברקוד של צלחת מרק ונכנסה למלאי שלה): בדיקת שיוך לפי ברקוד שנעשה עכשיו (AB).
    1. כמה שורות עם אותו ברקוד ושמות שונים – רק השורה שהכי דומה בשם למוצר נשארת מקושרת; השאר – "מוצר חדש" + "לבדיקה" (אפשר "קשר למוצר קיים").
@@ -313,8 +313,8 @@ function bcChk(e,AB){try{if(!AB.length)return;const K=window.ProdMatch?window.Pr
   if(G.length){const best=[i].concat(G).map(j=>[j,bcSim(e.L[j].n,m)]).sort((a,b)=>b[1]-a[1])[0][0];if(best!==i){unlink(e,i);l.chk=BCX;e.BK.add(i);continue}}
   if(bcSim(l.n,m)<0.35){l.chk=BCN;e.BK.add(i)}}}catch(x){}}
 /* השורות לשליחה (piDraft / piFinish): רק השדות שהשרת מכיר, בלי ערכים ריקים. עסק בלי הזמנות (מדף בלבד) – בלי כמות, מארז וקרטון (אין מלאי) */
-const NO_STOCK=['qty','pk','ct','wp','wpSrc','cto','nm'];
-function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||(l.pid&&!e.pcat)))continue;if((k==='dn'||k==='dnN'||k==='up')&&(!e.sv||!e.ord||!l.pid))continue;if((k==='rc'||k==='dk'||k==='dt'||k==='bg'||k==='bx')&&!e.dl)continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}if(k==='cto'){if(e.ord&&typeof v==='boolean')o[k]=v;continue}
+const NO_STOCK=['qty','pk','ct','wp','wpSrc','nm'];
+function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||(l.pid&&!e.pcat)))continue;if((k==='dn'||k==='dnN'||k==='up')&&(!e.sv||!e.ord||!l.pid))continue;if((k==='rc'||k==='dk'||k==='dt'||k==='bg'||k==='bx')&&!e.dl)continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}
   if((k==='wp'||k==='wpSrc')&&!e.ord)continue;if(k==='bc'&&!BC_RE.test(v))continue;o[k]=v}if(!o.n)o.n='';if(e.ord&&o.qty==null)o.qty=0;return o})}
 PI.out=()=>E?out(E):null;
 async function start(id){const e={id,rq:rid(),busy:1};E=e;
@@ -389,8 +389,7 @@ function lineH(e,l,i){const dis=e.lost?' disabled':'',p=prodOf(e,i);
   <div class="g3">${fld('במארז',i,'pk',l.pk,`inputmode="numeric"${p&&p.pk?` placeholder="${esc(String(p.pk))}"`:''}`)}${fld('מארזים בקרטון',i,'ct',l.ct,`inputmode="numeric"${p&&p.ct?` placeholder="${esc(String(p.ct))}"`:''}`)}${fld('עלות לפני מע"מ',i,'cost',l.cost,'inputmode="decimal"')}</div>`}
   ${catH(e,l,i)}<span id="pic${i}">${cchH(e,i)}</span>${e.dl&&PI.dealH?`<div id="pid${i}">${PI.dealH(e,l,i)}</div>`:''}${l.raw?`<small class="sm">בחשבונית: ${esc(l.raw)}</small>`:''}</div>`;
  const R=`<div class="pr">${fld('מחיר לצרכן כולל מע"מ',i,'price',l.price,'inputmode="decimal"')}<b class="mg" id="pim${i}">${mgH(e,i)}</b>
-  ${e.ord?`${fld('מחיר סיטונאי לפני מע"מ',i,'wp',l.wp,'inputmode="decimal"')}<small class="sm" id="pis${i}" style="margin-top:-4px;margin-bottom:6px">${wsrc(l)}</small>
-  <label class="cb"><input type="checkbox" data-c="piCto" data-x="${i}"${l.cto?' checked':''}${dis}>רק קרטונים סגורים</label>`:''}
+  ${e.ord?`${fld('מחיר סיטונאי לפני מע"מ',i,'wp',l.wp,'inputmode="decimal"')}<small class="sm" id="pis${i}" style="margin-top:-4px;margin-bottom:6px">${wsrc(l)}</small>`:''}
   ${shelfOk()?`<div class="bt"><button type="button" class="btn g s" data-a="piPrP" data-x="${i}"${dis}>הדפס מחיר</button><button type="button" class="btn g s" data-a="piPrS" data-x="${i}"${dis}>הדפס מבצע</button></div>`:''}${e.pro&&PI.proH?PI.proH(e,l,i):''}</div>`;
  return`<div class="pil${l.chk?' ck':''}" id="pil${i}">${L}${R}</div>`}
 /* שורה שדילגו עליה (פיקדון, דמי משלוח…): מעומעמת, עם "החזר". לא נספרת בסיום, לא נוצר ממנה מוצר ולא נוספת כמות (skip בשרת) */
@@ -427,7 +426,6 @@ INP.piF=el=>{if(!E||!E.L||E.lost)return;const i=+el.dataset.x,k=el.dataset.k,l=E
  el.classList.toggle('bad',!ok);upd(i);if(ok)dirty()};
 CHG.piDn=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;const v=String(el.value||'');if(v&&ID_OK(v)){l.dn=v;const x=emps().find(y=>y.id===v);if(x&&x.name)l.dnN=String(x.name).slice(0,60)}else{delete l.dn;delete l.dnN}dirty()};
 CHG.piUp=el=>{if(!E||!E.L||E.lost)return;const i=+el.dataset.x,l=E.L[i];if(!l)return;l.up=el.value==='cr'?'cr':'ok';const w=document.getElementById('piu'+i);if(w)w.classList.remove('need');dirty()};
-CHG.piCto=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;l.cto=!!el.checked;dirty()};
 ACT.piSkip=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;if(el.dataset.v==='1')l.skip=true;else delete l.skip;dirty();rerender()};
 ACT.piUnl=el=>{if(!E||E.lost)return;const i=+el.dataset.x;if(!E.L[i])return;unlink(E,i);dirty();rerender()};
 ACT.piLnk=el=>{if(!E||E.lost)return;const i=+el.dataset.x,C=cands(E,i);if(!C.length)return;

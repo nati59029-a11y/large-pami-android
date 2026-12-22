@@ -23,7 +23,7 @@ const near = (c, hex) => { const v = [1, 3, 5].map((k) => parseInt(hex.slice(k, 
 // מרכזי 4 התאים (רשת 2×2 בתוך השוליים של 5 מ"מ) ונקודה ברווח שבאמצע הדף
 const Q4 = [[55, 77], [155, 77], [55, 220], [155, 220]], MID = [105, 148.5];
 (async () => {
-  const browser = await require('playwright').chromium.launch();
+  const browser = await H.launch(); // 17.12.2026: כמו שאר הבדיקות – הדפדפן המותקן ב-CI
   const { page } = await H.newPage(browser, www, cfg, [], 'edbcg');
   const errs = []; page.on('pageerror', (e) => errs.push(String(e.message || e)));
   await page.setViewportSize({ width: 360, height: 760 });

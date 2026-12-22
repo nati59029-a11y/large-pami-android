@@ -27,7 +27,7 @@ async function caspitRoute(route) {
   return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<html><body>POS</body></html>' });
 }
 const store = () => sw.evaluate(() => chrome.storage.local.get(null));
-const ls = (o) => page.evaluate((x) => { for (const k of ['agWRows', 'agWSaved', 'agWFail', 'agWSaveN', 'agWAddOpen', 'agWSel', 'attHits', 'agWCodeCol']) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agW', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, o || {});
+const ls = (o) => page.evaluate((x) => { for (const k of ['agWRows', 'agWSaved', 'agWFail', 'agWSaveN', 'agWAddOpen', 'agWSel', 'attHits', 'agWCodeCol', 'agWNoId']) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agW', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, o || {});
 const lsGet = () => page.evaluate(() => ({ rows: JSON.parse(localStorage.getItem('agWRows') || 'null'), saved: JSON.parse(localStorage.getItem('agWSaved') || '[]'), hits: localStorage.getItem('attHits') || '' }));
 const today = new Date(), pad = (n) => String(n).padStart(2, '0');
 const dmy = (d) => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
@@ -84,6 +84,11 @@ test('0.1.31 הצלחה: שני מבצעים נשמרו – ערכים מלאי�
   assert.ok(!BAD.test(L.hits), L.hits);
   const rp = srv.ops('report').at(-1);
   assert.deepEqual([rp.kind, rp.st, rp.n.ok], ['promo', 'ok', 2]);
+  // 0.1.58 (שלב 3): d עם מזהה המבצע בכספית – עמודת "מזהה" בשורה שנמצאה בשם אחרי השמירה
+  const xid = (n) => String(L.rows.find((r) => r[1] === n)[0]);
+  assert.deepEqual(srv.ops('promoMark').filter((m) => m.st === 'd' && m.run === st.run).map((m) => [m.id, m.xid]), [['pA', xid(P1.n)], ['pB', xid(P2.n)]]);
+  assert.deepEqual(st.recs.map((r) => r.xid), [xid(P1.n), xid(P2.n)]);
+  assert.ok(srv.ops('promoMark').filter((m) => m.st === 'p').every((m) => m.xid === undefined), 'xid רק עם d');
   // ריצה שנייה: הכול כבר הועבר → אין מה לעשות, בלי שום בקשה לכספית
   const s2 = await push([P1, P2], { pm: { pA: 'd', pB: 'd' } });
   assert.equal(s2.st, 'none'); assert.deepEqual(posts, []);
@@ -179,6 +184,27 @@ test('0.1.31 קריסה בין השמירה לסימון (הסימון d נכש�
   assert.deepEqual(L.saved.map((x) => x.name), [P1.n, P2.n], 'קולה נשמרה פעם אחת בלבד');
   assert.equal(L.rows.filter((r) => r[1] === P1.n).length, 1);
   assert.deepEqual(srv.pm, { pA: 'd', pB: 'd' });
+  assert.deepEqual(srv.ops('promoMark').filter((m) => m.st === 'd' && m.run === s2.run).map((m) => [m.id, !!m.rc, /^\d+$/.test(m.xid || '')]), [['pA', true, true], ['pB', false, true]], '0.1.58: גם בזיהוי אחרי קריסה – עם xid');
+});
+
+test('0.1.58 promoMark d בלי xid לא נכשל: שרת ישן שלא מכיר xid (bad-field) → אותו סימון בלי xid; ברשימה אין עמודת "מזהה" → d בלי xid', async () => {
+  await ls();
+  srv.markNoXid = true;
+  try {
+    const st = await push([P1]);
+    assert.equal(st.st, 'ok', JSON.stringify(st));
+    const d = srv.ops('promoMark').filter((m) => m.st === 'd' && m.run === st.run);
+    assert.deepEqual(d.map((m) => [m.id, typeof m.xid]), [['pA', 'string'], ['pA', 'undefined']], 'ניסיון עם xid, ואז בלעדיו');
+    assert.equal(srv.pm.pA, 'd');
+  } finally { srv.markNoXid = false; }
+  await ls({ agWNoId: '1' });
+  try {
+    const st = await push([P2]);
+    assert.equal(st.st, 'ok', JSON.stringify(st));
+    const d = srv.ops('promoMark').filter((m) => m.st === 'd' && m.run === st.run);
+    assert.deepEqual(d.map((m) => [m.id, m.xid]), [['pB', undefined]]);
+    assert.equal(st.recs[0].xid, undefined);
+  } finally { await page.evaluate(() => localStorage.removeItem('agWNoId')); }
 });
 
 test('0.1.31 רישום בשרת נדחה (ריצה אחרת כבר רשמה) → לא לוחצים "שמור מבצע", יציאה בלי שמירה; רישום x (שוחרר) – מותר לרשום שוב', async () => {

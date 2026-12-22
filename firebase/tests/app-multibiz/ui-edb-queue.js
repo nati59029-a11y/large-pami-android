@@ -118,7 +118,7 @@ const txt = (page, sel) => page.evaluate((s) => { const e = document.querySelect
   await st.evaluate(() => go('edb')); await H.settle(st, 600);
   await st.evaluate(() => { window.__T = []; const o = window.toast; window.toast = (t) => { window.__T.push(String(t)); return o(t); }; });
   await st.setInputFiles('input[data-c=edbImg]:not([capture])', { name: 'cake.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await photo(st), 'base64') });
-  await st.waitForFunction(() => EdbPrint.S.img && EdbPrint.S.st === 2, null, { timeout: 15000 }); await st.evaluate(() => document.querySelector('[data-a=edbLay][data-v=c24]').click()); // החלון של התחנה מכסה את ראש המסך – לחיצה דרך הקוד await H.settle(st, 500);
+  await st.waitForFunction(() => EdbPrint.S.img && EdbPrint.S.st === 2, null, { timeout: 15000 }); await st.evaluate(() => { if (!document.querySelector('[data-a=edbLay]')) ACT.edbSec({ dataset: { v: 'lay' } }); }); await H.settle(st, 400); await st.evaluate(() => document.querySelector('[data-a=edbLay][data-v=c24]').click()); // החלון של התחנה מכסה את ראש המסך – לחיצה דרך הקוד await H.settle(st, 500);
   await st.evaluate(() => document.querySelector('[data-a=edbSt][data-v="3"]').click()); await H.settle(st, 500);
   await st.evaluate(() => ACT.edbPrint()); await st.evaluate(() => ACT.edbPrint());
   const T = await st.evaluate(() => window.__T.slice());

@@ -56,7 +56,7 @@ async function open(browser, www, who, calls) {
   const browser = await H.launch();
   const card = async (page, id) => { await page.evaluate((i) => go('oxOrd', i), id); await H.settle(page, 1200); await page.evaluate((i) => go('oxOrd', i), id); await H.settle(page, 400);
     return page.evaluate(() => { const m = document.getElementById('main'); const st = [...m.querySelectorAll('[data-a=oxStat]')].map((b) => b.dataset.s + ':' + b.innerText.trim());
-      return { st, pay: !!m.querySelector('[data-a=oxPay]'), phone: /תשלום בטלפון/.test(m.innerText), paid: !!m.querySelector('[data-a=oxPaid]'), edit: !!m.querySelector('[data-a=oxEdit]'),
+      return { st, pay: !!m.querySelector('[data-a=oxPay]'), phone: /תשלום בטלפון/.test(m.innerText), paid: !!m.querySelector('[data-a=oxPaid]'), edit: !!m.querySelector('[data-a=oxEd1]'),
         unpay: !!m.querySelector('[data-a=oxUnpay]'), cancel: !!m.querySelector('[data-a=oxCancel]'), ccard: !!m.querySelector('#ocordcard'), shp: /נשלח בתאריך/.test(m.innerText), lock: /הסכום נעול/.test(m.innerText), ov: document.documentElement.scrollWidth - innerWidth }; }); };
 
   for (const who of ['w', 'm']) {
@@ -69,7 +69,7 @@ async function open(browser, www, who, calls) {
     check(who + ' 1 בשוטף, בטיפול: "נשלח" (out) במקום "ממתין לתשלום", בלי תשלום בטלפון/לתשלום, "סמן שולם" נשאר, עריכה נשארת, בלי משבצת כרטיס, בלי גלילה לרוחב',
       JSON.stringify(c1.st) === JSON.stringify(['out:נשלח', 'new:חדשה']) && !c1.pay && !c1.phone && c1.paid && c1.edit && !c1.ccard && !c1.shp && c1.ov <= 0, c1);
     const c2 = await card(page, 'o2'); await shot(page, who + '-02-נשלח');
-    check(who + ' 2 נשלח (wait_pay+shp): "נשלח בתאריך", נעול לעריכה, אין חזרה לבטיפול, בלי כפתורי תשלום, "סמן שולם" נשאר; "ביטול הזמנה" – רק מנהל', c2.cancel === (who === 'm') && c2.st.length === 0 && c2.shp && !c2.edit && c2.lock && !c2.pay && !c2.phone && c2.paid && c2.ov <= 0, c2);
+    check(who + ' 2 נשלח (wait_pay+shp): "נשלח בתאריך", עריכה רק למנהל (17.12.2026: עד חשבונית/תשלום), אין חזרה לבטיפול, בלי כפתורי תשלום, "סמן שולם" נשאר; "ביטול הזמנה" – רק מנהל', c2.cancel === (who === 'm') && c2.st.length === 0 && c2.shp && c2.edit === (who === 'm') && c2.lock === (who !== 'm') && !c2.pay && !c2.phone && c2.paid && c2.ov <= 0, c2);
     const c3 = await card(page, 'o3');
     check(who + ' 3 פרטי, בטיפול – כמו היום: "ממתין לתשלום" + "חדשה", תשלום בטלפון, סמן שולם, עריכה, משבצת כרטיס', JSON.stringify(c3.st) === JSON.stringify(['wait_pay:ממתין לתשלום', 'new:חדשה']) && c3.phone && c3.paid && c3.edit && c3.ccard && c3.cancel && !c3.shp, c3);
     const c4 = await card(page, 'o4');

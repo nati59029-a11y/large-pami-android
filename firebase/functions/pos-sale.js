@@ -41,6 +41,7 @@ const K = require('./lib/pos-core');
 const ARD = require('./lib/ar-doc');
 const D = require('./pos-doc')._core;
 const EC = require('./lib/pos-ecode');
+const SM = require('./lib/stock-min');
 
 // ---------- הגדרות (מדומה עד ש4) ----------
 // השמות והערכים – האפיון הסופי, פרק 2 (ערך לעסק הנוכחי).
@@ -365,10 +366,8 @@ function linesIn(lines) {
     return o;
   });
 }
-async function promosOf(db) {
-  const q = await db.collection('promo').limit(500).get();
-  return q.docs.map((d) => Object.assign({}, d.data(), { id: d.id }));
-}
+// שלב 3 (17.12.2026): כל המבצעים, בעמודים (lib/promo-read.js) – עד אז limit(500) השמיט מבצעים בשקט. כולל מבצעים מיובאים מכספית (חלים בקופה)
+async function promosOf(db) { return require('./lib/promo-read').all(db, { pos: true, who: 'posSale' }); }
 const expired = (exp, now) => (typeof exp === 'number' ? exp < now : typeof exp === 'string' && DATE_RE.test(exp) ? exp < PP.dayOf(now) : false);
 const limAg = (c) => (c && typeof c.lim === 'number' && Number.isFinite(c.lim) && c.lim >= 0 ? Math.round(c.lim * 100) : 0);
 const balOf = (c) => ARD.arOf(c).bal;
@@ -523,9 +522,9 @@ async function saleIn(request) {
   const sel = await sellerIn(db, who, input, now);
   const mark = db.doc('posreq/' + input.dev + '_' + input.reqId), dref = db.doc('posdev/' + input.dev);
   const pids = [...new Set(lines.filter((l) => l.pid).map((l) => l.pid))];
-  let res, rejectLog = null;
+  let res, rejectLog = null, lowLate = [];
   await serial(who.bizId + '/' + input.dev, () => runTx(db, async (tx) => {
-    rejectLog = null;
+    rejectLog = null; lowLate = [];
     const refs = [mark, dref].concat(pids.map((p) => db.doc('prod/' + p)), cpnCodes.map((c) => db.doc('poscpn/' + c)));
     const gcodes = [...new Set((input.pays || []).filter((p) => p && (p.m === 'gift' || p.m === 'voucher') && typeof p.code === 'string').map((p) => p.code))];
     const gr = gcodes.map((c) => db.doc('posgift/' + c));
@@ -682,6 +681,19 @@ async function saleIn(request) {
     const byPid = {};
     for (const l of co.lines) if (l.pid && prods[l.pid]) byPid[l.pid] = (byPid[l.pid] || 0) + l.qty;
     for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q), upd: now }); // upd – סנכרון האתר (החלטה 14)
+    // G1 (21.12.2026): התראת מלאי חסר – רק כשהמכירה חצתה את המינימום (lib/stock-min.js). מזהה קבוע lowq/{pid}_{br} = בלי כפילויות.
+    // בלי קריאות נוספות בטרנזקציה ובלי push כאן (הטריגר lowq-push.js שולח). inv.minAlert 'off' – כבוי.
+    // תקרה: עד SM.TX_MAX התראות בתוך הטרנזקציה (כדי שמכירה גדולה לא תתקרב למגבלת הכתיבות); השאר – אחרי השמירה, מוגן מכשל (SM.openLate)
+    const minAl = cfg['inv.minAlert'];
+    if (minAl !== 'off') {
+      let nLow = 0;
+      for (const [pid, q] of Object.entries(byPid)) {
+        const lw = SM.lowOf(prods[pid], br, q);
+        if (!lw) continue;
+        const ld = { pid, br, n: String(prods[pid].name || '').slice(0, 80), q: lw.q, min: lw.min, st: 'open', at: now, push: minAl === 'push', sale: id };
+        if (nLow++ < SM.TX_MAX) tx.set(db.doc(`lowq/${pid}_${br}`), ld); else lowLate.push(ld);
+      }
+    }
     tx.update(dref, { lastSeq: seq, lastSync: now });
     const out = Object.assign({ id, seq, gross, paid: cl.paid, chg, debt, docs, warn }, rnd ? { rnd } : {}, sellerF(sel));
     tx.set(mark, { kind: 'sale', sale: id, seq, gross, at: now, res: out });
@@ -704,6 +716,11 @@ async function saleIn(request) {
     if (rejectLog) { try { await db.collection('poslog').doc().set(Object.assign({ at: Date.now(), dev: input.dev, by: who.uid }, rejectLog)); } catch (x) { /* */ } }
     throw e;
   });
+  // G1: התראות מלאי חסר מעבר לתקרה שבטרנזקציה – אחרי שהמכירה נשמרה; כשל כאן לא מכשיל את המכירה
+  if (lowLate.length && !res.dup) {
+    logger.warn('posSale: lowq over tx cap', { n: lowLate.length });
+    try { await SM.openLate(db, lowLate); } catch (e) { logger.warn('posSale: lowq late failed', { name: e && e.name, code: e && e.code }); }
+  }
   // חיוב כפול (ב א7): אותו מספר אישור בקופה הזו בחלון dupWinMin – אזהרה ביומן (לא חוסם; ההתראה במסך – ש1)
   if (!res.dup) {
     const apprs = (input.pays || []).filter((p) => p && p.m === 'card' && typeof p.appr === 'string').map((p) => str(p.appr, 20));
@@ -885,8 +902,9 @@ async function retIn(request) {
   const sel = op === 'do' ? await sellerIn(db, who, Object.assign({}, input, { soldAt: now }), now) : null; // החזרה נרשמת עכשיו (אין soldAt)
   const dref = db.doc('posdev/' + input.dev);
   const sref = withSale ? db.doc('possale/' + input.sale) : null;
-  let res;
+  let res, upLow = null;
   await serial(who.bizId + '/' + input.dev, () => runTx(db, async (tx) => {
+    upLow = null;
     const reads = [dref].concat(mark ? [mark] : [], sref ? [sref] : [], apRefs);
     const sn = await tx.getAll(...reads);
     const ds = sn[0], ms = mark ? sn[1] : null, ss = sref ? sn[mark ? 2 : 1] : null;
@@ -1006,7 +1024,7 @@ async function retIn(request) {
       tx.update(sref, { retQty: rq, retAmt: ra, retByM: bm, rets: FieldValue.arrayUnion(rid), retSt: all ? 'all' : 'part', upd: now });
     }
     // מלאי: תקין חוזר למלאי; פגום – רק רישום (ב ה5)
-    if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) }, upd: now }, { merge: true }); } } // upd – סנכרון האתר (החלטה 14)
+    if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) }, upd: now }, { merge: true }); } upLow = { pids: Object.keys(byPid), br }; } // upd – סנכרון האתר (החלטה 14)
     const doc = Object.assign({ id: rid, reqId: input.reqId, dev: input.dev, br, src: withSale ? 'sale' : 'noRcpt', lines: rl, amt: R, debtOff: plan.debtOff, refunds,
       why, cond, tag: input.tag === true, dmg, by: who.uid, at: now, doc: cr.id, docs: [cr] }, sale ? { sale: input.sale, cust: custId || '' } : {}, apUsed.length ? { aps: apUsed.map(apPub) } : {},
     vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {}, sellerF(sel));
@@ -1019,6 +1037,8 @@ async function retIn(request) {
     tx.set(mark, { kind: 'ret', ret: rid, at: now, res: out });
     res = Object.assign({ ok: true }, out);
   }));
+  // G1: המלאי חזר – סגירת התראת מלאי חסר פתוחה (אחרי שההחזרה נשמרה; כשל כאן לא מכשיל את ההחזרה)
+  if (upLow && upLow.pids.length) { try { await SM.closeUp(db, upLow.pids, upLow.br, 'posret'); } catch (e) { logger.warn('posReturn: lowq close failed', { name: e && e.name, code: e && e.code }); } }
   return res;
 }
 // קוד כרטיס / פתק: 12 ספרות (פחות מ-13 – לעולם לא נראה כמו מספר כרטיס אשראי). קידומת bc.prefixes.gift ('98')
@@ -1300,11 +1320,16 @@ async function promoIn(request) {
   if (!['set', 'on', 'dup'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   const now = Date.now();
   const idOk = (x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(x);
+  // שלב 3: מבצע שיובא מכספית (src:'cx', promo/cx_<xid>) – לצפייה בלבד: לא עריכה, לא הפעלה/כיבוי, לא שכפול (אחרת חוזר לכספית בכפילות)
+  const ro = () => pre('promo-ro', 'מבצע מכספית – לצפייה בלבד. משנים אותו בכספית.');
+  if (idOk(input.id) && /^cx_/.test(input.id)) throw ro(); // המזהים האלה שמורים לייבוא
   if (op === 'on') {
     keysOk(input, ['op', 'id', 'on']);
     if (!idOk(input.id) || typeof input.on !== 'boolean') throw bad('bad-input', 'קלט לא תקין');
     const ref = db.doc('promo/' + input.id);
-    if (!(await ref.get()).exists) throw nf('no-promo', 'המבצע לא נמצא');
+    const s0 = await ref.get();
+    if (!s0.exists) throw nf('no-promo', 'המבצע לא נמצא');
+    if (s0.get('src') === 'cx') throw ro();
     await ref.update({ on: input.on, upd: now, by: who.uid, cx: 'q' }); // cx:'q' (2.12.2026) – ממתין להעברה לכספית (שלב ב')
     return { ok: true, id: input.id, on: input.on };
   }
@@ -1314,6 +1339,7 @@ async function promoIn(request) {
     if (!idOk(input.id)) throw bad('bad-input', 'קלט לא תקין');
     const s = await db.doc('promo/' + input.id).get();
     if (!s.exists) throw nf('no-promo', 'המבצע לא נמצא');
+    if (s.get('src') === 'cx') throw ro();
     const o = promoClean(Object.assign({}, s.data(), { from: input.from, to: input.to, on: false }));
     const ref = db.collection('promo').doc();
     await ref.set(Object.assign(o, { at: now, crAt: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' })); // crAt – מבצע חדש (0.1.31)
@@ -1328,6 +1354,7 @@ async function promoIn(request) {
   // crAt (8.12.2026, העברת מבצעים לכספית 0.1.31): זמן היצירה – נקבע רק במבצע חדש (וב-dup); עריכה שומרת אותו ואף פעם לא מוסיפה.
   //   מבצע בלי crAt (נוצר לפני השינוי) נחשב "ישן" ולא מועבר לכספית אוטומטית (caspit-bot.js promoQ). לא משנה שום שדה קיים.
   const old = input.id ? await ref.get() : null;
+  if (old && old.exists && old.get('src') === 'cx') throw ro();
   const cr = old && old.exists && Number.isInteger(old.get('crAt')) ? { crAt: old.get('crAt') } : {};
   await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? cr : { at: now, crAt: now }), { merge: false });
   return { ok: true, id: ref.id };

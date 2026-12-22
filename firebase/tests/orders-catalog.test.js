@@ -111,6 +111,8 @@ describe('מחיר סיטונאי (22:07: עובד רואה רק ללקוח סי
     assert.equal((await call('saveProduct', MGR, { id: 'pB', name: 'לחם', price: 7.5, wp: 5, cost: 3 })).status, 'OK');
     assert.equal((await get(`b/${A}/prod/pB`)).wp, undefined); // לא על מסמך המוצר (שעובד קורא)
     assert.deepEqual((await call('getWsPrices', MGR, {})).result.wp, { pB: 5 });
+    assert.deepEqual((await call('getWsPrices', MGR, { pids: ['pB', 'pA'] })).result, { wp: { pB: 5 } }); // 22.12.2026: מנהל – רק מוצרים מסוימים
+    assert.equal((await call('getWsPrices', MGR, { pids: [] })).reason, 'bad-pids');
     const q = rid(), W = { custId: 't000000018', reqId: q, pids: ['pB', 'pOld'] };
     assert.deepEqual((await call('getWsPrices', E1, W)).result.wp, { pB: 5 });
     assert.deepEqual((await call('getWsPrices', E1, W)).result.wp, { pB: 5 }); // אותה טיוטה, אותו לקוח – שוב מותר

@@ -15,7 +15,7 @@ const hook = require(path.join(FN_DIR, 'yemot-hook.js')); // tzintukJoin מוש�
 const R = require(path.join(FN_DIR, 'lib', 'region.js'));
 
 const BOTH = ['europe-west1', 'us-central1'];
-const SINGLE = ['aiAuto', 'ordPromoTick', 'expirePromosOnLine', 'syncLegacyAdmin', 'syncLegacyStaff', 'tzintukJoin', 'publicBrand', 'secBackupDaily', 'secRemind', 'secDaily', 'secWaHook', 'secOAuthCb', 'secMailHook', 'secCalSync', 'recurringTasks', 's3Rounds', 's3Clean', 'arFile', 'arRemind', 'secMediaClean', 'pushAct', 'drRemind', 'cxBotWatch', 'shTick', 'spOAuthCb', 'spCard', 'spDaily', 'ordRsvTick', 'ordWeb', 'siteCatSync', 'siteOrderToApp', 'siteOrdStatus', 'siteOrdStatusB'];
+const SINGLE = ['aiAuto', 'ordPromoTick', 'expirePromosOnLine', 'syncLegacyAdmin', 'syncLegacyStaff', 'tzintukJoin', 'publicBrand', 'secBackupDaily', 'secRemind', 'secDaily', 'secWaHook', 'secOAuthCb', 'secMailHook', 'secCalSync', 'recurringTasks', 's3Rounds', 's3Clean', 'arFile', 'arRemind', 'aexDue', 'secMediaClean', 'pushAct', 'drRemind', 'cxBotWatch', 'shTick', 'spOAuthCb', 'spCard', 'spDaily', 'ordRsvTick', 'ordWeb', 'siteCatSync', 'siteOrderToApp', 'siteOrdStatus', 'siteOrdStatusB'];
 const ep = (f) => f && f.__endpoint;
 const regions = (f) => [].concat(ep(f).region || []);
 const entries = Object.entries(ex).filter(([, f]) => ep(f));
@@ -30,7 +30,7 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
 
   it('כל פונקציה מיוצאת היא onCall או אחת מהפונקציות המיוחדות', () => {
     const other = entries.filter(([, f]) => !ep(f).callableTrigger).map(([n]) => n).sort();
-    assert.deepEqual(other, ['aiAuto', 'arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'cxPP', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'grpSch', 'hsPush', 'hsPushB', 'ordPromoTick', 'ordRsvTick', 'ordWaNotify', 'ordWaNotifyB', 'ordWeb', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmJob', 'secEdbmJobB', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaTok', 'secWaWork', 'shTick', 'siteCatSync', 'siteOrdStatus', 'siteOrdStatusB', 'siteOrderToApp', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
+    assert.deepEqual(other, ['aexDue', 'aiAuto', 'arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'cxPP', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'grpSch', 'hsPush', 'hsPushB', 'lowqPush', 'lowqPushB', 'mbxWork', 'ordPromoTick', 'ordRsvTick', 'ordWaNotify', 'ordWaNotifyB', 'ordWeb', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmJob', 'secEdbmJobB', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaTok', 'secWaWork', 'shTick', 'siteCatSync', 'siteOrdStatus', 'siteOrdStatusB', 'siteOrderToApp', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
     assert.ok(callable.length >= 60, 'נמצאו רק ' + callable.length + ' פונקציות onCall');
   });
 
@@ -55,6 +55,7 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
     assert.ok(ep(ex.shTick).scheduleTrigger, 'shTick מתוזמנת (משמרות, 18.11.2026)');
     assert.ok(ep(ex.drRemind).scheduleTrigger, 'drRemind מתוזמנת (תזכורת דיווח יומי, 16.11.2026)');
     assert.ok(ep(ex.secMediaClean).scheduleTrigger, 'secMediaClean מתוזמנת (ניקוי הקבצים הזמניים של המזכירה, 15.11.2026)');
+    assert.ok(ep(ex.aexDue).scheduleTrigger, 'aexDue מתוזמנת (תזכורת מחלוקת אליאקספרס, 21.12.2026)');
     assert.ok(ep(ex.syncLegacyAdmin).eventTrigger && ep(ex.syncLegacyStaff).eventTrigger, 'טריגרים של Firestore');
   });
 
@@ -101,7 +102,8 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
   it('התראות משימות (18.11.2026): tkPush / tkPushB – טריגר כתיבה (עם auth), ptkPush / ptkPushB – טריגר יצירה; europe-west1 בלבד, בלי ניסיון חוזר', () => {
     for (const [n, doc, re] of [['tkPush', 'tasks/{id}', /document\.v1\.written\.withAuthContext$/], ['tkPushB', 'b/{bizId}/tasks/{id}', /document\.v1\.written\.withAuthContext$/],
       ['ptkPush', 'ptk/{id}', /document\.v1\.created$/], ['ptkPushB', 'b/{bizId}/ptk/{id}', /document\.v1\.created$/],
-      ['hsPush', 'hsr/{id}', /document\.v1\.created$/], ['hsPushB', 'b/{bizId}/hsr/{id}', /document\.v1\.created$/]]) { // + אישור חוסרים (27.11.2026)
+      ['hsPush', 'hsr/{id}', /document\.v1\.created$/], ['hsPushB', 'b/{bizId}/hsr/{id}', /document\.v1\.created$/], // + אישור חוסרים (27.11.2026)
+      ['lowqPush', 'lowq/{id}', /document\.v1\.written$/], ['lowqPushB', 'b/{bizId}/lowq/{id}', /document\.v1\.written$/]]) { // + מלאי חסר (G1, 21.12.2026)
       const e = ep(ex[n]);
       assert.deepEqual(regions(ex[n]), ['europe-west1'], n);
       assert.ok(e.eventTrigger && re.test(e.eventTrigger.eventType), n + ' – ' + (e.eventTrigger && e.eventTrigger.eventType));

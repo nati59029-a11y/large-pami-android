@@ -372,8 +372,10 @@ describe('מלאי', () => {
     const pr = await call('saveProduct', E1, { reqId: rid(), name: 'קפה', price: 12, br: 'br1', qty: 3, cat: 'cq' });
     assert.equal(pr.status, 'OK', pr.text);
     const pid = pr.result.id;
+    await prep((d) => d.doc(`b/${A}/prod/${pid}`).update({ on: false })); // מוסתר
     const q = rid();
     assert.equal((await call('stockIn', E1, { reqId: q, br: 'br1', lines: [{ pid, qty: 5 }] })).result.q[pid], 8);
+    assert.equal((await get(`b/${A}/prod/${pid}`)).on, true, 'הכנסת מלאי מחזירה מוצר מוסתר');
     assert.equal((await call('stockIn', E1, { reqId: q, br: 'br1', lines: [{ pid, qty: 5 }] })).result.dup, true);
     const o = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid, qty: 2, price: 12 }] });
     assert.equal(avl(await get(`b/${A}/prod/${pid}`), 'br1'), 6);
@@ -492,17 +494,61 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     for (const q of [5, 1, 13, 6.5]) assert.equal((await mk('cW', [{ pid: 'pC', qty: q, price: 5 }])).reason, 'cto-qty', 'qty ' + q);
     assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 18);
   });
-  it('לקוח רגיל / בלי לקוח / מוצר בלי ct תקין / בלי cto – כמו קודם (מארז אחד, בלי ct בשורה)', async () => {
-    for (const [cid, pid] of [['cR', 'pC'], [undefined, 'pC'], ['cW', 'pD'], ['cW', 'pE']]) {
+  it('לקוח רגיל / בלי לקוח / מוצר בלי ct תקין – כמו קודם (מארז אחד, בלי ct בשורה)', async () => {
+    for (const [cid, pid] of [['cR', 'pC'], [undefined, 'pC'], ['cW', 'pD'], ['cR', 'pE']]) {
       const r = await mk(cid, [{ pid, qty: 5, price: 6 }]);
       assert.equal(r.status, 'OK', `${cid}/${pid}: ${r.text}`);
       const o = await get(`b/${A}/ord/${r.result.id}`);
       assert.equal(o.total, 30); assert.equal(o.items[0].qty, 5); assert.equal(o.items[0].ct, undefined);
     }
   });
+  // 21.12.2026 (החלטת בעל העסק): קרטון סגור = ברירת המחדל לסיטונאי בכל מוצר עם "כמות בקרטון"; בשורה אפשר לבחור "ללא קרטון" (nc) – מחיר חנות
+  const wsP = (o) => prep(async (d) => { await d.doc(`b/${A}/prod/pE`).set({ name: 'מים', price: 11.8, on: true, ct: 6, q: { br1: 60 } }); await d.doc(`b/${A}/prod/pE/p/cost`).set(Object.assign({ cost: 3 }, o)); await d.doc(`b/${A}/prod/pE/p/ws`).set({ wp: 7 }); });
+  const items = async (r) => { assert.equal(r.status, 'OK', r.text); return (await get(`b/${A}/ord/${r.result.id}`)).items.map((x) => [x.qty, x.price, x.ct, x.nc]); };
+  it('סיטונאי, מוצר בלי cto: 5 מארזים נדחה; קרטון – מחיר סיטונאי; "ללא קרטון" – 5 במחיר חנות (לפני מע"מ), nc נשמר, המלאי נשמר לפי מארזים', async () => {
+    await wsP();
+    assert.equal((await mk('cW', [{ pid: 'pE', qty: 5, price: 7 }])).reason, 'cto-qty');
+    assert.deepEqual(await items(await mk('cW', [{ pid: 'pE', qty: 6, price: null }])), [[6, 7, 6, undefined]]);
+    assert.deepEqual(await items(await mk('cW', [{ pid: 'pE', qty: 5, price: null, nc: true }])), [[5, 10, undefined, true]]); // 11.8 ÷ 1.18
+    assert.equal(avl(await get(`b/${A}/prod/pE`), 'br1'), 49);
+    // שתי הצורות באותה הזמנה
+    assert.deepEqual(await items(await mk('cW', [{ pid: 'pE', qty: 12, price: null }, { pid: 'pE', qty: 1, price: null, nc: true }])), [[12, 7, 6, undefined], [1, 10, undefined, true]]);
+    assert.equal((await mk('cW', [{ pid: 'pE', qty: 5, price: 7, nc: 'כן' }])).reason, 'bad-items');
+  });
+  it('nc אצל לקוח פרטי / בלי לקוח / מוצר בלי "כמות בקרטון" – לא נשמר; סיטונאי עם מוצר בלי כמות בקרטון – יחידות במחיר סיטונאי', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/prod/pD/p/ws`).set({ wp: 4 }));
+    assert.deepEqual(await items(await mk('cR', [{ pid: 'pE', qty: 5, price: null, nc: true }])), [[5, 11.8, undefined, undefined]]);
+    assert.deepEqual(await items(await mk(undefined, [{ pid: 'pE', qty: 5, price: null, nc: true }])), [[5, 11.8, undefined, undefined]]);
+    assert.deepEqual(await items(await mk('cW', [{ pid: 'pD', qty: 5, price: null, nc: true }])), [[5, 4, undefined, undefined]]);
+  });
+  it('עריכה: קרטון ↔ ללא קרטון; אפליקציה ישנה שלא שולחת nc – השורה נשארת "ללא קרטון"; nc:false מחזיר לקרטון', async () => {
+    await wsP();
+    const r = await mk('cW', [{ pid: 'pE', qty: 12, price: null }]); assert.equal(r.status, 'OK', r.text); const id = r.result.id;
+    const up = async (it) => { const u = await call('updateOrder', E1, { id, items: [Object.assign({ pid: 'pE' }, it)] }); return u.status === 'OK' ? (await get(`b/${A}/ord/${id}`)).items.map((x) => [x.qty, x.price, x.ct, x.nc]) : u.reason; };
+    assert.deepEqual(await up({ qty: 5, price: 10, nc: true }), [[5, 10, undefined, true]]);
+    assert.deepEqual(await up({ qty: 7, price: 10 }), [[7, 10, undefined, true]]);
+    assert.equal(avl(await get(`b/${A}/prod/pE`), 'br1'), 53);
+    assert.equal(await up({ qty: 8, price: 7, nc: false }), 'cto-qty');
+    assert.deepEqual(await up({ qty: 6, price: 7, nc: false }), [[6, 7, 6, undefined]]);
+  });
+  it('מחיר קבוע ללקוח תקף רק בצורה שבה נקבע: קרטון / ללא קרטון; מחיר ישן (כללי) – בשתיהן; מחיר ישן במוצר cto – רק בקרטון', async () => {
+    const both = async () => (await items(await mk('cW', [{ pid: 'pE', qty: 6, price: null }, { pid: 'pE', qty: 1, price: null, nc: true }]))).map((x) => x[1]);
+    const cp = (o) => prep((d) => d.doc(`b/${A}/cprice/cW_pE`).set(Object.assign({ cust: 'cW', pid: 'pE' }, o)));
+    await wsP();
+    await cp({ p: 6, vm: 'ex', mg: true, pf: 'ct' }); assert.deepEqual(await both(), [6, 10]);
+    await cp({ pn: 9, vmn: 'ex', mgn: true }); assert.deepEqual(await both(), [7, 9]);
+    await cp({ p: 6, vm: 'ex', mg: true, pf: 'ct', pn: 9, vmn: 'ex', mgn: true }); assert.deepEqual(await both(), [6, 9]);
+    await cp({ p: 6.5, vm: 'ex', mg: true }); assert.deepEqual(await both(), [6.5, 6.5]);
+    await prep((d) => d.doc(`b/${A}/prod/pE`).update({ cto: true })); assert.deepEqual(await both(), [6.5, 10]);
+  });
+  it('עובד: מחיר סיטונאי בשורת "ללא קרטון" נבדק מול מחיר חנות', async () => {
+    await wsP({ cost: 9 }); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 }));
+    const r = await mk('cW', [{ pid: 'pE', qty: 5, price: 7, nc: true }]); assert.equal(r.reason, 'price-floor', r.text);
+    assert.equal((await mk('cW', [{ pid: 'pE', qty: 5, price: 10, nc: true }])).status, 'OK');
+  });
   it('עריכה: שורה קיימת שלא השתנתה לא נחסמת; שינוי לכמות שאינה כפולה נדחה; לכפולה – נשמר עם ct, המלאי לפי ההפרש', async () => {
-    const r = await mk('cR', [{ pid: 'pC', qty: 5, price: 6 }]); // הזמנה "ישנה": הלקוח עוד לא היה סיטונאי
-    await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ custId: 'cW' }));
+    const r = await mk('cR', [{ pid: 'pC', qty: 5, price: 6 }]); // הזמנה "ישנה" של סיטונאי: שורה שאינה קרטון שלם (מלפני הכלל)
+    await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ custId: 'cW', vm: 'ex' }));
     const id = r.result.id;
     assert.equal((await call('updateOrder', E1, { id, items: [{ pid: 'pC', qty: 5, price: 7 }] })).status, 'OK');
     assert.equal((await call('updateOrder', E1, { id, items: [{ pid: 'pC', qty: 7, price: 7 }] })).reason, 'cto-qty');
@@ -514,7 +560,7 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
   });
   it('עריכה: שורה ישנה שאינה קרטון שלם פוטרת רק את עצמה – 3 שורות של 5 נדחות, 2 שורות ישנות של 5 עוברות', async () => {
     const r = await mk('cR', [{ pid: 'pC', qty: 5, price: 6 }, { pid: 'pC', qty: 5, price: 6 }]);
-    await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ custId: 'cW' }));
+    await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ custId: 'cW', vm: 'ex' }));
     const id = r.result.id, L = (n) => Array.from({ length: n }, () => ({ pid: 'pC', qty: 5, price: 6 }));
     assert.equal((await call('updateOrder', E1, { id, items: L(3) })).reason, 'cto-qty');
     assert.equal((await get(`b/${A}/ord/${id}`)).items.length, 2);
@@ -522,6 +568,77 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     assert.equal((await call('updateOrder', E1, { id, items: L(2) })).status, 'OK');
     assert.equal((await call('updateOrder', E1, { id, items: L(1) })).status, 'OK');
     assert.equal((await call('updateOrder', E1, { id, items: L(2) })).reason, 'cto-qty'); // אחרי הצמצום – רק שורה ישנה אחת
+  });
+  it('בדיקה עצמאית, ליקוי 1: שורת "ללא קרטון" לא פוטרת שורת קרטון חלקי במחיר סיטונאי; שתי הצורות בהזמנה ואפליקציה ישנה בלי nc – הצורה נשמרת', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 }));
+    const r = await mk('cW', [{ pid: 'pE', qty: 5, price: 10, nc: true }]); assert.equal(r.status, 'OK', r.text); const id = r.result.id;
+    assert.equal((await call('updateOrder', E1, { id, items: [{ pid: 'pE', qty: 5, price: 7, nc: false }] })).reason, 'cto-qty');
+    assert.equal((await get(`b/${A}/ord/${id}`)).total, 50);
+    const r2 = await mk('cW', [{ pid: 'pE', qty: 6, price: 7 }, { pid: 'pE', qty: 5, price: 10, nc: true }]); assert.equal(r2.status, 'OK', r2.text);
+    const u = await call('updateOrder', E1, { id: r2.result.id, items: [{ pid: 'pE', qty: 6, price: 7 }, { pid: 'pE', qty: 5, price: 10 }] }); assert.equal(u.status, 'OK', u.text);
+    assert.deepEqual((await get(`b/${A}/ord/${r2.result.id}`)).items.map((x) => [x.qty, x.ct, x.nc]), [[6, 6, undefined], [5, undefined, true]]);
+  });
+  it('בדיקה עצמאית, ליקוי 2: הזמנה מלפני השינוי (7 מארזים במחיר סיטונאי, בלי ct ובלי nc) – עובד מקטין ל-5 באותו מחיר; הגדלה, פיצול או מחיר נמוך – נדחים', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 }));
+    await prep((d) => d.doc(`b/${A}/prod/pE/p/cost`).delete());
+    const r = await mk('cW', [{ pid: 'pE', qty: 7, price: 10, nc: true }]); assert.equal(r.status, 'OK', r.text); const id = r.result.id;
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ items: [{ pid: 'pE', n: 'מים', qty: 7, price: 7 }], total: 49 }));
+    const up = (...L) => call('updateOrder', E1, { id, items: L.map(([qty, price]) => ({ pid: 'pE', qty, price, nc: true })) });
+    assert.equal((await up([8, 7])).reason, 'price-floor');
+    assert.equal((await up([5, 7], [5, 7])).reason, 'price-floor');
+    assert.equal((await up([5, 6])).reason, 'price-floor');
+    const u = await up([5, 7]); assert.equal(u.status, 'OK', u.text);
+    assert.equal((await up([4, 7])).status, 'OK'); // הקטנה נוספת
+    assert.equal((await up([4, 7], [4, 7])).reason, 'price-floor'); // שכפול השורה
+  });
+  it('בדיקה עצמאית, סבב 3: שורה ישנה שנשארת לא מכסה גם שורת "ללא קרטון" נוספת במחיר סיטונאי (בכל סדר); שורת מתנה לא מכשירה מארז בודד', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 })); await prep((d) => d.doc(`b/${A}/prod/pE/p/cost`).delete());
+    const old = async (qty) => { const r = await mk('cW', [{ pid: 'pE', qty, price: 10, nc: true }]); assert.equal(r.status, 'OK', r.text); await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ items: [{ pid: 'pE', n: 'מים', qty, price: 7 }], total: qty * 7 })); return r.result.id; };
+    const up = (id, L, x) => call('updateOrder', E1, Object.assign({ id, items: L.map(([qty, nc]) => Object.assign({ pid: 'pE', qty, price: 7 }, nc === undefined ? {} : { nc })) }, x || {}));
+    let id = await old(7);
+    for (const L of [[[7], [7, true]], [[7, true], [7]], [[7], [1, true]]]) assert.equal((await up(id, L)).reason, 'price-floor', JSON.stringify(L));
+    assert.equal((await up(id, [[7]])).status, 'OK');
+    id = await old(12);
+    for (const L of [[[12, false], [11, true]], [[11, true], [12, false]], [[18, false], [11, true]]]) assert.equal((await up(id, L)).reason, 'price-floor', JSON.stringify(L));
+    assert.equal((await up(id, [[18, false]])).status, 'OK');
+    await prep(async (d) => { await d.doc('b/' + A).update({ features: Object.assign({}, ALL, { cellular: true }) }); await d.doc(`b/${A}/lineplan/lpG`).set({ name: 'מבצע מתנה', on: true, monthly: 39, promos: [{ gifts: [{ pid: 'pE', price: 0 }] }] }); });
+    const g = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, custId: 'cW', items: [{ pid: 'pE', qty: 6, price: 7 }, { pid: 'pE', qty: 1, price: 7 }], cell: { lines: [{ phone: '0521111111', plan: 'lpG', gift: 'pE' }] } }); assert.equal(g.status, 'OK', g.text);
+    assert.equal((await up(g.result.id, [[6], [1], [1, true]])).reason, 'price-floor');
+    assert.equal((await up(g.result.id, [[6], [1, true]], { cell: null })).reason, 'price-floor');
+    assert.equal((await up(g.result.id, [[6], [1]])).status, 'OK');
+  });
+  it('בדיקה עצמאית, סבב 4: שורה ישנה מכסה רק שורה מאותו סוג, בכל מחיר – לא צוברים מארזים בודדים, ועבודה רגילה עם שתי הצורות לא נחסמת', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 })); await prep((d) => d.doc(`b/${A}/prod/pE/p/cost`).delete());
+    const mkOld = async (its) => { const r = await mk('cW', [{ pid: 'pE', qty: 1, price: 10, nc: true }]); assert.equal(r.status, 'OK', r.text); await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ items: its.map(([qty, x]) => Object.assign({ pid: 'pE', n: 'מים', qty, price: 7 }, x || {})) })); return r.result.id; };
+    const l = (qty, price, nc) => Object.assign({ pid: 'pE', qty }, price === null ? {} : { price }, nc === undefined ? {} : { nc });
+    const up = (id, ...items) => call('updateOrder', E1, { id, items });
+    let id = await mkOld([[7]]);
+    for (const p of [null, 7.01, 7.02, 8]) for (const L of [[l(7, p), l(7, 7, true)], [l(7, 7, true), l(7, p)]]) assert.equal((await up(id, ...L)).reason, 'price-floor', JSON.stringify(L));
+    id = await mkOld([[12]]);
+    for (const p of [null, 7.01]) assert.equal((await up(id, l(12, p, false), l(11, 7, true))).reason, 'price-floor');
+    // עבודה רגילה
+    id = await mkOld([[7]]);
+    let u = await up(id, l(7, 7, true), l(6, 7, false)); assert.equal(u.status, 'OK', u.text); assert.equal(u.result.total, 91);
+    u = await up(id, l(6, 7, false), l(7, 7, true), { pid: 'pD', qty: 1, price: null }); assert.equal(u.status, 'OK', u.text);
+    assert.equal((await up(id, l(6, 7, false), l(7, 7, true), l(7, 7, true))).reason, 'price-floor');
+    id = await mkOld([[7, { nc: true }], [6, { ct: 6 }]]); // מנהל אישר 7 "ללא קרטון" במחיר סיטונאי
+    for (const L of [[l(7, 7, true), l(6, 7, false)], [l(6, 7, false), l(7, 7, true)], [l(7, 7, true), l(12, 7, false)]]) { u = await up(id, ...L); assert.equal(u.status, 'OK', u.text); }
+    id = await mkOld([[7, { nc: true }], [5, { nc: true }]]);
+    u = await up(id, l(3, 7, true), l(5, 7, true)); assert.equal(u.status, 'OK', u.text);
+    assert.equal((await up(id, l(3, 7, true), l(5, 7, true), l(1, 7, true))).reason, 'price-floor');
+  });
+  it('בדיקה עצמאית, סבב 2: שורת קרטון (12 במחיר סיטונאי) שמסומנת "ללא קרטון" באותו מחיר – נדחית לעובד, כך שאי אפשר להקטין אחר כך למארזים בודדים; במחיר חנות – מותר', async () => {
+    await wsP(); await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 })); await prep((d) => d.doc(`b/${A}/prod/pE/p/cost`).delete());
+    const r = await mk('cW', [{ pid: 'pE', qty: 12, price: 7 }]); assert.equal(r.status, 'OK', r.text); const id = r.result.id;
+    const up = (qty, price) => call('updateOrder', E1, { id, items: [{ pid: 'pE', qty, price, nc: true }] });
+    assert.equal((await up(12, 7)).reason, 'price-floor'); assert.equal((await up(5, 7)).reason, 'price-floor');
+    assert.equal((await up(5, 10)).status, 'OK'); assert.equal((await up(3, 10)).status, 'OK');
+  });
+  it('עריכה: הזמנה שנפתחה כשהלקוח היה פרטי (כולל מע"מ, מחיר חנות) – גם אם הפך לסיטונאי, לא נכפים קרטונים', async () => {
+    const r = await mk('cR', [{ pid: 'pC', qty: 5, price: 6 }]), id = r.result.id;
+    await prep((d) => d.doc(`b/${A}/cust/cR`).update({ wholesale: true }));
+    const u = await call('updateOrder', E1, { id, items: [{ pid: 'pC', qty: 7, price: 6 }] }); assert.equal(u.status, 'OK', u.text);
+    const o = await get(`b/${A}/ord/${id}`); assert.deepEqual([o.vm, o.items[0].qty, o.items[0].ct, o.total], ['inc', 7, undefined, 42]);
   });
   it('החלטה 9: מתנה ממבצע (קו עם gift) במוצר cto ללקוח סיטונאי = מארז אחד, בלי ct; המלאי יורד 1; רק שורה אחת לכל קו עם מתנה', async () => {
     await prep(async (d) => {
@@ -570,7 +687,7 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     assert.equal((await call('updateOrder', E1, { id, cell: { lines: [{ phone: '0521111111', plan: 'lpG' }] } })).reason, 'cto-qty');
     const o1 = await get(`b/${A}/ord/${id}`);
     assert.deepEqual([o1.total, o1.items.length, !!o1.cell, avl(await get(`b/${A}/prod/pC`), 'br1')], [o0.total, 2, true, q0]);
-    const r2 = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, custId: 'cW', items: [{ pid: 'pE', qty: 1, price: 6 }], cell: { lines: [{ phone: '0521111112', plan: 'lpG' }] } });
+    const r2 = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, custId: 'cW', items: [{ pid: 'pD', qty: 1, price: 6 }], cell: { lines: [{ phone: '0521111112', plan: 'lpG' }] } });
     assert.equal(r2.status, 'OK', r2.text);
     assert.equal((await call('updateOrder', E1, { id: r2.result.id, cell: null })).status, 'OK');
     const u = await call('updateOrder', E1, { id, items: [G[0]], cell: null });
@@ -751,12 +868,12 @@ describe('לקוח עסקי ומחירים – שלב 1 (14.11.2026)', () => {
     let r = await mk(E1, WS, [{ pid: 'pA', qty: 2 }, { pid: 'pB', qty: 1 }]);
     assert.equal(r.status, 'OK', r.text);
     let o = await get(`b/${A}/ord/${r.result.id}`);
-    assert.deepEqual(o.items.map((x) => x.price), [6, 6.36]);
-    assert.equal(o.total, 18.36); assert.equal(o.vm, 'ex'); assert.equal(o.vr, 18); assert.equal(o.net, 18.36); assert.equal(o.vat, 3.3); assert.equal(o.gross, 21.66);
+    assert.deepEqual(o.items.map((x) => x.price), [6, 6.5]); // 7.5 ÷ 1.18 = 6.36, מעוגל ל-6.5 (22.12.2026)
+    assert.equal(o.total, 18.5); assert.equal(o.vm, 'ex'); assert.equal(o.vr, 18); assert.equal(o.net, 18.5); assert.equal(o.vat, 3.33); assert.equal(o.gross, 21.83);
     await prep((d) => d.doc(`b/${A}/cprice/${WS}_pB`).set({ cust: WS, pid: 'pB', p: 5 }));
     await prep((d) => d.doc(`b/${A}/cprice/${PR}_pA`).set({ cust: PR, pid: 'pA', p: 9 }));
     r = await mk(MGR, WS, [{ pid: 'pB', qty: 1 }]); assert.equal((await get(`b/${A}/ord/${r.result.id}`)).items[0].price, 5);
-    // סבב 2 (ליקוי 2): מחיר קבוע לא מכשיר את עצמו – pB בלי עלות, 5 מתחת לברירת המחדל 6.36 → עובד נחסם (גם בשורה בלי מחיר)
+    // סבב 2 (ליקוי 2): מחיר קבוע לא מכשיר את עצמו – pB בלי עלות, 5 מתחת לברירת המחדל 6.5 → עובד נחסם (גם בשורה בלי מחיר)
     assert.equal((await mk(E1, WS, [{ pid: 'pB', qty: 1, price: 5 }])).reason, 'price-floor');
     assert.equal((await mk(E1, WS, [{ pid: 'pB', qty: 1 }])).reason, 'price-floor');
     // פרטי: מחיר רגיל, או קבוע שלו; vm inc, gross = total
@@ -947,6 +1064,8 @@ describe('רשימה חופשית, חיפוש וכינויים – שלב 2 חל
     const r = await call('ordParse', E1, { text: '3 שקית זבל', custId: WS });
     assert.equal(r.status, 'OK', r.text);
     assert.deepEqual([r.result.lines[0].pid, r.result.lines[0].q, r.result.lines[0].cto], ['bag', 3, true]);
+    const bct = (await get(`b/${A}/prod/bag`)).ct, pk = async (n) => { const x = (await call('ordParse', E1, { text: `${n} חבילות שקית זבל`, custId: WS })).result.lines[0]; return [x.pid, x.q, x.cto, x.nc]; };
+    assert.deepEqual(await pk(bct + 1), ['bag', bct + 1, undefined, true], '"חבילות" = מארזים: ללא קרטון'); assert.deepEqual(await pk(bct * 2), ['bag', 2, true, undefined]);
     const r0 = await call('ordParse', E1, { text: '3 שקית זבל' });
     assert.equal(r0.result.lines[0].cto, undefined, 'לקוח רגיל – כמו קודם');
     await prep((d) => d.doc(`b/${A}/ord/o1`).set({ no: 1, custId: WS, items: [{ pid: 'gl2', n: 'כפפות עבודה', qty: 1, price: 5 }], status: 'done', at: 1 }));
@@ -1049,19 +1168,22 @@ describe('לקוח בשוטף – נשלח, נעילה ושולם (משוב סב
     const lg = await coll(`b/${A}/ord/${id}/log`);
     assert.equal(lg.filter((x) => x.act === 'ship').length, 1); assert.equal(lg.find((x) => x.act === 'ship').note, 'work→wait_pay');
   });
-  it('אחרי "נשלח": עריכה נעולה (עובד ומנהל, גם הערה בלבד), אין חזרה לבטיפול, המלאי לא משתנה', async () => {
+  // 17.12.2026 (החלטת בעל העסק): אחרי "נשלח" (לא שולם, בלי חשבונית) – עריכה למנהל בלבד; המלאי הפיזי לפי ההפרש. אין חזרה לבטיפול
+  it('אחרי "נשלח": עובד – manager-only; מנהל עורך והמלאי יורד לפי ההפרש; אין חזרה לבטיפול', async () => {
     await seedT();
     const id = await mk('cV');
     await setSt(id, 'work');
     assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
     const q0 = avl(await get(`b/${A}/prod/pA`), 'br1');
-    for (const u of [E1, MGR]) {
-      assert.equal((await call('updateOrder', u, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] })).reason, 'locked');
-      assert.equal((await call('updateOrder', u, { id, note: 'x' })).reason, 'locked');
-      assert.equal((await call('setOrderStatus', u, { id, status: 'work' })).reason, 'locked');
-    }
-    const o = await get(`b/${A}/ord/${id}`);
+    assert.equal((await call('updateOrder', E1, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] })).reason, 'manager-only');
+    assert.equal((await call('updateOrder', E1, { id, note: 'x' })).reason, 'manager-only');
+    for (const u of [E1, MGR]) assert.equal((await call('setOrderStatus', u, { id, status: 'work' })).reason, 'locked');
+    let o = await get(`b/${A}/ord/${id}`);
     assert.equal(o.status, 'wait_pay'); assert.equal(o.total, 10); assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), q0);
+    const r = await call('updateOrder', MGR, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] });
+    assert.equal(r.status, 'OK', r.text);
+    o = await get(`b/${A}/ord/${id}`);
+    assert.equal(o.status, 'wait_pay'); assert.equal(o.total, 20); assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), q0 - 1);
   });
   it('נשלח ושולם ← ישר "הושלם", נספר כשולם בסיכום; מנהל מבטל "שולם" ← ממתין לתשלום וה-shp נשאר; עובד – לא', async () => {
     await seedT();

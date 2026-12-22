@@ -380,11 +380,13 @@ const jpegDims = (page, b64) => page.evaluate(async (b) => { const bl = await fe
   }
 
   // ---- 7. מיני בבית: נבנה פעם אחת, לא נבנה מחדש בכל ציור, ונהרס ביציאה ----
-  await A.page.evaluate(() => { NAV = [{ v: 'home' }]; render(0); }); await sleep(2500);
+  await A.page.evaluate(() => { NAV = [{ v: 'home' }]; render(0); }); await sleep(800);
+  await A.page.waitForFunction(() => !!document.querySelector('#s3mini canvas'), null, { timeout: 15000 }).catch(() => {}); // 17.12.2026: במקום המתנה קבועה – בשרת הבדיקות האיטי 2.5 שניות לא תמיד הספיקו
   const m0 = await A.page.evaluate(() => ({ mc: window.__mc, md: window.__md, canvas: !!document.querySelector('#s3mini canvas') }));
   await A.page.evaluate(() => { rerender(); rerender(); rerender(); }); await sleep(800);
   const m1 = await A.page.evaluate(() => ({ mc: window.__mc, md: window.__md, canvas: !!document.querySelector('#s3mini canvas') }));
-  check('7 חלון הבית: Store3D.mini נקרא פעם אחת, וגם אחרי שלושה ציורים חוזרים לא נבנה מחדש (והקנבס נשאר)', m0.mc === 1 && m1.mc === 1 && m1.md === 0 && m1.canvas, { m0, m1 });
+  const gl = await A.page.evaluate(() => !!(window.Store3D && Store3D.supported && Store3D.supported())); // 17.12.2026: בשרת הבדיקות לפעמים אין WebGL – אז אין קנבס, ונבדק רק שלא נבנה מחדש
+  check('7 חלון הבית: Store3D.mini נקרא פעם אחת, וגם אחרי שלושה ציורים חוזרים לא נבנה מחדש (והקנבס נשאר)' + (gl ? '' : ' – אין WebGL בדפדפן, הקנבס לא נבדק'), m0.mc === 1 && m1.mc === 1 && m1.md === 0 && (m1.canvas || !gl), { m0, m1, gl });
   await A.page.evaluate(() => { go('st3'); }); await sleep(800);
   const m2 = await A.page.evaluate(() => ({ mc: window.__mc, md: window.__md }));
   check('7א כשהחלון יורד מהמסך (מעבר למסך אחר): destroy', m2.md === 1, m2);

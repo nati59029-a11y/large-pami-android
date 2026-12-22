@@ -231,9 +231,9 @@ async function poRecv(request) {
   const db = T.tdb();
   const ref = db.doc('po/' + id);
   const mark = db.doc(`po/${id}/rv/${reqId}`);
-  let res = null;
+  let res = null, upLow = null;
   await db.runTransaction(async (tx) => {
-    res = null;
+    res = null; upLow = null;
     const now = Date.now();
     const [s, m, cfg] = await tx.getAll(ref, mark, db.doc('ordcfg/main'));
     access(w, s.exists ? s.data() : null);
@@ -298,8 +298,11 @@ async function poRecv(request) {
     const dd = rows.filter((r) => r.dq || r.dp).map((r) => `${r.n}: ${r.dq ? (r.dq > 0 ? 'עודף ' : 'חסר ') + Math.abs(r.dq) : ''}${r.dq && r.dp ? ', ' : ''}${r.dp ? 'מחיר ' + (r.dp > 0 ? '+' : '') + r.dp : ''}`);
     tx.set(logRef(db, id), logData(w, 'recv', `נקלטו ${rows.length} שורות${inv ? ' · חשבונית ' + inv : ''} · ${ST_HE[st]}${dd.length ? ' · הפרשים: ' + dd.join('; ') : ''}`, now));
     res = { ok: true, id, st, rows, rq: reqId, dup: false };
+    upLow = { pids: [...addQ.keys()], br };
     tx.set(mark, Object.assign({ t: now, by: w.uid, name: w.name, lines: rows, r: { st, rows, rq: reqId } }, inv ? { inv } : {}));
   });
+  // G1 (21.12.2026): הקליטה העלתה את המלאי – סגירת התראת מלאי חסר פתוחה (lib/stock-min.js). כשל כאן לא מכשיל את הקליטה
+  if (upLow && upLow.pids.length) { try { await require('./lib/stock-min').closeUp(db, upLow.pids, upLow.br, 'poRecv'); } catch (e) { logger.warn('poRecv: lowq close failed', { name: e && e.name, code: e && e.code }); } }
   return res;
 }
 
@@ -341,6 +344,16 @@ async function poList(request) {
   const L = ss.docs.map(brief).filter((x) => !w.mine || !x.br || x.br === NB || w.mine.includes(x.br)).sort((a, b) => (b.no || 0) - (a.no || 0));
   return { L, mgr: isMgr(w) };
 }
+// אליאקספרס סבב 2 שלב 5: כמה יחידות בהחזרה בכל שורה של הזמנת רכש שנוצרה מקנייה באליאקספרס (aexo.ret; שורות ממופות ב-ext.li). קריאה בלבד.
+// t – כל ההחזרות שלא נדחו; nc – רק "לא הגיע" / "חסר בחבילה" (לא הגיעו פיזית)
+async function aexRtOf(db, d) {
+  const e = d.ext;
+  if (!e || e.src !== 'aex' || !e.o || !Array.isArray(e.li)) return null;
+  const s = await db.doc('aexo/' + e.o).get();
+  const ret = ((s.exists && s.get('ret')) || []).filter((x) => x.st !== 'rej');
+  const sum = (L) => e.li.map((i) => L.filter((x) => x.i === i).reduce((a, x) => a + x.qty, 0));
+  return { t: sum(ret), nc: sum(ret.filter((x) => x.why === 'nar' || x.why === 'miss')) };
+}
 async function poGet(request) {
   const w = await who(request);
   const input = inputObject(request);
@@ -357,7 +370,8 @@ async function poGet(request) {
     return { du: ps.map((p) => (p.exists ? p.get('data') || '' : '')).join('') };
   }
   const [lg, rv] = await Promise.all([s.ref.collection('log').orderBy('t', 'desc').limit(100).get(), s.ref.collection('rv').orderBy('t', 'desc').limit(50).get()]);
-  return { po: Object.assign({ id }, s.data()), log: lg.docs.map((x) => x.data()), rv: rv.docs.map((x) => { const r = x.data(); return { id: x.id, t: r.t, name: r.name || '', inv: r.inv || '', lines: r.lines || [], img: !!r.np }; }), mgr: isMgr(w) };
+  const rt = await aexRtOf(db, s.data());
+  return { ...(rt ? { rt } : {}), po: Object.assign({ id }, s.data()), log: lg.docs.map((x) => x.data()), rv: rv.docs.map((x) => { const r = x.data(); return { id: x.id, t: r.t, name: r.name || '', inv: r.inv || '', lines: r.lines || [], img: !!r.np }; }), mgr: isMgr(w) };
 }
 
 // הצעות להשלמת מלאי: זמין (q-r) מתחת לרף (min[br] ואחרת min['*']), או חוסר להזמנות פתוחות (r > q).

@@ -1,6 +1,30 @@
 {
   "indexes": [
     {
+      "collectionGroup": "wam",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "wa", "order": "ASCENDING" },
+        { "fieldPath": "t", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "wam",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "wa", "order": "ASCENDING" },
+        { "fieldPath": "u", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "wam",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "k", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "t", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "priceLog",
       "queryScope": "COLLECTION",
       "fields": [
@@ -237,6 +261,52 @@
       "fields": [
         { "fieldPath": "c", "order": "ASCENDING" },
         { "fieldPath": "at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "aexr",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "by",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "aexr",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "st",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "aexr",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "by",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "st",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "at",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],

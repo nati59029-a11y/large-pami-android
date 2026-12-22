@@ -79,6 +79,21 @@ function start(o) {
         if (S.offAfterQ && b.auto === true) { S.offAfterQ = false; S.pauto = { on: false, en: false, off: null, onAt: null, clr: [] }; } // 0.1.32: כיבוי באמצע ריצה
         return send(200, out);
       }
+      // 0.1.58 (שלב 3): promoIn – רק כש-S.pin (ברירת מחדל: שרת בלי promoIn → bad-op, כך שהבדיקות הקיימות לא מריצות ייבוא אחרי כל ריצה); S.piOld: שרת ישן (bad-op); S.piFail = מספר המנה (1…) שנכשלת פעם אחת ב-500; S.piBad – כל מנה עם מבצעים נדחית (bad-items).
+      //   כמו השרת: עד 25 במנה, בלי מבצעים ובלי snap → bad-items; כל מבצע ב-items חייב להופיע ב-snap.ids; full רק כש-ids.length === tot
+      if (op === 'promoIn') {
+        if (S.piOld || !S.pin) return send(400, { ok: false, reason: 'bad-op' });
+        const items = Array.isArray(b.items) ? b.items : null;
+        if (!items || items.length > 25) return send(400, { ok: false, reason: 'bad-items' });
+        if (!items.length && b.snap === undefined) return send(400, { ok: false, reason: 'bad-items', msg: 'אין מה לייבא' });
+        S.piN = (S.piN || 0) + (items.length ? 1 : 0);
+        if (items.length && S.piFail === S.piN) { S.piFail = null; S.piN--; return send(500, { ok: false, reason: 'internal' }); }
+        if (items.length && S.piBad) return send(400, { ok: false, reason: 'bad-items' });
+        if (b.snap && items.some((x) => !b.snap.ids.includes(x.xid))) return send(400, { ok: false, reason: 'bad-snap' });
+        return send(200, { ok: true, dry: true, n: { new: items.length, upd: 0, same: 0, ro: items.filter((x) => !x.act).length, drop: 0 }, full: !!(b.snap && b.snap.full && b.snap.ids.length === b.snap.tot) });
+      }
+      // 0.1.58: promoMark d עם xid; S.markNoXid – שרת ישן שלא מכיר xid (bad-field)
+      if (op === 'promoMark' && b.xid !== undefined && S.markNoXid) return send(400, { ok: false, reason: 'bad-field', msg: 'שדה לא מוכר' });
       if (op === 'promoMark') {
         S.pm = S.pm || {}; S.pr = S.pr || {}; const cur = S.pm[b.id];
         if (S.markFail === b.st) { S.markFail = null; return send(500, { ok: false, reason: 'internal' }); }

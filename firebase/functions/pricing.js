@@ -350,7 +350,7 @@ async function crw(request) {
 }
 const pick = (x, keys) => { const o = {}; for (const k of keys) if (x[k] !== undefined) o[k] = x[k]; return o; };
 const SAV_ROW = ['emp', 'name', 'pid', 'pn', 'sup', 'pinv', 'inv', 'date', 'ym', 'qty', 'hi', 'lo', 'unit', 'total'];
-const CRED_ROW = ['st', 'sup', 'supId', 'pinv', 'inv', 'date', 'pid', 'pn', 'oldEx', 'newEx', 'qty', 'diffEx', 'diffInc', 'at', 'byName', 'cName', 'cAt', 'note', 'links', 'lnk', 'pc', 'got', 'rest'];
+const CRED_ROW = ['st', 'sup', 'supId', 'pinv', 'inv', 'date', 'pid', 'pn', 'oldEx', 'newEx', 'qty', 'diffEx', 'diffInc', 'at', 'byName', 'cName', 'cAt', 'note', 'links', 'lnk', 'pc', 'got', 'rest', 'wst', 'why', 'sAt', 'sName', 'th', 'or', 'upd'];
 const LINK_MAX = 50; // חיבורים לשורת זיכוי אחת (תקרה טכנית)
 
 // piSavList({ ym? }) – "השוואת מחירים": מנהל, או עובד עם המתג sav ("רואה השוואת מחירים", כבוי כברירת מחדל – תוספת בעל העסק 29.11.2026),
@@ -394,7 +394,7 @@ async function piCredList(request) {
   const v = (s) => Object.assign({ id: s.id }, pick(s.data() || {}, CRED_ROW));
   const open = o.docs.map(v).sort((a, b) => (b.at || 0) - (a.at || 0));
   const done = d.docs.map(v).sort((a, b) => (b.cAt || 0) - (a.cAt || 0)).slice(0, 20);
-  return { ok: true, open, done };
+  return { ok: true, open, done, v: 2 }; // v: 2 – השרת מכיר piCredUpd (סטטוס, תשובות ועריכה)
 }
 // piCredClose({ id, note?, part? }) – "התקבל זיכוי": st:'done', מי ומתי, ומספר חשבונית הזיכוי (רשות, עד 40 תווים). שוב על שורה סגורה – dup
 //   part: true – "סגור (התקבל חלקית)" (הבהרת בעל העסק 29.11.2026): מנהל בלבד, רק על שורה שחובר לה חלק מהסכום (0 < lnk < diffInc − 1 ₪).
@@ -426,6 +426,82 @@ async function piCredClose(request) {
     tx.update(ref, Object.assign({ st: 'done', cBy: w.uid, cName: w.uname, cAt: Date.now() }, pc, note ? { note } : {}));
   });
   return { ok: true, id, dup };
+}
+// piCredUpd({ op, rq, ... }) – 22.12.2026 (בקשת בעל העסק): טיפול בזיכויים מול הספק. מנהל, או עובד עם crd. רק שורות פתוחות; "התקבל זיכוי" – piCredClose / piCredLink.
+//   op 'st'   { ids (עד 200), to: 'new'|'sent'|'rej', note? } – "לא נשלח" / "נשלח לספק" / "הספק דחה" (חובה סיבה). רק סימון – שום הודעה לא נשלחת מהשרת.
+//   op 'msg'  { id, who: 'sup'|'us', txt } – שרשור: תשובת הספק / מה שהעובד רשם.
+//   op 'edit' { id, pn, oldEx, newEx, qty, inv } – תיקון השורה; ההפרש מחושב בשרת. or = הערכים המקוריים (נשמר פעם אחת). המלאי והעלות לא משתנים.
+//   op 'rm'   { id, note } – מנהל: הסרה מהרשימה (st 'del', הרשומה נשמרת).
+//   wst: ''|'sent'|'rej', why = סיבת הדחייה, th = [{ k, x?, by, name, at, rq }] (200 אחרונות). rq – ניסיון חוזר לא נרשם פעמיים.
+const TH_MAX = 200, TXT_MAX = 500;
+function credTxt(v, req, msg) {
+  if (v != null && typeof v !== 'string') throw bad('bad-text', 'טקסט לא תקין');
+  const s = String(v || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
+  if (req && !s) throw bad('no-text', msg);
+  if (s.length > TXT_MAX) throw bad('bad-text', `טקסט ארוך מדי (עד ${TXT_MAX} תווים)`);
+  if (O.digRun(s) >= 13) throw bad('card-like', 'אי אפשר לשמור כאן מספר ארוך (אולי מספר כרטיס)');
+  return s;
+}
+async function piCredUpd(request) {
+  const w = await crw(request);
+  const input = inputObject(request);
+  const op = input.op;
+  const KEYS = { st: ['ids', 'to', 'note'], msg: ['id', 'who', 'txt'], edit: ['id', 'pn', 'oldEx', 'newEx', 'qty', 'inv'], rm: ['id', 'note'] };
+  if (typeof op !== 'string' || !Object.prototype.hasOwnProperty.call(KEYS, op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  O.onlyKeys(input, ['op', 'rq'].concat(KEYS[op]));
+  const rq = O.idOf(input.rq, 'בקשה');
+  let ids;
+  if (op === 'st') {
+    if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 200) throw bad('bad-ids', 'בחרו מוצרים (עד 200)');
+    ids = [...new Set(input.ids.map((x) => O.idOf(x, 'שורת זיכוי')))];
+    if (!['new', 'sent', 'rej'].includes(input.to)) throw bad('bad-st', 'סטטוס לא מוכר');
+  } else ids = [O.idOf(input.id, 'שורת זיכוי')];
+  let txt = '', ed = null;
+  if (op === 'st') txt = credTxt(input.note, input.to === 'rej', 'כתבו למה הספק דחה');
+  if (op === 'rm') { if (w.role !== 'manager') throw deny('manager-only', 'הסרה מהרשימה – מנהל בלבד'); txt = credTxt(input.note, true, 'כתבו למה מסירים'); }
+  if (op === 'msg') { if (!['sup', 'us'].includes(input.who)) throw bad('bad-who', 'בחרו מי כתב'); txt = credTxt(input.txt, true, 'כתבו את התשובה'); }
+  if (op === 'edit') {
+    const pn = soft(input.pn, NAME_MAX);
+    if (!pn) throw bad('bad-name', 'כתבו שם מוצר');
+    for (const k of ['oldEx', 'newEx', 'qty']) if (!isNum(input[k]) || input[k] < 0 || input[k] > 1000000) throw bad('bad-num', 'מחיר או כמות לא תקינים');
+    const oldEx = sh2(PC.ag(input.oldEx)), newEx = sh2(PC.ag(input.newEx)), qty = O.r3(input.qty);
+    const dA = Math.round((PC.ag(newEx) - PC.ag(oldEx)) * qty);
+    if (!(dA > 0)) throw bad('no-diff', 'המחיר בחשבונית צריך להיות גבוה מהמחיר הקודם, והכמות גדולה מאפס');
+    ed = { pn, oldEx, newEx, qty, inv: soft(input.inv || '', 30), diffEx: sh2(dA) };
+  }
+  const db = T.tdb(), refs = ids.map((x) => db.doc('pcred/' + x));
+  let rows = [], dup = false;
+  await db.runTransaction(async (tx) => {
+    rows = []; dup = false;
+    const S = await tx.getAll(...refs), now = Date.now();
+    for (const s of S) if (!s.exists) throw new HttpsError('not-found', 'שורת הזיכוי לא נמצאה', { reason: 'no-cred' });
+    const thOf = (s) => (Array.isArray(s.get('th')) ? s.get('th') : []);
+    const seen = (s) => thOf(s).some((t) => t && t.rq === rq);
+    if (S.every(seen)) { dup = true; rows = S.map((s) => Object.assign({ id: s.id }, pick(s.data(), CRED_ROW))); return; }
+    for (const s of S) if (s.get('st') !== 'open') throw pre('closed', 'הזיכוי כבר נסגר. רעננו את הרשימה.');
+    for (const s of S) {
+      const d = s.data(), e = { k: op, by: w.uid, name: w.uname, at: now, rq }, up = { upd: now };
+      if (op === 'st') {
+        e.k = input.to;
+        up.wst = input.to === 'new' ? '' : input.to;
+        up.why = input.to === 'rej' ? txt : '';
+        if (input.to === 'sent') Object.assign(up, { sAt: now, sName: w.uname });
+      } else if (op === 'msg') e.k = input.who;
+      else if (op === 'rm') Object.assign(up, { st: 'del', cBy: w.uid, cName: w.uname, cAt: now });
+      else {
+        const diffInc = PC.withVat(ed.diffEx, d.vat);
+        if (isNum(d.lnk) && d.lnk > 0 && PC.ag(diffInc) <= PC.ag(d.lnk) + 100) throw pre('linked', `כבר התקבלו ₪${d.lnk}. אי אפשר להקטין את הזיכוי מתחת לזה.`);
+        Object.assign(up, ed, { diffInc });
+        if (!d.or) up.or = { pn: d.pn || '', oldEx: d.oldEx, newEx: d.newEx, qty: d.qty, inv: d.inv || '', diffInc: d.diffInc };
+        e.x = `${d.pn || ''}: קודם ₪${d.oldEx}, עכשיו ₪${d.newEx}, כמות ${d.qty} ← ${ed.pn}: קודם ₪${ed.oldEx}, עכשיו ₪${ed.newEx}, כמות ${ed.qty}`.slice(0, TXT_MAX);
+      }
+      if (txt) e.x = txt;
+      up.th = thOf(s).concat([e]).slice(-TH_MAX);
+      tx.update(s.ref, up);
+      rows.push(Object.assign({ id: s.id }, pick(Object.assign({}, d, up), CRED_ROW)));
+    }
+  });
+  return { ok: true, rows, dup };
 }
 // piCredLink({ ids, txId, supId, amt, inv?, date? }) – תוספת בעל העסק 29.11.2026: חשבונית זיכוי שנשמרה בהוצאות (סכום כולל מע"מ, כמו בהוצאות)
 //   מחוברת לשורות הזיכוי הממתינות של אותו ספק. הסכום מתחלק לפי הסדר: כל שורה מקבלת עד היתרה שלה (diffInc − מה שכבר חובר), והאחרונה – את כל השאר.
@@ -724,7 +800,8 @@ async function piFinish(request) {
             const price = l.price != null ? l.price : o.price;
             const name = l.nm && l.nm !== o.name ? l.nm : o.name; // שינוי שם (שלב 2): השם הקודם והשם בחשבונית – לכינויים
             const cs = l.cat ? { cat: l.cat, sub: l.sub || null } : {}; // 2.12.2026: שינוי קטגוריה במוצר קיים (sub ריק = נמחקת)
-            const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: o.on !== false }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
+            // 22.12.2026: מוצר מוסתר ("מלאי לא פעיל", on:false) שנכנס בחשבונית – חוזר לבד להיות פעיל
+            const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: true }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
             const extra = qty ? { [`q.${br}`]: O.r3(O.qOf(o, br) + qty), lin: now } : {}; // lin = הגעה אחרונה ("הגיע השבוע" בהזמנה), 7.12.2026
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
@@ -841,7 +918,9 @@ const PRO_V = ['id', 'n', 'type', 'on', 'from', 'to', 'pct', 'price', 'cnt', 'cl
 const PID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const proView = (s) => { const x = s.data() || {}; const o = { id: s.id }; for (const k of PRO_V.slice(1)) if (x[k] !== undefined) o[k] = x[k];
   if (x.type === 'nForX' && o.cnt === undefined && Number.isInteger(x.n)) { o.cnt = x.n; o.n = ''; } // נתון ישן: n = הכמות
-  o.np = Array.isArray(x.pids) ? x.pids.length : 0; o.nc = Array.isArray(x.cats) ? x.cats.length : 0; o.ed = PRO_T.includes(x.type); o.cx = x.cx || ''; return o; };
+  o.np = Array.isArray(x.pids) ? x.pids.length : 0; o.nc = Array.isArray(x.cats) ? x.cats.length : 0; o.ed = PRO_T.includes(x.type); o.cx = x.cx || '';
+  if (x.src === 'cx') { o.ed = false; o.xs = 'cx'; o.ro = x.ro === true; } // שלב 3: מבצע מכספית – לצפייה בלבד (xs = המקור; ro = גם לא חל בקופה)
+  return o; };
 async function piPromo(request) {
   const w = await pw(request);
   if (!w.ord) throw pre('no-orders', 'מבצע מתוך התמחור – רק בעסק עם מלאי (הזמנות)');
@@ -875,7 +954,7 @@ async function piPromo(request) {
       const P = Array.isArray(x.pids) ? x.pids : [], C = Array.isArray(x.cats) ? x.cats : [];
       const mine = pids.filter((p) => P.includes(p) || (cat.get(p) || []).some((c) => C.includes(c)));
       if (mine.length) pr.push(Object.assign(proView(s), { mine }));
-      if (PRO_T.includes(x.type) && P.length && !C.length) att.push(proView(s));
+      if (PRO_T.includes(x.type) && P.length && !C.length && x.src !== 'cx') att.push(proView(s)); // שלב 3: מבצע מכספית – לא לצירוף
     }
     const by = (a, b) => String(a.from || '').localeCompare(String(b.from || '')) || String(a.n || '').localeCompare(String(b.n || ''), 'he');
     return { ok: true, pr: pr.sort(by), all: att.sort(by).slice(0, 200), today };
@@ -886,6 +965,7 @@ async function piPromo(request) {
   if (typeof pid !== 'string' || !PID_RE.test(pid)) throw bad('bad-input', 'מוצר לא תקין');
   if (input.id != null && (typeof input.id !== 'string' || !PID_RE.test(input.id))) throw bad('bad-input', 'מבצע לא תקין');
   if (op !== 'set' && !input.id) throw bad('bad-input', 'מבצע לא תקין');
+  if (input.id && /^cx_/.test(input.id)) throw pre('promo-ro', 'מבצע מכספית – לצפייה בלבד. משנים אותו בכספית.'); // שלב 3: המזהים האלה שמורים לייבוא
   const { promoClean } = require('./pos-sale')._core; // טעינה מאוחרת – בלי תלות מעגלית בטעינת הקבצים
   let p = null;
   if (op === 'set') {
@@ -906,6 +986,7 @@ async function piPromo(request) {
     if (!ps.exists) throw new HttpsError('not-found', 'המוצר לא נמצא', { reason: 'no-prod' });
     if (input.id && !s.exists) throw new HttpsError('not-found', 'המבצע לא נמצא', { reason: 'no-promo' });
     const x = s.exists ? s.data() || {} : {};
+    if (x.src === 'cx') throw pre('promo-ro', 'מבצע מכספית – לצפייה בלבד. משנים אותו בכספית.'); // שלב 3: לא עריכה, לא צירוף, לא הוצאה
     const P = Array.isArray(x.pids) ? x.pids.slice() : [];
     let o;
     if (op === 'set') {
@@ -971,6 +1052,6 @@ async function piPoRx(request) {
   return { L, sup };
 }
 
-const FNS = { piPoRx, piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink, piPromo };
+const FNS = { piPoRx, piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink, piCredUpd, piPromo };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { cleanLine, cleanLines, soft, normSup, matches, alMerge, LOCK_MS, MAX_LINES, IMG_CH, IMG_MAX, feats, createCore, imgCore, savPlan, segsOf, ymAdd } });

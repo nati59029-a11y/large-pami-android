@@ -138,3 +138,14 @@ describe('מיון לפי עדיפות (pri) – מלאי וקרטון', () => {
     assert.ok(max < 50, max.toFixed(1));
   });
 });
+
+// 22.12.2026: "צלחות פרח" – מוצר שכל המילים בשמו קודם למוצרים שהלקוח קנה וחסרה בהם מילה
+it('עדיפויות (pri) לא דוחקות החוצה מוצר שמתאים לכל מילות החיפוש', () => {
+  const PM = require('../functions/lib/prod-match.js');
+  const P = [];
+  for (let i = 0; i < 12; i++) P.push({ id: 'x' + i, name: 'צלחות מרק ' + (20 + i) + ' פאלאס' });
+  ['צלחות פרח ארוז 20', 'סט צלחות פרח ארוז 24', 'צלחות פרח גדול (לפיד)', 'צלחות פרח גדול ארוז 20'].forEach((name, i) => P.push({ id: 'f' + i, name }));
+  const R = PM.search(PM.index(P), 'צלחות פרח', { limit: 8, priHead: true, pri: (p) => (p.id[0] === 'x' ? 8 : 0) });
+  require('node:assert').deepStrictEqual(R.slice(0, 4).map((r) => r.id).sort(), ['f0', 'f1', 'f2', 'f3']);
+  require('node:assert').ok(R.length === 8 && !('f' in R[0]));
+});

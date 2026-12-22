@@ -185,6 +185,7 @@ async function prodSave(request) {
     if (isNew) tx.set(pref.collection('ph').doc(), { old: null, new: ag(d.price), by: who.uid, at: now, why: 'new' });
     return { id, sku: skuOut, barcode: next.barcode, flags: fl, priceChanged: !isNew && old.price !== d.price };
   });
+  if (!isNew) await require('./lib/stock-min').closeSafe(db, [id], null, 'prod'); // 21.12.2026 (G1): עריכת מוצר (רף / מעקב) – התראת מלאי חסר שכבר לא בתוקף נסגרת; לא זורק
   return Object.assign({ ok: true }, res);
 }
 

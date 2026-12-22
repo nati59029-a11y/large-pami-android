@@ -723,9 +723,9 @@ describe('לקוח עסקי – שלב 1 (14.11.2026)', () => {
     assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pA', p: 5 })).reason, 'manager-only');
     assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pA', p: 3.9 })).result.same, true);
     assert.equal((await call('setCustPrice', MGR, { custId: id, pid: 'pA', p: 2 })).status, 'OK'); // מנהל עוקף
-    // pB בלי עלות: עובד לא מוריד מתחת לברירת המחדל (7.5 ÷ 1.18 = 6.36)
+    // pB בלי עלות: עובד לא מוריד מתחת לברירת המחדל (7.5 ÷ 1.18 = 6.36, מעוגל ל-6.5)
     assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pB', p: 6 })).reason, 'price-floor');
-    assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pB', p: 6.36 })).status, 'OK');
+    assert.equal((await call('setCustPrice', E1, { custId: id, pid: 'pB', p: 6.5 })).status, 'OK');
     assert.equal((await call('delCustPrice', E1, { custId: id, pid: 'pA' })).reason, 'manager-only');
     assert.equal((await call('delCustPrice', MGR, { custId: id, pid: 'pA' })).result.dup, false);
     const cp = await get(`b/${A}/cprice/${id}_pA`);
@@ -736,6 +736,22 @@ describe('לקוח עסקי – שלב 1 (14.11.2026)', () => {
     assert.equal((await call('setPriceCfg', MGR, { off: true })).status, 'OK');
     assert.equal(await get(`b/${A}/ordcfg/price`), null); assert.equal((await get(`b/${A}/ordcfg/price_off`)).pct, 15);
     assert.equal((await call('setCustPrice', MGR, { custId: id, pid: 'pB', p: 1 })).status, 'OK');
+  });
+  it('מחיר קבוע לפי צורת מכירה (f): קרטון / ללא קרטון נשמרים בנפרד; מחיר כללי ישן נשמר ל"ללא קרטון" כשקובעים מחיר לקרטון; מחיקה של צורה אחת בלבד', async () => {
+    const id = (await call('saveCust', E1, { cust: BZ, wholesale: true })).result.id, cp = async (pid) => { const x = await get(`b/${A}/cprice/${id}_${pid}`); return [x.p, x.pf, x.pn]; };
+    const set = async (pid, p, f) => { const r = await call('setCustPrice', MGR, { custId: id, pid, p, f }); assert.equal(r.status, 'OK', r.text); };
+    await set('pA', 8, 'ct'); assert.deepEqual(await cp('pA'), [8, 'ct', undefined]);
+    await set('pA', 9, 'nc'); assert.deepEqual(await cp('pA'), [8, 'ct', 9]);
+    await set('pA', 7, 'ct'); assert.deepEqual(await cp('pA'), [7, 'ct', 9]);
+    assert.equal((await call('delCustPrice', MGR, { custId: id, pid: 'pA', f: 'ct' })).result.dup, false); assert.deepEqual(await cp('pA'), [undefined, undefined, 9]);
+    assert.equal((await call('delCustPrice', MGR, { custId: id, pid: 'pA', f: 'nc' })).result.dup, false); assert.deepEqual(await cp('pA'), [undefined, undefined, undefined]);
+    assert.equal((await get(`b/${A}/cprice/${id}_pA`)).h.length, 5);
+    await call('setCustPrice', MGR, { custId: id, pid: 'pB', p: 6 }); await set('pB', 5, 'ct'); assert.deepEqual(await cp('pB'), [5, 'ct', 6]);
+    assert.equal((await call('setCustPrice', MGR, { custId: id, pid: 'pB', p: 5, f: 'x' })).reason, 'bad-field');
+    // בלי f אחרי מחיר לקרטון: מוצר בלי "כמות בקרטון" – לא דורס את מחיר הקרטון; מוצר שנמכר בקרטון (אפליקציה ישנה) – מעדכן אותו
+    await call('setCustPrice', MGR, { custId: id, pid: 'pB', p: 6.2 }); assert.deepEqual(await cp('pB'), [5, 'ct', 6.2]);
+    await prep((d) => d.doc(`b/${A}/prod/pB`).update({ ct: 6 }));
+    await call('setCustPrice', MGR, { custId: id, pid: 'pB', p: 4.5 }); assert.deepEqual(await cp('pB'), [4.5, 'ct', 6.2]);
   });
   it('התראה למנהל: מחיר המוצר השתנה ויש לו מחיר קבוע → aralert; ackPriceAlert מנהל; חוקים: cprice/ordcfg/price לעובד, aralert למנהל, אין כתיבה', async () => {
     const id = (await call('saveCust', E1, { cust: BZ, wholesale: true })).result.id;

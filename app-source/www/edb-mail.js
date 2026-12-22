@@ -64,6 +64,25 @@ async function load(){if(!ok())return[];if(M.own!==own()){free();M.L=[];M.A=[];M
  const all=(r||[]).filter(x=>x&&x.document).map(x=>norm(dec(x.document))).filter(x=>x&&x.st==='new').sort((a,b)=>b.at-a.at);
  M.L=all.filter(x=>x.files.length);M.A=all.filter(x=>!x.files.length&&x.src==='app');M.t=Date.now();bdg();return M.L}
 const n=()=>ok()?M.L.length:0;
+/* ---------- 17.12.2026 (בעל העסק): "מיילים על דף אכיל שלא נקלטו" – edbw/{id} { why, at, from, subj } (רק השרת כותב; עד 7 ימים).
+   מוצג בראש החלון, עם הסיבה; "הסתר" – רק במכשיר הזה (lp-edbw-hide|<עסק>). שרת / חוקים ישנים (אין הרשאה) – פשוט בלי התיבה ---------- */
+const WY={nostation:'בעסק לא מוגדרת תחנת הדפסה לדף אכיל (המחשב בחנות אף פעם לא סומן "תחנת הדפסה", או שהתחנה נמחקה). פתחו את המחשב בחנות, כשהוא מחובר לאינטרנט, וסמנו אותו "תחנת הדפסה"',
+ sus:'המזכירה סימנה את המייל כחשוד (נראה כמו ניסיון לתת לה הוראות), ולכן הוא לא נקלט',
+ promo:'Gmail סיווג את המייל כפרסומת / דיוור, ולכן הוא לא נקלט',spam:'המייל הגיע לתיבת הספאם, ולכן הוא לא נקלט',
+ nofile:'אין במייל קובץ שאפשר להדפיס (רק JPG / PNG / WEBP / PDF; תמונה קטנה מאוד – כמו לוגו – לא נחשבת)',
+ cap:'הגענו למכסה היומית של דפים אכילים מהמייל',gone:'המייל נמחק מ-Gmail לפני שנקלט',
+ queue:'תקלה בשרת בהכנסה לתור – המערכת תנסה שוב לבד בעוד כמה דקות',err:'תקלה בשרת בזמן הקליטה'};
+const WK=()=>'lp-edbw-hide|'+String(SY&&SY.bizId||''),wHid=()=>{const L=lsJ(WK(),[]);return Array.isArray(L)?L:[]};
+const WM={L:[]};
+async function wLoad(){WM.L=[];if(!ok())return;try{
+ const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbw'}],orderBy:[{field:{fieldPath:'at'},direction:'DESCENDING'}],limit:20}})});
+ const h=new Set(wHid()),t0=Date.now()-7*864e5;
+ WM.L=(r||[]).filter(x=>x&&x.document).map(x=>dec(x.document)).filter(x=>x&&typeof x.id==='string'&&!h.has(x.id)&&Object.prototype.hasOwnProperty.call(WY,x.why)&&+x.at>t0)
+  .map(x=>({id:x.id,why:x.why,at:+x.at,from:str(x.from,200),subj:str(x.subj,200)}))}catch(e){WM.L=[]}}
+function wBox(){if(!WM.L.length)return'';
+ return `<div style="border:2px solid #e0483e;border-radius:12px;padding:8px 10px;margin:0 0 10px;background:rgba(224,72,62,.08)"><b style="color:#e0483e">⚠ מיילים על דף אכיל שלא נקלטו (${WM.L.length})</b><p class="note" style="margin:2px 0 6px">כתוב בהם "דף אכיל", אבל הם לא הגיעו לכאן. אפשר לטפל בהם ישירות מהמייל.</p>`
+ +WM.L.map(x=>`<div style="border-top:1px solid var(--line);padding:6px 0;display:flex;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="overflow-wrap:anywhere"><b>${esc(x.from||'שולח לא ידוע')}</b> · <small>${esc(ago(x.at))}</small></div>${x.subj?`<div style="overflow-wrap:anywhere">${esc(x.subj)}</div>`:''}<small style="display:block;color:#e0483e">${esc(WY[x.why])}</small></div><button class="btn g s" data-a="edbwHide" data-v="${esc(x.id)}" style="min-height:44px">הסתר</button></div>`).join('')+'</div>'}
+ACT.edbwHide=el=>{const id=el&&el.dataset.v;if(!id)return;lsW(WK(),[...new Set(wHid().concat([id]))].slice(-200));WM.L=WM.L.filter(x=>x.id!==id);paint()};
 // המונים: על האריח בבית, בכפתור "מהמייל" בצעד 1, בכותרת החלון. בלי ציור מחדש של המסך
 function bdg(){const k=n();document.querySelectorAll('[data-edbmn]').forEach(e=>{e.textContent=k?(k===1?'דף אכיל אחד מהמייל':k+' דפים אכילים מהמייל'):'';e.hidden=!k});
  document.querySelectorAll('[data-edbmb]').forEach(e=>{e.textContent=String(k);e.hidden=!k})}
@@ -149,11 +168,12 @@ function convBox(x){const H=(Array.isArray(x.hx)?x.hx:[]).filter(h=>h&&(h.w==='c
 const oBtn=(x,n)=>n?`<button class="btn g s" data-a="edbmRev" data-v="${esc(x.id)}|${n}" style="margin-top:6px;min-height:44px">פתח לעריכה</button>`:'';
 const dBtns=(x,v)=>`<div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="edbmDs" data-v="${esc(x.id)}" style="min-height:48px;flex:1">שלח ללקוח</button>${v.drv?`<button class="btn g" data-a="edbmRev" data-v="${esc(x.id)}|${v.drv}" style="min-height:48px;flex:1">פתח לעריכה</button>`:''}</div>`;
 async function list(){cfgKeep=null;const H3='<h3>דפים אכילים מהמייל</h3>';dlg(H3+'<p class="note">טוען…</p>');
+ const wp=wLoad(); // במקביל לטעינת הרשימה
  try{await load()}catch(e){if(!M.L.length){dlg(H3+`<p class="note">${e&&e.offline?'אין חיבור לאינטרנט – הקבצים נמצאים בענן.':'הרשימה לא נטענה.'}</p><button class="btn g w" data-a="closeDlg">סגירה</button>`);return}}
- paint()}
+ await wp;paint()}
 function paint(){const d=document.getElementById('dlg'),open=d&&d.open&&document.getElementById('edbmW');
  const h=`<h3>דפים אכילים מהמייל${M.L.length?' ('+M.L.length+')':''}</h3><div id="edbmW"><p class="note" style="margin:0 0 8px">קבצים שהגיעו במייל והמזכירה זיהתה כדף אכיל. אחרי ההדפסה – "טופל".</p>
-${bizBar()}${gitiBar()}<div style="max-height:62vh;overflow:auto">${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}${M.A.length?'<h4 style="margin:12px 0 6px">נשלחו ללקוחות לאישור מהאפליקציה ('+M.A.length+')</h4>'+M.A.map(card).join(''):''}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
+${bizBar()}${gitiBar()}<div style="max-height:62vh;overflow:auto">${wBox()}${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}${M.A.length?'<h4 style="margin:12px 0 6px">נשלחו ללקוחות לאישור מהאפליקציה ('+M.A.length+')</h4>'+M.A.map(card).join(''):''}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
  if(!open&&arguments[0]==='soft')return;dlg(h);document.querySelectorAll('#edbmW img[data-p]').forEach(thumb)}
 ACT.edbmList=()=>{list()};
 /* ---------- שלב ד': חלון "לטיפול" והגדרות גיטי ---------- */

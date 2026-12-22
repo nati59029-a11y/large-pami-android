@@ -46,7 +46,9 @@ async function proofUp(file){if(!file)return '';if(!/^(image\/(jpeg|png)|applica
 async function proofAI(file){const du=await shrinkDU(file),m=/^data:([^;]+);base64,(.*)$/.exec(du);if(!m)throw new Error('הקובץ לא נקרא');
  const t=await shAIcall({contents:[{parts:[{text:''},{inline_data:{mime_type:m[1],data:m[2]}}]}]},'srv',120000,false,'payproof');
  let o=null;try{o=JSON.parse(String(t).replace(/```json|```/g,'').trim())}catch(e){}return o||{}}
-const proofBox=(req)=>`<label class="f"><span>צילום אסמכתא${req?' (חובה)':' (רשות)'} – העברה, צ׳ק, אישור אשראי, או צילום של הכסף / פתק חתום</span><input type="file" name="pf" accept="image/*,application/pdf" capture="environment"${req?' required':''}></label>`;
+const proofBox=(req)=>`<label class="f"><span>צילום אסמכתא${req?' (חובה)':' (רשות)'} – העברה, צ׳ק, אישור אשראי, או צילום של הכסף / פתק חתום</span><input type="file" name="pf" accept="image/*,application/pdf"${req?' required':''}></label><label class="btn g s" style="cursor:pointer;margin:-4px 0 10px">📷 צלם אסמכתא<input type="file" accept="image/*" capture="environment" data-c="arPfCam" hidden></label>`;
+/* 21.12.2026 (בעל העסק): "בחירת קובץ" לבד לא פתח מצלמה בטאבלט (accept עם PDF). כפתור מצלמה נפרד – הצילום נכנס לאותו שדה pf, כך שהשמירה והזיהוי לא משתנים */
+if(typeof CHG!=='undefined')CHG.arPfCam=el=>{const f=el.files&&el.files[0],fm=el.closest('form'),pf=fm&&fm.querySelector('[name=pf]');if(!f||!pf)return;try{const d=new DataTransfer();d.items.add(f);pf.files=d.files;pf.dispatchEvent(new Event('change',{bubbles:true}));toast('הצילום צורף')}catch(e){toast('צירוף הצילום נכשל. נסו "בחירת קובץ"')}el.value=''};
 
 /* כפתורי מסמך (16.12.2026): צפייה במכשיר בלי לשתף, שיתוף (חלון השיתוף של המכשיר), ושליחה ללקוח מהמערכת – בווטסאפ או במייל */
 const dBtns=(id,mt)=>`<button class="btn w"${mt?' style="margin-top:8px"':''} data-a="arDView" data-id="${esc(id)}">צפייה במסמך</button>

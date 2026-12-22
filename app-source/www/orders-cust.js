@@ -63,6 +63,7 @@ const xKeys=()=>(C.cfg&&Array.isArray(C.cfg.xKeys)?C.cfg.xKeys:[]).filter(x=>x&&
 async function getC(id){try{const d=await fsx('/cust/'+id);return d?dec(d):null}catch(e){if(e.code===404)return null;throw e}}
 async function byTz(z){let c=await getC('t'+z);return c}
 // כל הלקוחות עם הטלפון (p{phone} ישן + לקוחות נוספים c… / t… עם אותו טלפון). בלי מסמכים שהועברו (mv)
+const byPhoneL=p=>byPhoneAll(p).catch(e=>locC(e,c=>[c.phone].concat(c.phs||[]).some(x=>phN(x)===p)));
 async function byPhoneAll(p){const out=[],seen=new Set(),add=c=>{if(c&&!c.mv&&!seen.has(c.id)){seen.add(c.id);out.push(c)}};let c=await getC('p'+p);if(c&&c.mv)c=await getC(c.mv);add(c);
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'cust'}],where:{fieldFilter:{field:{fieldPath:'phone'},op:'EQUAL',value:{stringValue:p}}},limit:10}})});
  (r||[]).filter(x=>x.document).map(x=>dec(x.document)).filter(x=>x.phone===p).forEach(add);
@@ -79,7 +80,7 @@ async function cfgLoad(){try{const d=await fsx('/custcfg/main');C.cfg=d?dec(d):{
 /* B2b (24.11.2026): רשימת הלקוחות (cust) והגדרות השדות (custcfg) נפתחות מיד מהעותק השמור במכשיר – תצוגה בלבד, ואז loadL מעדכן מהשרת.
    C.sc = מוצג עותק שמור: פעולות לקוחות, לקוח עסקי ושמירת הזמנה מחכות (scGate ב-orders-staff.js). C.cfgSc – ההגדרות מהעותק השמור, נטענות שוב מהשרת */
 function fillL(){DC.sfill('oc',(v,t)=>{if(C.L||!v||!Array.isArray(v.L))return;C.L=v.L;if(!C.cfg&&v.cfg&&typeof v.cfg==='object'){C.cfg=v.cfg;C.cfgSc=1}C.sc=1;C.sct=t;if(/^oc/.test(cur().v)&&!typing()&&!document.querySelector('#dlg[open]'))rerender()})}
-if(Array.isArray(window.__oxScR))window.__oxScR.push([/^(oc|ob)|^oxSave$/,()=>C.sc]);
+if(Array.isArray(window.__oxScR))window.__oxScR.push([/^(oc|ob)/,()=>C.sc]);
 async function loadL(force){if(C.busy||(!force&&C.L&&Date.now()-C.at<20000))return;C.busy=1;
  try{await DC.swait('oc');const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'cust'}],limit:3000}})});
   C.L=(r||[]).filter(x=>x.document).map(x=>dec(x.document)).filter(x=>!x.mv).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'he'));C.at=Date.now();if(!C.cfg||C.cfgSc){await cfgLoad();C.cfgSc=0}if(!DC.stale){C.sc=0;DC.sput('oc',{L:C.L,cfg:C.cfg})}}
@@ -134,14 +135,15 @@ INP.ocCd=el=>{const D=O.draft;if(!D)return;if(CD.d!==D)cdReset(D);CD[el.dataset.
 const phSearch=D=>{const p=phN(D.phone);if(D.custId&&(!D.cFrom||(D.cFrom.phone!==p&&!(D.cFrom.all||[]).includes(p)&&D.cBy!=='p2'))){const ph=D.phone,tz=D.cFrom&&D.cFrom.tz;if(tz&&dig(D.tz)===tz)D.tz='';dropLoaded(D);D.phone=ph;D.custId=''}
  if(D.custId)return;D.asNew=false;D.cHits=null;if(!p){D.cSt='';paintSt(D);return}
  D.cSt='wait';paintSt(D);const my=D.phSeq=(D.phSeq||0)+1;
- byPhoneAll(p).then(L=>{if(O.draft!==D||D.phSeq!==my||D.custId)return;if(L.length){D.cHits=L;D.cSt='hits'}else D.cSt='new';paintSt(D)}).catch(e=>{D.cSt='';paintSt(D);err(e)})};
+ byPhoneL(p).then(L=>{if(O.draft!==D||D.phSeq!==my||D.custId)return;if(L.length){D.cHits=L;D.cSt='hits'}else D.cSt='new';paintSt(D)}).catch(e=>{D.cSt='';paintSt(D);err(e)})};
 {const f=INP.oxD;if(f)INP.oxD=el=>{f(el);const D=O.draft;if(D&&on()&&el.dataset.k==='phone')phSearch(D)}}
 ACT.ocPick=el=>{const D=O.draft;if(!D)return;const c=(D.cHits||[]).find(x=>x.id===el.dataset.id);if(!c)return;fillDraft(D,c);D.cBy='ph';D.asNew=false;D.cSt='found';rerender()};
 ACT.ocAsNew=()=>{const D=O.draft;if(!D)return;const ph=D.phone;if(D.custId)dropLoaded(D);D.phone=ph;D.custId='';D.asNew=true;D.cSt='asnew';rerender()};
 ACT.ocPhAgain=()=>{const D=O.draft;if(!D)return;D.asNew=false;phSearch(D)};
 INP.ocTz=el=>{const D=O.draft;if(!D)return;const t=dig(el.value);D.tz=t;if(D.custId&&D.cBy==='tz'){D.custId='';D.cSt='';dropLoaded(D)}if(D.custId)return; // לקוח שנבחר לפי טלפון – הת"ז רק נוספת לו
  if(t.length<9){D.cSt='';paintSt(D);return}const z=t.padStart(9,'0');if(!tzOk(z)){D.cSt='bad';paintSt(D);return}
- D.cSt='wait';paintSt(D);const my=z;byTz(z).then(c=>{if(O.draft!==D||dig(D.tz).padStart(9,'0')!==my)return;if(c){fillDraft(D,c);D.cBy='tz';D.cSt='found';rerender()}else{D.cSt='new';paintSt(D)}}).catch(e=>{D.cSt='';paintSt(D);err(e)})};
+ D.cSt='wait';paintSt(D);const my=z;byTz(z).catch(e=>locC(e,c=>dig(c.tz).padStart(9,'0')===z)[0]||null).then(c=>{if(O.draft!==D||dig(D.tz).padStart(9,'0')!==my)return;if(c){fillDraft(D,c);D.cBy='tz';D.cSt='found';rerender()}else{D.cSt='new';paintSt(D)}}).catch(e=>{D.cSt='';paintSt(D);err(e)})};
+const locC=(e,f)=>{if(!e||!e.offline||!C.L)throw e;return C.L.filter(f)}; // 22.12.2026: בלי אינטרנט – מחפשים ברשימת הלקוחות שבמכשיר
 const paintSt=D=>{const s=document.getElementById('ocst');if(s)s.outerHTML=custBox(D)};
 /* 2026-11-10: טלפון נוסף בהזמנה (כל העסקים, עד 3). מספר תקין → חיפוש בשרת (byPhoneAll: phone וגם phs).
    אין לקוח מקושר – הלקוחות שנמצאו מוצגים לבחירה. יש לקוח מקושר והמספר שייך ללקוח אחר – שואלים (שינוי 13:16): לאחד את שני הכרטיסים (mergeCust בשרת),
@@ -159,7 +161,7 @@ ACT.ocP2X=el=>{const D=O.draft;if(!D||!D.phs)return;const v=phN(D.phs[+el.datase
 INP.ocP2=el=>{const D=O.draft;if(!D||!D.phs)return;D.phs[+el.dataset.n]=el.value;const p=phN(el.value);
  if(D.p2c&&!D.phs.some(v=>phN(v)===D.p2c.p)){D.p2c=null;p2Paint(D)}
  if(!p||p===phN(D.phone))return;const my=D.p2Seq=(D.p2Seq||0)+1;
- byPhoneAll(p).then(L=>{if(O.draft!==D||D.p2Seq!==my)return;const o=L.filter(c=>c.id!==D.custId);if(!o.length)return;
+ byPhoneL(p).then(L=>{if(O.draft!==D||D.p2Seq!==my)return;const o=L.filter(c=>c.id!==D.custId);if(!o.length)return;
   if(!D.custId){D.cHits=o;D.cSt='hits';D.cVia=p;paintSt(D);return}
   D.p2c={p,L:o};p2Paint(D)}).catch(err)};
 const relink=(D,c)=>{const ph=D.phone;fillDraft(D,c);D.phone=ph;D.cBy='p2';D.asNew=false;D.cSt='found';D.p2c=null;rerender()};
@@ -216,7 +218,7 @@ const payM=()=>window.__payKind?window.__payKind():window.__payMode?window.__pay
 /* מסך הכרטיס שלפני הסיום. בניוד: כרטיס לתשלום ההזמנה (CS, נפרד מהמשבצת שבטופס, בלי cdMore). בלי ניוד: אותו CD כמו המשבצת. ריק = מותר. "סיום הזמנה" → שמירה רגילה (setCard עם ordId אחרי createOrder) */
 V.ocCardStep=()=>{const T='כרטיס אשראי (לא חובה)';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};const D=O.draft;
  if(!D)return{t:T,h:'<div class="empty">אין הזמנה פתוחה</div><button class="btn g w" data-a="back">חזרה</button>'};if(CD.d!==D)cdReset(D);const CL=cell();if(CL&&CS.d!==D)CS={d:D};
- const c=D.custId&&(C.L||[]).find(x=>x.id===D.custId),have=c?cardsOf(c).length:0,full=CL?have+midN(D)>=3:have>=3,tot=(D.items||[]).reduce((s,it)=>s+Math.round((+it.qty||0)*(+it.price||0)*100),0)/100;
+ const c=D.custId&&(C.L||[]).find(x=>x.id===D.custId),have=c?cardsOf(c).length:0,full=CL?have+midN(D)>=3:have>=3,tot=(D.items||[]).reduce((s,it)=>s+Math.round((window.__oxPk?window.__oxPk(D,it):+it.qty||0)*(+it.price||0)*100),0)/100; // __oxPk – שורת קרטונים במארזים
  const S=CL?CS:CD,fi=CL?'ocCs':'ocCd';
  return{t:T,s:esc(String(D.name||'').trim()||'הזמנה חדשה'),h:`<div class="card" id="occstep" style="border:2px solid var(--acc)"><h3 style="margin:0 0 4px;color:var(--acc)">כרטיס אשראי (לא חובה)</h3><p class="note" style="margin:0 0 8px">${CL?'כרטיס לתשלום ההזמנה. ':''}אפשר לסיים את ההזמנה גם בלי למלא. הכרטיס נשמר מוצפן ללקוח ההזמנה; נשארות גלויות רק 4 ספרות אחרונות.</p>
  ${full?`<p class="note" id="occfull">${have>=3?'ללקוח כבר שמורים 3 כרטיסים':'אין מקום לכרטיס נוסף – ללקוח יהיו כבר 3 כרטיסים'} – אפשר להחליף או למחוק בכרטיס הלקוח. אפשר לסיים את ההזמנה בלי כרטיס.</p>`:CDF.map(([k,l,x])=>`<label class="f"><span>${l}</span><input data-i="${fi}" data-k="${k}" autocomplete="off" ${x} value="${esc(S[k]||'')}"></label>`).join('')+(CL?'':cdMore(c))}</div>

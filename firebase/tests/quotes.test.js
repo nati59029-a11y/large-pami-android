@@ -160,6 +160,19 @@ describe('qtSave – שמירה, מספור, תוקף, בלי מלאי', () => {
     const d = await get(`b/${A}/qt/${r.result.id}`);
     assert.equal(d.vm, 'ex'); assert.equal(d.items[0].ct, 6); assert.equal(d.custId, 'w1'); assert.equal(d.net, 108);
   });
+  it('לקוח עסקי, שורה "ללא קרטון" (nc): 4 מארזים נשמרים בהצעה עם nc ובלי ct; הפיכה להזמנה שומרת nc, כמות ומחיר', async () => {
+    await prep(async (d) => { await d.doc(`b/${A}/cust/w1`).set({ name: 'עסק', phone: '0501234567', wholesale: true }); await d.doc(`b/${A}/prod/pA`).update({ ct: 6 }); });
+    const r = await call('qtSave', MGR, body({ custId: 'w1', items: [{ pid: 'pA', qty: 4, price: 9, nc: true }] }));
+    assert.equal(r.status, 'OK', r.text);
+    const d = await get(`b/${A}/qt/${r.result.id}`); assert.equal(d.items[0].nc, true); assert.equal(d.items[0].ct, undefined); assert.equal(d.net, 36);
+    const c = await call('qtConvert', MGR, { id: r.result.id }); assert.equal(c.status, 'OK', c.text);
+    const o = await get(`b/${A}/ord/${c.result.ord.id}`); assert.deepEqual([o.items[0].qty, o.items[0].price, o.items[0].nc, o.items[0].ct], [4, 9, true, undefined]);
+    // הצעה מלפני השינוי (4 מארזים, בלי nc) – ההמרה לא נחסמת
+    const q2 = await call('qtSave', MGR, body({ custId: 'w1', items: [{ pid: 'pA', qty: 4, price: 9, nc: true }] })); assert.equal(q2.status, 'OK', q2.text);
+    await prep((x) => x.doc(`b/${A}/qt/${q2.result.id}`).update({ items: [{ pid: 'pA', n: 'עוגה', qty: 4, price: 9 }] }));
+    const c2 = await call('qtConvert', MGR, { id: q2.result.id }); assert.equal(c2.status, 'OK', c2.text);
+    assert.equal((await get(`b/${A}/ord/${c2.result.ord.id}`)).items[0].nc, true);
+  });
 });
 
 describe('qtSet – ביטול, בקשת אישור, אישור מנהל', () => {
