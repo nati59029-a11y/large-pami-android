@@ -1217,19 +1217,25 @@ function freeCheck(raw, hit, old) {
 // מול המחיר הסיטונאי, כמו לפני השינוי; אותה כמות בדיוק – לא נבדקת. כל שורה ישנה מכסה שורה אחת בלבד, ושורת קרטונים (ct) לא מכסה "ללא קרטון".
 function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk, old) {
   const notes = [], left = (old || []).filter((x) => x && x.pid && !x.ct);
-  // קודם: כל שורה שאינה "ללא קרטון" באותו מוצר ומחיר תופסת את השורה הישנה שלה (הקטנה ביותר שמספיקה, ואם אין – הגדולה), בלי תלות בסדר השורות.
-  // כך אותה שורה ישנה לא מכסה גם שורת "ללא קרטון" נוספת
-  const take = (it, any) => {
+  // סבב 4: שורה ישנה מכסה רק שורה מאותו סוג, ושורה שאינה "ללא קרטון" תופסת את הישנה שלה קודם, בכל מחיר (גם בלי מחיר) ובלי תלות בסדר השורות:
+  //   קרטונים שלמים ← ישנה בלי סימון בקרטונים שלמים; כמות חלקית בלי סימון ← ישנה בלי סימון באותה כמות. ישנה "ללא קרטון" – רק לשורת "ללא קרטון".
+  const whole = (x) => { const c = ctOf(pd.get(x.pid)); return c > 0 && Number.isInteger(x.qty / c); };
+  // הקטנה ביותר שמספיקה; big – אם אין, הגדולה ביותר
+  const take = (it, ok, big) => {
     let k = -1, b = -1;
     left.forEach((x, j) => {
-      if (x.pid !== it.pid || AC.ag(x.price) !== AC.ag(it.price)) return;
+      if (x.pid !== it.pid || !ok(x)) return;
       if (it.qty <= x.qty && (k < 0 || x.qty < left[k].qty)) k = j;
       if (b < 0 || x.qty > left[b].qty) b = j;
     });
-    if (k < 0 && any) k = b;
+    if (k < 0 && big) k = b;
     return k < 0 ? null : left.splice(k, 1)[0];
   };
-  for (const it of items) if (it.pid && it.nc !== true) take(it, true);
+  for (const it of items) if (it.pid && it.nc !== true) { const w1 = whole(it); take(it, (x) => x.nc !== true && whole(x) === w1 && (w1 || x.qty === it.qty), w1); }
+  const same = (it) => (x) => AC.ag(x.price) === AC.ag(it.price);
+  // "ללא קרטון" שלא השתנתה (אותם כמות ומחיר) תופסת את שלה לפני שורות שהוקטנו
+  const kept = new Set();
+  items.forEach((it, i) => { if (it.pid && it.nc === true && !(raw && raw[i] && raw[i].price == null) && take(it, (x) => x.qty === it.qty && same(it)(x))) kept.add(it); });
   items.forEach((it, i) => {
     if (!it.pid) return;
     const p = pd.get(it.pid) || {};
@@ -1243,8 +1249,8 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk, old) {
     if (w.role === 'manager' || floorOk === true || (f !== 'nc' && keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
     // סבב 2 (ליקויים 2, 3): מחיר קבוע לא מכשיר את עצמו (בודקים מול base); לקוח עסקי – לא מתחת לעלות גם בלי מגבלה
     // סבב 3 (החלטה 8): mcp = מחיר קבוע שמנהל שמר – מאושר לעובד
-    const was = f === 'nc' ? take(it) : null;
-    if (was && was.qty === it.qty) return;
+    if (f === 'nc' && kept.has(it)) return;
+    const was = f === 'nc' ? take(it, same(it)) : null;
     const f1 = was ? 'ct' : f, base1 = was ? AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat }) : base;
     const r = AC.staffOk({ price: it.price, base: base1, mcp: mcpOf(pc, it.pid, f1, p), cost: costs.get(it.pid), vm: pc.vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, pc.vm === 'ex', p.cat, p.sub), on: !!pc.cfg, biz: pc.vm === 'ex' });
     if (r.ok) return;

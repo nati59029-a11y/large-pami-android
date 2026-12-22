@@ -281,6 +281,16 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     assert.equal((await pv([base[0], Object.assign({}, base[1], { q: 7 })])).reason, 'cto-qty');
     // 21.12.2026: מוצר חדש בכמות שאינה קרטון שלם = "ללא קרטון" במחיר חנות (לפני מע"מ), לא נדחה
     { const L = (await ok(pv(base.concat([{ pid: 'pK', q: 1 }])))).lines[2]; assert.equal(L.p, 8.5); } // 10 ÷ 1.18 = 8.47, מעוגל ל-8.5 (כלל 22.12.2026)
+    // בדיקה עצמאית, סבב 4: מנהל אישר 2 "ללא קרטון" במחיר הסיטונאי, ובאותה הזמנה גם קרטון באותו מחיר – עובד שמקטין מוצר אחר לא נחסם; הגדלת ה"ללא קרטון" – נדחית
+    {
+      await prep(async (d) => { await d.doc(`b/${A}/ordcfg/price`).set({ pct: 0 }); await d.doc(`b/${A}/prod/pK/p/ws`).set({ wp: 7 }); await d.doc(`b/${A}/prod/pK/p/cost`).delete(); });
+      const id2 = await order(WS, [{ pid: 'pA', qty: 3, price: 89.9 }, { pid: 'pK', qty: 2, price: 7, nc: true }, { pid: 'pK', qty: 6, price: 7 }]);
+      await ok(call('arOc', E1, { id: id2, reqId: rid() })); await ok(call('orderPick', E1, { id: id2, reqId: rid(), l: [0, 1, 2].map((i) => ({ i, ok: true })) }));
+      const ln = (a, b) => [{ n: 'מגש עמוק', q: a, p: 89.9, k: 0 }, { n: 'קרטון כוסות', q: b, p: 7, k: 1 }, { n: 'קרטון כוסות', q: 6, p: 7, k: 2 }];
+      const g = await call('orderInvPv', E1, { id: id2, lines: ln(2, 2) }); assert.equal(g.status, 'OK', g.text);
+      assert.equal((await call('orderInvPv', E1, { id: id2, lines: ln(3, 3) })).reason, 'price-floor');
+      await prep(async (d) => { await d.doc(`b/${A}/ordcfg/price`).delete(); await d.doc(`b/${A}/prod/pK/p/ws`).delete(); await d.doc(`b/${A}/prod/pK/p/cost`).set({ cost: 3 }); });
+    }
     // הזמנה שנפתחה ללקוח פרטי (inc) – לא נכפים קרטונים ולא מוצגים קרטונים
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'inc' }));
     { const L = (await ok(pv([base[0], Object.assign({}, base[1], { q: 5 })], MGR))).lines[1]; assert.deepEqual([L.q, L.u || ''], [5, '']); }

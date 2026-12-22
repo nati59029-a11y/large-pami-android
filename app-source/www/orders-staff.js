@@ -355,9 +355,9 @@ ACT.oxUnpay=el=>{const id=el.dataset.id;reasonDlg('לבטל את סימון "ש�
 const edCt=(o,it)=>o&&o.custId&&o.vm==='ex'&&it.pid&&!it.adj&&!isSiteO(o)?ctoOf(prod(it.pid)):0;
 const edLoose=(o,it)=>!it.ct&&!(o.cell&&it.qty===1)&&edCt(o,it)>0&&!Number.isInteger(it.qty/edCt(o,it))/* מארז בודד בהזמנת ניוד = מתנה */;
 // מחיר סיטונאי של המוצר – לפני שמציגים מחיר לקרטון. בלי אינטרנט: המחיר משוער (np) והשרת קובע בשליחה
-const edWp=async p=>{const E=O.ed,o=E&&E.o,b=window.__obBiz;if(!o||!b||!b.wpFor)return true;try{await b.wpFor(o,p);return true}catch(e){if(e&&(e.reason==='not-wholesale'||e.offline))return true;/* הלקוח כבר לא סיטונאי / בלי חיבור */toast('מחיר הסיטונאי לא נטען – לא בוצע שינוי. לנסות שוב.');return false}};
+const edWp=async p=>{const E=O.ed,o=E&&E.o,b=window.__obBiz;if(!o||!b||!b.wpFor)return true;try{await b.wpFor(o,p);return true}catch(e){if(e&&(e.reason==='not-wholesale'||e.offline))return true;/* הלקוח כבר לא סיטונאי / בלי חיבור */toast('מחיר הלקוח לא נטען – לא בוצע שינוי. לנסות שוב.');return false}};
 const ed1Keep=()=>{const f=document.querySelector('form[data-f="oxEd1F"]'),E=O.ed,it=f&&E&&E.items[E.i];if(!it)return;const x=fd(f);it.qty=x.q;if(!E.site)it.price=x.p}; // מה שהוקלד – לפני ציור מחדש
-ACT.oxEdCt=async el=>{const E=O.ed,it=E&&E.items[+el.dataset.n],nc=el.dataset.v==='nc';if(!it||it.nc===nc)return;const p=prod(it.pid),c=edCt(E.o,it);if(!p||!c)return;if(!nc&&!await edWp(p.id))return;if(O.ed!==E||!document.querySelector('form[data-f="oxEd1F"]'))return;ed1Keep();
+ACT.oxEdCt=async el=>{const E=O.ed,it=E&&E.items[+el.dataset.n],nc=el.dataset.v==='nc';if(!it||it.nc===nc)return;const p=prod(it.pid),c=edCt(E.o,it);if(!p||!c)return;if(!await edWp(p.id))return;/* גם ל"ללא קרטון": מחיר קבוע של הלקוח */if(O.ed!==E||it.nc===nc||!document.querySelector('form[data-f="oxEd1F"]'))return;ed1Keep();
  it.nc=nc;it.ct=nc?0:c;it.dk='';delete it.lp;delete it.dp;it.price=it.p0=String(edPrice(p,nc));it.np=1;dlg(ed1H());toast('לבדוק את הכמות – עכשיו '+(nc?'במארזים':'בקרטונים'))};
 /* 22.12.2026 (בקשת בעל העסק): עריכה לכל מוצר בנפרד (oxEd1 – כפתור בכל שורה) ו"הוספת מוצר" (oxEdNew) במקום חלון אחד לכל המוצרים.
    לשרת נשלחת תמיד הרשימה המלאה (updateOrder), עם ver – ההזמנה כפי שמוצגת. np = מחיר שעוד לא נקבע (הוספה בלי חיבור) – השרת קובע */

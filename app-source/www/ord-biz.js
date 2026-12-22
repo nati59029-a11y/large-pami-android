@@ -35,7 +35,8 @@ const TB=[['imm','מיידי'],['eom','שוטף+'],['inv','ימים מהחשבו
 /* ---------- טעינה ---------- */
 async function bizL(force){if(B.busy||(!force&&B.L&&Date.now()-B.at<30000))return;B.busy=1;try{B.L=(await runQ('cust',['wholesale','EQUAL',sv(true,'b')],3000)).filter(c=>!c.mv);B.at=Date.now()}catch(e){B.L=B.L||[]}finally{B.busy=0}}
 async function cfgL(force){if(B.cfg!==undefined&&!force)return B.cfg;try{B.cfg=await get1('/ordcfg/price')}catch(e){B.cfg=null}return B.cfg}
-async function cpL(cid,force){if(!cid)return {};if(B.cp[cid]&&!force)return B.cp[cid];const m={};try{(await runQ('cprice',['cust','EQUAL',sv(cid,'s')],1000)).forEach(x=>{if(typeof x.p==='number'||typeof x.pn==='number')m[x.pid]=x})}catch(e){}B.cp[cid]=m;return m}
+const cpX={}; // לקוח → הטעינה האחרונה של המחירים הקבועים נכשלה (e) – לא נחשב "אין מחיר קבוע"; נטען שוב בפעם הבאה
+async function cpL(cid,force){if(!cid)return {};if(B.cp[cid]&&!force&&!cpX[cid])return B.cp[cid];const m={};delete cpX[cid];try{(await runQ('cprice',['cust','EQUAL',sv(cid,'s')],1000)).forEach(x=>{if(typeof x.p==='number'||typeof x.pn==='number')m[x.pid]=x})}catch(e){cpX[cid]=e||{}}B.cp[cid]=m;return m}
 async function custL(id,force){if(!force&&B.c[id])return B.c[id];const c=await get1('/cust/'+id);if(c)B.c[id]=c;return c}
 /* משוב סבב 2 (14.11.2026, החלטה 13): לקוח בשוטף = תנאי תשלום שאינם "מיידי" (כולל לקוח ישן עם שוטף+30/60/90). משמש את orders-staff.js ו-orders-cust.js
    (בלי כרטיס אשראי לתשלום ההזמנה, בלי "תשלום בטלפון"/"לתשלום", "נשלח" במקום "ממתין לתשלום"). לקוח שעוד לא נטען – לפי רשימת הלקוחות אם יש, אחרת false (כמו היום); נטען ברקע, וכרטיס הזמנה מצויר מחדש אם התברר שהוא בשוטף. השרת בודק שוב */
@@ -235,7 +236,7 @@ ACT.obCfgOff=()=>ask('לכבות את מגבלת המחיר? העובדים יו
 ACT.obAlOk=async el=>{el.disabled=true;try{await fnCall('ackPriceAlert',{id:el.dataset.id});B.al=(B.al||[]).filter(x=>x.id!==el.dataset.id);rerender()}catch(e){el.disabled=false;err(e)}};
 {const f=V.oxCfg;if(f)V.oxCfg=()=>{const r=f();try{if(r&&r.h&&on()&&mgr())r.h+='<button class="btn g w" style="margin-top:10px" data-a="go" data-v="obCfg">מחירים ללקוח עסקי ומגבלת מחיר</button>'}catch(e){}return r}}
 window.__obApply=bizApply;
-window.__obBiz={B,bizFind,defOf,nameScore,sumPaint,wpFor:(o,pid)=>priceL({custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id},[pid])}; // wpFor – מחיר סיטונאי של מוצר בעריכת הזמנה קיימת
+window.__obBiz={B,bizFind,defOf,nameScore,sumPaint,wpFor:async(o,pid)=>{await priceL({custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id},[pid]);if(cpX[o.custId])throw cpX[o.custId]}}; // wpFor – מחירי הלקוח (קבוע וסיטונאי) למוצר בעריכת הזמנה קיימת
 /* 22.12.2026 (תקלה שדיווח בעל העסק): בעריכת הזמנה קיימת לא נטענו מחיר סיטונאי ומחיר קבוע, ולכן הוצג ונשמר "רגיל פחות מע"מ" (8.39).
    עכשיו: תוצאות החיפוש (בעריכה ובהזמנה חדשה) נטענות ומתעדכנות, והוספה בעריכה מחכה למחיר הנכון. כשל (לא "אין חיבור") – לא מוסיפים במחיר שגוי. */
 const edD=()=>{const o=O.ed&&O.ed.o;return o&&o.custId?{custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id}:null};
