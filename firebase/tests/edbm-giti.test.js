@@ -4,6 +4,7 @@
 // Google מוחלפת בשרת דמה (google-mock.js), Gemini – בשרת דמה (gemini-mock.js) או בפונקציה מדומה (o.ai). אין שום פנייה החוצה.
 // הפונקציות רצות בתוך תהליך הבדיקה (כמו secretary-google.test.js): mailHook → saveMail → offer (בלי תור: SEC_EDBM_TEST_NOQUEUE) → work.
 process.env.FUNCTIONS_EMULATOR = 'true';
+if (!process.env.EDBM_TEST_KEEPALIVE) require('node:http').Agent.prototype.keepSocketAlive = () => false; // כמו ב-edbm-mail.test.js: חיבור חדש לכל בקשה (22.12.2026)
 process.env.GOOGLE_API_BASE = 'http://127.0.0.1:9794';
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.invalid';
 process.env.GOOGLE_OAUTH_REDIRECT = 'http://127.0.0.1:5001/demo-largpeami/us-central1/secOAuthCb';
