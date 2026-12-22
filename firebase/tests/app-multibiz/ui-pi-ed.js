@@ -123,7 +123,7 @@ const inp = (i, k) => `#pil${i} input[data-k="${k}"]`;
   check('2א כותרת: ספק, מספר, תאריך, כפתור צילום', /אסם/.test(hdr) && /5001/.test(hdr) && /01\/11\/2026/.test(hdr) && /צילום החשבונית/.test(hdr), hdr);
   const v0 = await A.page.evaluate(() => [0, 1, 2, 3].map((i) => { const q = (k) => { const e = document.querySelector(`#pil${i} input[data-k="${k}"]`); return e ? e.value : null; };
     return { n: q('n'), bc: q('bc'), pk: q('pk'), ct: q('ct'), cost: q('cost'), qty: q('qty'), price: q('price'), wp: q('wp'), mg: (document.getElementById('pim' + i) || {}).textContent, src: (document.getElementById('pis' + i) || {}).textContent,
-      cch: (document.querySelector(`#pic${i} .cch`) || {}).className || '', cchT: (document.getElementById('pic' + i) || {}).textContent, hd: document.querySelector(`#pil${i} .hd`).innerText.replace(/\s+/g, ' '), cto: (document.querySelector(`#pil${i} input[data-c=piCto]`) || {}).checked, ck: document.getElementById('pil' + i).innerText.includes('לבדיקה') }; }));
+      cch: (document.querySelector(`#pic${i} .cch`) || {}).className || '', cchT: (document.getElementById('pic' + i) || {}).textContent, hd: document.querySelector(`#pil${i} .hd`).innerText.replace(/\s+/g, ' '), cto: !!document.querySelector(`#pil${i} input[data-c=piCto]`), ck: document.getElementById('pil' + i).innerText.includes('לבדיקה') }; }));
   check('2ב מימין – מה שזוהה ניתן לעריכה: שם, ברקוד, כמות, במארז, בקרטון, עלות', v0[2].n.startsWith('כוסות') && v0[2].bc === '729099' && v0[2].pk === '6' && v0[2].ct === '12' && v0[2].cost === '10' && v0[2].qty === '24', v0[2]);
   check('2ג תגיות: "מוצר קיים" / "קיים אצל ספק אחר: שטראוס" + "מוצר חדש" / "מוצר חדש" / "הותאם לפי שם – לבדוק"', /מוצר קיים/.test(v0[0].hd) && /קיים אצל ספק אחר: שטראוס/.test(v0[1].hd) && /מוצר חדש/.test(v0[1].hd) && /מוצר חדש/.test(v0[2].hd) && /הותאם לפי שם – לבדוק/.test(v0[3].hd), v0.map((x) => x.hd));
   check('2ד מחיר לצרכן מהמלאי (מוצר קיים), ריק במוצר חדש', v0[0].price === '5.9' && v0[3].price === '7.9' && v0[2].price === '' && v0[1].price === '', v0.map((x) => x.price));
@@ -131,7 +131,7 @@ const inp = (i, k) => `#pil${i} input[data-k="${k}"]`;
   check('2ה % רווח = PricingCalc.marginInc', v0[0].mg === `רווח: ${mg0}%` && v0[3].mg === `רווח: ${PC.marginInc(7.9, 3.15, 18)}%` && v0[2].mg === 'רווח: —', v0.map((x) => x.mg));
   check('2ו סיטונאי: מהמלאי (4.5, "מהמלאי"); אחרת PricingCalc.wsDefault ("חושב אוטומטית")', v0[0].wp === '4.5' && v0[0].src === 'מהמלאי' && v0[2].wp === String(PC.wsDefault(10)) && /חושב אוטומטית/.test(v0[2].src) && v0[3].wp === String(PC.wsDefault(3.15)) && v0[1].wp === String(PC.wsDefault(2)), v0.map((x) => [x.wp, x.src]));
   check('2ז שינוי עלות מסומן: עלות 3.2 מול 3 קודמת → ↑ עם העלות הקודמת; בלי שינוי – בלי סימון', /up/.test(v0[0].cch) && /↑/.test(v0[0].cchT) && /3/.test(v0[0].cchT) && !v0[3].cch && !v0[2].cch, v0.map((x) => x.cchT));
-  check('2ח "לבדיקה" (chk) מסומן; "רק קרטונים סגורים" מהמלאי', v0[2].ck && !v0[0].ck && v0[3].cto === true && v0[0].cto === false, v0.map((x) => [x.ck, x.cto]));
+  check('2ח "לבדיקה" (chk) מסומן; אין יותר סימון "רק קרטונים סגורים" (21.12.2026)', v0[2].ck && !v0[0].ck && !v0.some((x) => x.cto) && !(await A.page.evaluate(() => /קרטונים סגורים/.test(document.body.innerText))), v0.map((x) => [x.ck, x.cto]));
   const o360 = await noOverflow(A.page);
   check('2ט עריכה 360px – בלי גלישה אופקית; השורה = כרטיס (מחירים מתחת למה שזוהה)', o360.sw <= o360.W && !o360.bad.length && await A.page.evaluate(() => { const a = document.querySelector('#pil0 > div').getBoundingClientRect(), b = document.querySelector('#pil0 .pr').getBoundingClientRect(); return b.top >= a.bottom - 1; }), o360);
   if (shotDir) await A.page.screenshot({ path: path.join(shotDir, 'שלב4-עריכה-360.png'), fullPage: true });
@@ -156,10 +156,9 @@ const inp = (i, k) => `#pil${i} input[data-k="${k}"]`;
   await A.page.fill(inp(0, 'bc'), '72#'); const bad = await A.page.evaluate(() => document.querySelector('#pil0 input[data-k=bc]').classList.contains('bad'));
   await A.page.fill(inp(0, 'bc'), '729001');
   check('3ה ערך לא תקין (ברקוד) מסומן באדום ולא נשמר', bad && await A.page.evaluate(() => PI.ed().L[0].bc === '729001'));
-  await A.page.click('#pil0 input[data-c=piCto]');
   await sleep(1200);
   const dr = calls('piDraft', 'm'); const last = dr[dr.length - 1];
-  check('3ו טיוטה נשמרת (piDraft) ב-debounce – לא בכל הקשה; כוללת מחיר, סיטונאי, cto, ct, עלות', dr.length - nDraft0 >= 1 && dr.length - nDraft0 <= 4 && last && last.b.lines[0].price === 7.5 && last.b.lines[0].cto === true && last.b.lines[0].pid === 'pA' && last.b.lines[2].ct === 6 && last.b.lines[2].cost === 12 && last.b.lines[2].wpSrc === 'auto' && last.b.lines[3].wp === 9 && last.b.lines[3].wpSrc === 'man', { n: dr.length - nDraft0, l: last && last.b.lines });
+  check('3ו טיוטה נשמרת (piDraft) ב-debounce – לא בכל הקשה; כוללת מחיר, סיטונאי, ct, עלות; בלי cto', dr.length - nDraft0 >= 1 && dr.length - nDraft0 <= 4 && last && last.b.lines[0].price === 7.5 && !last.b.lines.some((l) => 'cto' in l) && last.b.lines[0].pid === 'pA' && last.b.lines[2].ct === 6 && last.b.lines[2].cost === 12 && last.b.lines[2].wpSrc === 'auto' && last.b.lines[3].wp === 9 && last.b.lines[3].wpSrc === 'man', { n: dr.length - nDraft0, l: last && last.b.lines });
   check('3ז piBeat נקרא כל PI.beatMs בזמן שהמסך פתוח', calls('piBeat', 'm').length >= 1, calls('piBeat').length);
 
   // ---- 4. ביטול התאמה / קישור ----
@@ -214,8 +213,8 @@ const inp = (i, k) => `#pil${i} input[data-k="${k}"]`;
   const rB2 = await B.page.evaluate(() => { const b = [...document.querySelectorAll('.pi-row')].find((x) => /אסם/.test(x.innerText)); return { t: b.innerText, dis: b.disabled }; });
   await B.page.click('.pi-row[data-id="i1"]');
   await waitFor(B.page, () => document.querySelectorAll('.pil').length === 4);
-  const v2 = await B.page.evaluate(() => ({ price: document.querySelector('#pil0 input[data-k=price]').value, cto: document.querySelector('#pil0 input[data-c=piCto]').checked, pid1: PI.ed().L[1].pid }));
-  check('7א אחרי שהראשון יצא – השני נכנס וממשיך מהטיוטה (מחיר, cto, קישור)', !rB2.dis && S.inv.i1.lk.uid === 'm2' && v2.price === '7.9' && v2.cto === true && v2.pid1 === 'pO', v2);
+  const v2 = await B.page.evaluate(() => ({ price: document.querySelector('#pil0 input[data-k=price]').value, pid1: PI.ed().L[1].pid }));
+  check('7א אחרי שהראשון יצא – השני נכנס וממשיך מהטיוטה (מחיר, קישור)', !rB2.dis && S.inv.i1.lk.uid === 'm2' && v2.price === '7.9' && v2.pid1 === 'pO', v2);
   await B.page.evaluate(() => goBack()); await sleep(600);
 
   // ---- 7ב. סבב 1: דריסה שקטה. הנעילה של א' פגה → ב' נכנס, שומר טיוטה ויוצא → א' חוזר עם המסך הישן ----
@@ -284,7 +283,7 @@ const inp = (i, k) => `#pil${i} input[data-k="${k}"]`;
   await A.page.click('#dlg form[data-f=piFinF] button.btn:not([type])'); await sleep(800);
   const fin = calls('piFinish', 'm'); const fb = fin[0] && fin[0].b;
   check('8ב1 piFinish: קטגוריה ותת קטגוריה בשורת המוצר החדש בלבד', fb && fb.lines[2].cat === 'c1' && fb.lines[2].sub === 's1' && !fb.lines.some((l, i) => i !== 2 && ('cat' in l || 'sub' in l)), fb && fb.lines.map((l) => [l.cat, l.sub]));
-  check('8ב piFinish: מזהה בקשה, השורות עם pid / מחירים / סיטונאי / cto (בלי שדות ריקים)', fin.length === 1 && /^[A-Za-z0-9_-]{8,40}$/.test(fb.reqId) && fb.lines.length === 4 && fb.lines[0].pid === 'pA' && fb.lines[0].price === 7.9 && fb.lines[0].wp === 4.5 && fb.lines[1].pid === 'pO' && !fb.lines[2].pid && fb.lines[2].price === 19.9 && fb.lines[2].wp === PC.wsDefault(12) && fb.lines[3].pid === 'pM' && !Object.values(fb.lines[2]).some((v) => v === null || v === ''), fb);
+  check('8ב piFinish: מזהה בקשה, השורות עם pid / מחירים / סיטונאי (בלי cto, בלי שדות ריקים)', fin.length === 1 && /^[A-Za-z0-9_-]{8,40}$/.test(fb.reqId) && fb.lines.length === 4 && !fb.lines.some((l) => 'cto' in l) && fb.lines[0].pid === 'pA' && fb.lines[0].price === 7.9 && fb.lines[0].wp === 4.5 && fb.lines[1].pid === 'pO' && !fb.lines[2].pid && fb.lines[2].price === 19.9 && fb.lines[2].wp === PC.wsDefault(12) && fb.lines[3].pid === 'pM' && !Object.values(fb.lines[2]).some((v) => v === null || v === ''), fb);
   const lA = await A.page.evaluate(() => ({ v: cur().v, rows: [...document.querySelectorAll('.pi-row')].map((b) => b.dataset.id || 'x') }));
   check('8ג אחרי הסיום – חוזרים לרשימה והחשבונית נעלמה', lA.v === 'pi' && !lA.rows.includes('i1') && lA.rows.length === 2, lA);
   await B.page.evaluate(() => ACT.piRe()); await sleep(500);

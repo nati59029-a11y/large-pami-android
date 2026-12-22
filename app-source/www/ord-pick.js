@@ -39,7 +39,9 @@ const canPick=o=>!!(o&&OPEN.includes(o.status)&&!o.shp&&(o.items||[]).length&&!(
 const back=()=>{if(cur().v==='oxPick'){NAV.pop();render(0)}};
 const bizFin=o=>!!(window.__oxBizFin&&window.__oxBizFin(o)); // 30.11.2026: לקוח עסקי בשוטף – "טופל" = תצוגה מקדימה של חשבונית המס ואז הפקה (ord-fin.js)
 // מחיר משוער למוצר החלופי (להצגה בלבד – המחיר הסופי נקבע בשרת לפי כללי המחיר: מחיר קבוע ← סיטונאי ← רגיל)
-const estP=(o,pid)=>{try{const b=window.__obBiz;if(b&&b.defOf)return b.defOf({custId:o.custId||'',br:o.br,wholesale:o.vm==='ex'},pid)}catch(e){}return unitP(prod(pid),o.br)};
+// 21.12.2026: סיטונאי – כמות שאינה קרטונים שלמים = "ללא קרטון" (מחיר חנות). שורת קרטונים קיימת (it.ct) – רק קרטונים שלמים, כמו קודם
+const ncQ=(o,pid,q)=>{const p=o.vm==='ex'&&o.custId?prod(pid):null,c=p&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;return !!c&&!Number.isInteger(q/c)};
+const estP=(o,pid,q)=>{try{const b=window.__obBiz;if(b&&b.defOf)return b.defOf({custId:o.custId||'',br:o.br,wholesale:o.vm==='ex'},pid,false,ncQ(o,pid,q))}catch(e){}return unitP(prod(pid),o.br)};
 
 /* ---------- מצב הליקוט (בזיכרון, עד הסיום) ---------- */
 const PS={};
@@ -51,7 +53,7 @@ const IX={src:null,idx:null};
 const ix=()=>{if(!window.ProdMatch)return null;if(IX.src!==O.P){IX.src=O.P;IX.idx=ProdMatch.index((O.P||[]).filter(p=>p.on!==false))}return IX.idx};
 function hits(o,i,t){t=String(t||'').trim();if(!t)return[];const not=o.items[i]&&o.items[i].pid;const I=ix();
  const R=I?ProdMatch.search(I,t,{limit:7}).map(r=>r.p):(O.P||[]).filter(p=>p.on!==false&&String(p.name).includes(t)).slice(0,7);return R.filter(p=>p&&p.id!==not).slice(0,6)}
-const hitsH=(o,i,t)=>{const H=hits(o,i,t);return H.length?H.map(p=>`<button type="button" class="li" data-a="oxPkRep" data-id="${esc(o.id)}" data-n="${i}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>זמין${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${av(p,o.br)}</small></div><b class="a">${ils(estP(o,p.id))}</b></button>`).join(''):(String(t||'').trim()?'<p class="note">לא נמצא מוצר.</p>':'')};
+const hitsH=(o,i,t)=>{const H=hits(o,i,t);return H.length?H.map(p=>`<button type="button" class="li" data-a="oxPkRep" data-id="${esc(o.id)}" data-n="${i}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>זמין${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${av(p,o.br)}</small></div><b class="a">${ils(estP(o,p.id,(sess(o).it[i]||{}).qty))}</b></button>`).join(''):(String(t||'').trim()?'<p class="note">לא נמצא מוצר.</p>':'')};
 
 /* ---------- מסך הליקוט ---------- */
 const chip=(on,a,o,i,k,t)=>`<button type="button" class="chip${on?' on':''}" data-a="${a}" data-id="${esc(o.id)}" data-n="${i}"${k?` data-k="${k}"`:''} aria-pressed="${!!on}">${t}</button>`;
@@ -74,7 +76,7 @@ function lineH(o,s,i){const it=s.it[i],x=s.l[i],p=it.pid?prod(it.pid):null;
    if(x.rest==='ord')h+=ordH(o,i,x,it,`מה שחסר נכנס לרשימה "להזמין מספקים". לא נשלח לספק. ${bf?`בחשבונית רק הכמות שיש${ok?' ('+n3(hv)+')':''}, והלקוח מקבל הודעה על החוסר.`:`הכמות בהזמנה נשארת ${n3(it.qty)}: הלקוח מקבל עכשיו את מה שיש, והשאר כשיגיע מהספק.`}`)}
   if(x.act==='rm')h+=`<p class="note" style="margin:6px 0 0">המוצר יוסר מההזמנה, והסכום ירד ב-${ils(lineT(it))}.</p>`;
   if(x.act==='rep'){h+=`<p style="margin:6px 0 0;color:var(--acc)"><b>יש לעדכן את הלקוח</b> על המוצר החלופי.</p>`;
-   if(x.pid){const np=prod(x.pid);h+=`<div class="li" style="cursor:default"><div class="m"><b>במקום: ${esc(np?np.name:x.pid)}</b><small>${n3(it.qty)} יח' · מחיר משוער ${ils(estP(o,x.pid))} (המחיר הסופי לפי כללי המחיר)</small></div></div><button type="button" class="btn g s" data-a="oxPkRepX" data-id="${esc(o.id)}" data-n="${i}">בחירת מוצר אחר</button>`}
+   if(x.pid){const np=prod(x.pid);h+=`<div class="li" style="cursor:default"><div class="m"><b>במקום: ${esc(np?np.name:x.pid)}</b><small>${n3(it.qty)} יח' · מחיר משוער ${ils(estP(o,x.pid,it.qty))} (המחיר הסופי לפי כללי המחיר)</small></div></div><button type="button" class="btn g s" data-a="oxPkRepX" data-id="${esc(o.id)}" data-n="${i}">בחירת מוצר אחר</button>`}
    else h+=`<label class="f" style="margin-top:6px"><span>חיפוש מוצר חלופי</span><input data-i="oxPkQ" data-id="${esc(o.id)}" data-n="${i}" value="${esc(x.q)}" autocomplete="off"></label><div id="oxpkh${i}">${hitsH(o,i,x.q)}</div>`}
   if(x.act==='ord')h+=ordH(o,i,x,it,`נכנס לרשימה "להזמין מספקים". לא נשלח לספק, ${bizFin(o)?'והמוצר יורד מההזמנה ומהחשבונית (הלקוח מקבל הודעה על החוסר).':'והמוצר נשאר בהזמנה.'}`);
  }
@@ -127,8 +129,8 @@ ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=
  const SOQ=[];s.l.forEach((x,i)=>{if(x.act!=='ord'&&!(x.act==='part'&&x.rest==='ord'))return;const it=s.it[i],k=it.pid?'p:'+it.pid:'n:'+it.n,q=num(x.qty),sps=[x.sup].concat(x.sx||[]).map(v=>String(v||'').trim()).filter(Boolean),e=SOQ.find(y=>y.k===k);if(e){e.qty=n3(e.qty+q);e.sup=sps[0]||'';e.sups=sps}else SOQ.push({k,n:it.n,qty:q,sup:sps[0]||'',sups:sps})});
  try{const r=await fnCall('orderPick',Object.assign({id,reqId:s.rq,l:L},typeof s.upd==='number'?{upd:s.upd}:{}));s.sent=1;
   if(s.l.some(x=>drop(x.act)||x.act==='rep'||cut(x))&&!(r&&r.applied)){
-   const items=[];s.it.forEach((it,i)=>{const x=s.l[i];if(drop(x.act))return;if(x.act==='rep'){items.push({pid:x.pid,qty:it.qty});return}
-    const w={qty:cut(x)?num(x.have):it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb;if(it.sup)w.sup=it.sup}if(window.__oxDk)Object.assign(w,window.__oxDk(it,it.price));items.push(w)});
+   const items=[];s.it.forEach((it,i)=>{const x=s.l[i];if(drop(x.act))return;if(x.act==='rep'){items.push(Object.assign({pid:x.pid,qty:it.qty},ncQ(o,x.pid,it.qty)?{nc:true}:{}));return}
+    const w={qty:cut(x)?num(x.have):it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from;if(it.nc||(!it.ct&&!(o.cell&&it.qty===1)&&ncQ(o,it.pid,w.qty)))w.nc=true}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb;if(it.sup)w.sup=it.sup}if(window.__oxDk)Object.assign(w,window.__oxDk(it,it.price));items.push(w)});
    try{const u=await fnCall('updateOrder',Object.assign({id,items},r&&typeof r.upd==='number'?{ver:r.upd}:{}));if(u&&u.warn&&u.warn.length)setTimeout(()=>toast('שים לב: אין מספיק במלאי – '+u.warn.map(w=>w.n).join(', ')),2700)}
    catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);s.err=(e&&e.message||'הפעולה נכשלה')+' – השינויים במוצרים לא נשמרו. תקנו ולחצו שוב "סיום וסיכום".';toast(s.err);rerender();return}}
   delete PS[id];await after(id);

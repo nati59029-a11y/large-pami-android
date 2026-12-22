@@ -115,7 +115,7 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
     const o = Number.isInteger(l.k) ? old[l.k] : null;
     let x;
     if (l.nw) x = Object.assign({ pid: l.pid, qty: l.q }, l.p !== null ? { price: l.p } : {});
-    else if (o && o.pid) x = Object.assign({ pid: o.pid, qty: l.q, price: l.p }, o.from ? { from: o.from } : {});
+    else if (o && o.pid) x = Object.assign({ pid: o.pid, qty: l.q, price: l.p }, o.from ? { from: o.from } : {}, o.nc === true ? { nc: true } : {});
     else x = Object.assign({ n: l.n, qty: l.q, price: l.p }, o && typeof o.c === 'number' ? { c: o.c } : {}, o && o.lb ? { lb: o.lb } : {}, o && o.sup ? { sup: o.sup } : {});
     if (o && o.dk && !l.nw && Math.round(Number(l.p) * 100) === Math.round(Number(o.price) * 100)) Object.assign(x, ARD.discOf(o)); // 16.12.2026: אותו מחיר – תצוגת ההנחה וספק נשמרים
     at.push(R.length); R.push(x); src0.push(o && o.pid ? (o.from || '') : null);
@@ -130,6 +130,11 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
     if (pr.get('on') === false && !old.some((y) => y && y.pid === x.pid)) throw C.pre('prod-off', `המוצר "${String(pr.get('name') || '')}" לא זמין`);
   }
   const pd = C.plain(prods);
+  // 21.12.2026 (קרטון כברירת מחדל): מוצר חדש / שורה מלפני השינוי (בלי ct) בכמות שאינה קרטונים שלמים = "ללא קרטון". שורת קרטונים קיימת – נשארת בקרטונים שלמים
+  raw.forEach((l, i) => {
+    const x = at[i] >= 0 ? R[at[i]] : null, ct = x && x.pid ? C.ctOf(pd.get(x.pid)) : 0;
+    if (ct && !Number.isInteger(x.qty / ct) && (l.nw || !(old[l.k] && old[l.k].ct))) x.nc = true;
+  });
   const costs = await C.loadCosts(tx, db, pids);
   const deals = await C.loadDeals(tx, db, pids.concat(old.filter((x) => x && x.pid).map((x) => x.pid))); // 15.12.2026: מאגר המבצעים
   const pc = await C.priceCtx(tx, db, typeof d.custId === 'string' && C.ID_RE.test(d.custId) ? d.custId : '', pids, cm);
@@ -139,11 +144,11 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
   const src = cm.exists && cm.get('src') && typeof cm.get('src') === 'object' ? cm.get('src')[br] : null;
   const { items } = C.resolveItems(w, br, R, pd, src);
   items.forEach((it, i) => { if (src0[i] === null) return; if (src0[i]) it.from = src0[i]; else delete it.from; }); // פריט קיים – אותו סניף מקור (כמו בהזמנה); מוצר חדש – לפי ordcfg/main.src
-  C.priceRun(w, items, R, pc, pd, br, costs, new Set(old.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
+  C.priceRun(w, items, R, pc, pd, br, costs, new Set(old.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)), false, old);
   C.snapCosts(items, costs, old);
   const dlu = C.dealMove(items, old, deals);
   items.forEach((it) => { delete it.ct; });
-  C.cartons(items, pd, true, old, d.cell, d.cell); // התהליך – ללקוח סיטונאי בלבד
+  C.cartons(items, pd, d.vm !== 'inc', old, d.cell, d.cell); // התהליך – ללקוח סיטונאי בלבד
   C.discFix(items);
   const lines = raw.map((l, i) => {
     if (at[i] < 0) return { n: l.n, q: l.q, p: l.p, u: l.u || '' };

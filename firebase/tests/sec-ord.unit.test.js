@@ -87,6 +87,8 @@ describe('sec-ord: מחיר, קרטונים, מלאי', () => {
     assert.equal(ok.ctw, undefined); assert.equal(ok.block, false);
     assert.equal(L('מגבונים לחים', 13, RUN).ctw, undefined); // לקוח רגיל – כמו orders.js
     assert.equal(L('מגבונים לחים', 13, RUN).block, false);
+    const P2 = P.map((x) => { const y = Object.assign({}, x); delete y.cto; return y; }), n = O.line({ txt: 'מגבונים לחים', qty: 13 }, P2, WS); // 21.12.2026: גם בלי cto
+    assert.equal(n.ctw, 12); assert.equal(n.block, true);
   });
   it('מחיר 0 (price:0 או wp:0) → לבירור (price0), חוסם, לא נשלח ללקוח', () => {
     const PZ = [{ id: 'z1', name: 'שקית', price: 0, on: true }, { id: 'z2', name: 'קופסה', price: 5, wp: 0, on: true }, { id: 'z3', name: 'קופסה גדולה', price: 0, on: true }];
