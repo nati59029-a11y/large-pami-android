@@ -19,6 +19,9 @@
 //     מנהל – הכול בעסק שלו (כל הסניפים), ורק הוא מאשר / דוחה / משנה כמות. הפרדה בין עסקים – T.tdb() של העסק של המשתמש בלבד.
 // מעקב משלוח (ידני): הוזמן / נשלח / בדרך / הגיע לארץ / בסניף דואר / הגיע + מספר מעקב + הערה, עם היסטוריה (מי ומתי). "הגיע" – מי שביקש או מנהל;
 //   אחרי "הגיע" רק מנהל מחזיר למצב אחר.
+// סבב 2 שלב 2 – "מאושר מראש" (aexcfg/pre, aex.js): כל השורות מתאימות לרשימת המנהל (מספר המוצר בקישור, כמות לכל קנייה, מחיר ליחידה, סניף / מוצר קטלוג אם הוגדרו)
+//   ועובד ברמה req / buy → "אפשר לשלם" בלי אישור ובלי תקרת מוצר / קנייה; התקרה החודשית ו-NN_MAX עדיין חלים. נשמר pre:[מספר המוצר לכל שורה].
+//   העובד לא מסמן בעצמו – השרת בודק מול הרשימה ב-aexReq, שוב ב-aexStart (מול הרשימה הנוכחית), וב-aexDone המחיר ליחידה בפועל נבדק מול המחיר המאושר מראש.
 // קנייה חריגה: הסכום ששולם גבוה מהמאושר ביותר מ-5% (או קנייה שאושרה אוטומטית ועוברת את התקרה) – over נרשם + התראה למנהלים. אי אפשר לחסום – הכסף כבר שולם.
 
 const { HttpsError } = require('firebase-functions/v2/https');
@@ -38,6 +41,7 @@ const CAN = ['req', 'buy', 'free']; // רמות שמותר להן לבקש ול�
 const MAX_LINES = 30, QTY_MAX = 999, OVER_PCT = 5, LIST_MAX = 300, H_MAX = 200;
 // "לא בוצעה קנייה" / ביטול אחרי פתיחת מסך התשלום (בידי עובד) – נספרים בחודש (aexm.nn). מעל NN_MAX בחודש – כל בקשה חדשה של העובד דורשת אישור מנהל עד סוף החודש
 const NN_MAX = 2;
+const Q_MAX = 30, MSG_MAX = 300; // שאלה ותשובה: הודעות לבקשה, תווים להודעה
 const WHY_HE = { item: 'מחיר ליחידה מעל התקרה', buy: 'מעל תקרת קנייה', mon: 'מעל התקרה החודשית', lv: 'אין הרשאה', pct: `יותר מ-${OVER_PCT}% מעל המאושר`, nn: `יותר מ-${NN_MAX} "לא בוצעה" החודש`, again: 'פתיחה חוזרת אחרי "לא בוצעה"' };
 const SHIP = ['ord', 'sent', 'way', 'il', 'post', 'arr'];
 const SHIP_HE = { ord: 'הוזמן', sent: 'נשלח', way: 'בדרך', il: 'הגיע לארץ', post: 'בסניף דואר', arr: 'הגיע' };
@@ -183,18 +187,32 @@ async function aexReq(request) {
       out = { ok: true, id, st: s.get('st'), need: s.get('need'), why: s.get('why') || null, est: s.get('est'), dup: true };
       return;
     }
-    const [cs, us, ms, ...ps] = await Promise.all([tx.get(db.doc('aexcfg/main')), w.mgr ? null : tx.get(db.doc('aexu/' + w.uid)), tx.get(mRef(db, w.uid, mk)), ...pids.map((p) => tx.get(db.doc('prod/' + p)))]);
+    const [cs, us, ms, pr, ...ps] = await Promise.all([tx.get(db.doc('aexcfg/main')), w.mgr ? null : tx.get(db.doc('aexu/' + w.uid)), tx.get(mRef(db, w.uid, mk)), w.mgr ? null : tx.get(db.doc('aexcfg/pre')),
+      ...pids.map((p) => tx.get(db.doc('prod/' + p)))]);
     ps.forEach((p, i) => { if (!p.exists) throw bad('bad-pid', 'מוצר מהקטלוג לא נמצא: ' + pids[i]); });
     const cfg = X.cfgOf(cs.exists ? cs.data() : null);
-    let lim = X.limitOf(effNow(w.mgr, us, cfg), cfg, sumIn(ms), est, item);
-    if (lim.ok && !w.mgr && nnIn(ms) > NN_MAX) lim = { need: 'apr', why: 'nn' };
+    // סבב 2 שלב 3: כשהמנהל הגדיר סוגי מוצרים – cat (סוג המוצר) חייב להיות אחד מהם, או ריק. בלי רשימה – טקסט חופשי כמו קודם
+    if (cfg.ty.length) {
+      const tn = new Set(cfg.ty.map((t) => t.n));
+      const b0 = lines.find((l) => l.cat && !tn.has(l.cat));
+      if (b0) throw bad('bad-cat', `סוג המוצר "${b0.cat}" לא ברשימת הסוגים. בחרו סוג מהרשימה או "ללא סוג".`);
+    }
+    const e = effNow(w.mgr, us, cfg);
+    let lim = X.limitOf(e, cfg, sumIn(ms), est, item), pre = null;
+    // מאושר מראש – רק כשהבדיקה הרגילה דורשת אישור (בתוך התקרה ממילא "אפשר לשלם")
+    if (!lim.ok && lim.need === 'apr' && !w.mgr) {
+      const pk = X.preOf(lines, X.preList(pr && pr.exists ? pr.data() : null), br), pl = pk && X.preLim(e, sumIn(ms), est);
+      if (pl) { lim = pl; if (pl.ok) pre = pk; }
+    }
+    if (lim.ok && !w.mgr && nnIn(ms) > NN_MAX) { lim = { need: 'apr', why: 'nn' }; pre = null; }
     if (lim.need === 'no') throw deny('no-perm', 'אין לך הרשאה לבקשת קנייה באליאקספרס. פנו למנהל.');
     const now = Date.now(), okNow = !!lim.ok;
     const doc = { st: okNow ? 'ok' : 'wait', by: w.uid, byName: w.name, byMgr: w.mgr, br, lines, est, item, note, need: okNow ? 'ok' : 'apr', apr: okNow ? est : 0, at: now, upd: now };
     if (!okNow) doc.why = lim.why;
+    if (pre) doc.pre = pre;
     tx.set(ref, doc);
-    logAdd(tx, w, id, 'req', `${lines.length} שורות · ${shek(est)} · ${ST_HE[doc.st]}`);
-    out = { ok: true, id, st: doc.st, need: doc.need, why: doc.why || null, est };
+    logAdd(tx, w, id, 'req', `${lines.length} שורות · ${shek(est)} · ${ST_HE[doc.st]}${pre ? ' · מאושר מראש' : ''}`);
+    out = Object.assign({ ok: true, id, st: doc.st, need: doc.need, why: doc.why || null, est }, pre ? { pre: true } : {});
   });
   if (!out.dup && out.st === 'wait') await pushMgrs(w, { id, title: 'בקשת קנייה לאישור', body: `${w.name} · ${firstN({ lines })} · ${shek(est)}` });
   return out;
@@ -203,6 +221,10 @@ async function aexReq(request) {
 // =====================================================================================
 // aexAct({ id, act, why?, lines? })
 //   מנהל: 'ok' (אישור), 'rej' (דחייה, why רשות), 'qty' (lines:[{ i, qty }] – שינוי כמות; בבקשה מאושרת – הסכום המאושר מתעדכן)
+//   סבב 2 שלב 1 – שאלה ותשובה (msg חובה, עד 300 תווים, עד Q_MAX הודעות לבקשה; q:[{ k, by, name, mgr, t, msg }], qo – ממי מחכים לתשובה, qt – זמן ההודעה האחרונה):
+//     'ask' – מנהל, במצבים wait / ok → qo 'emp' + התראה למי שביקש.
+//     'ans' – מי שביקש או מנהל, במצבים wait / ok / open. עובד → qo 'mgr' + התראה למנהלים; מנהל → כמו ask.
+//     אישור / דחייה / ביטול / "לא בוצעה" / פתיחת התשלום / "בוצעה קנייה" מנקים את qo. הודעה חדשה מזיזה את מועד התזכורת / הביטול האוטומטי (lib/aex-rem.js).
 //   מי שביקש או מנהל: 'cx' (ביטול לפני תשלום), 'none' ("לא בוצעה קנייה" – הסכום השמור משתחרר)
 //   בקרה על שחרור הסכום השמור (בדיקה עצמאית D סבב 1): "לא בוצעה" בידי עובד מחזיר את הבקשה ל"ממתין לאישור" (why 'again') – פתיחה שנייה
 //   של אותה בקשה דורשת אישור מנהל מחדש, גם בבקשה שמנהל כבר אישר. "לא בוצעה" / ביטול אחרי פתיחה בידי עובד – התראה למנהלים עם הסכום,
@@ -211,14 +233,17 @@ async function aexReq(request) {
 async function aexAct(request) {
   const w = await who(request);
   const input = inputObject(request);
-  O.onlyKeys(input, ['id', 'act', 'why', 'lines']);
+  O.onlyKeys(input, ['id', 'act', 'why', 'lines', 'msg']);
   const id = O.reqIdOf({ reqId: input.id });
   const act = input.act;
-  if (!['ok', 'rej', 'qty', 'cx', 'none'].includes(act)) throw bad('bad-act', 'פעולה לא מוכרת');
-  if (['ok', 'rej', 'qty'].includes(act) && !w.mgr) throw deny('manager-only', 'הפעולה מותרת למנהל בלבד');
+  if (!['ok', 'rej', 'qty', 'cx', 'none', 'ask', 'ans'].includes(act)) throw bad('bad-act', 'פעולה לא מוכרת');
+  if (['ok', 'rej', 'qty', 'ask'].includes(act) && !w.mgr) throw deny('manager-only', 'הפעולה מותרת למנהל בלבד');
   if (input.why !== undefined && act !== 'rej' && act !== 'cx') throw bad('bad-field', 'סיבה – רק בדחייה או בביטול');
   if (input.lines !== undefined && act !== 'qty') throw bad('bad-field', 'שורות – רק בשינוי כמות');
+  const isQ = act === 'ask' || act === 'ans';
+  if (input.msg !== undefined && !isQ) throw bad('bad-field', 'הודעה – רק בשאלה או בתשובה');
   const why = O.txt(input.why, 200, 'bad-why', 'סיבה');
+  const msg = isQ ? O.txt(input.msg, MSG_MAX, 'bad-msg', 'הודעה', true) : '';
   let qs = null;
   if (act === 'qty') {
     if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > MAX_LINES) throw bad('bad-lines', 'שינוי כמות – שורה אחת לפחות');
@@ -240,6 +265,13 @@ async function aexAct(request) {
     if (act === 'ok') {
       if (r.st !== 'wait') throw badSt('אפשר לאשר רק בקשה שממתינה לאישור');
       Object.assign(upd, { st: 'ok', apr: r.est, ap: { by: w.uid, name: w.name, at: now } });
+    } else if (isQ) {
+      const sts = act === 'ask' ? ['wait', 'ok'] : ['wait', 'ok', 'open'];
+      if (!sts.includes(r.st)) throw badSt(act === 'ask' ? 'אפשר לשאול רק לפני פתיחת התשלום' : 'אפשר לענות רק לפני שבוצעה קנייה');
+      const q = Array.isArray(r.q) ? r.q.slice() : [];
+      if (q.length >= Q_MAX) throw bad('q-full', `עד ${Q_MAX} הודעות לבקשה`);
+      q.push({ k: require('node:crypto').randomBytes(5).toString('hex'), by: w.uid, name: w.name, mgr: w.mgr, t: now, msg });
+      Object.assign(upd, { q, qo: w.mgr ? 'emp' : 'mgr', qt: now });
     } else if (act === 'rej') {
       if (r.st !== 'wait' && r.st !== 'ok') throw badSt('אפשר לדחות רק בקשה שעוד לא נפתחה לתשלום');
       Object.assign(upd, { st: 'rej', rej: { by: w.uid, name: w.name, at: now, why } });
@@ -253,6 +285,11 @@ async function aexAct(request) {
       const est = sumOf(L);
       X.agIn(est, 'סכום הקנייה');
       Object.assign(upd, { lines: L, est });
+      // מאושר מראש: כמות מעל המאושר (לפי הרשימה הנוכחית) – כבר לא "מאושר מראש", חוזר לבדיקה הרגילה
+      if (Array.isArray(r.pre)) {
+        const ps = await tx.get(db.doc('aexcfg/pre'));
+        if (!X.preOf(L, X.preList(ps.exists ? ps.data() : null), r.br)) upd.pre = require('firebase-admin/firestore').FieldValue.delete();
+      }
       if (r.st === 'ok') Object.assign(upd, { apr: est, ap: { by: w.uid, name: w.name, at: now } }); // המנהל קבע – זה הסכום המאושר
     } else if (act === 'cx') {
       if (!['wait', 'ok', 'open'].includes(r.st)) throw badSt('אפשר לבטל רק לפני שבוצעה קנייה');
@@ -261,9 +298,11 @@ async function aexAct(request) {
     } else { // none
       if (r.st !== 'open') throw badSt('"לא בוצעה קנייה" – רק אחרי פתיחת מסך התשלום');
       if (w.mgr) upd.st = 'ok';
-      else Object.assign(upd, { st: 'wait', need: 'apr', why: 'again', apr: 0 });
+      else { Object.assign(upd, { st: 'wait', need: 'apr', why: 'again', apr: 0 }); if (Array.isArray(r.pre)) upd.pre = require('firebase-admin/firestore').FieldValue.delete(); } // פתיחה שנייה – רק באישור מנהל
+      upd.wt = now; // חזרה למצב – מכאן נספרים התזכורת והביטול האוטומטי (lib/aex-rem.js)
       res = r.res || null;
     }
+    if (r.qo && ['ok', 'rej', 'cx', 'none'].includes(act)) upd.qo = null; // הוחלט / המצב התחלף – לא מחכים יותר לתשובה
     if (res) {
       // שחרור מהחודש שבו נשמר; עובד – גם ספירת "לא בוצעה" בחודש הנוכחי
       const mk = X.monKey(), cnt = !w.mgr;
@@ -276,13 +315,16 @@ async function aexAct(request) {
       if (cnt) rel = { amt: res.amt, opens: r.opens || 1, nn };
     }
     tx.update(ref, upd);
-    const note = act === 'qty' ? `כמות: ${qs.map((x) => `שורה ${x.i + 1} → ${x.qty}`).join(', ')} · ${shek(upd.est)}` : act === 'rej' || act === 'cx' ? why : res ? `שוחרר ${shek(res.amt)}` : '';
+    const note = act === 'qty' ? `כמות: ${qs.map((x) => `שורה ${x.i + 1} → ${x.qty}`).join(', ')} · ${shek(upd.est)}${upd.pre ? ' · כבר לא מאושר מראש' : ''}` : act === 'rej' || act === 'cx' ? why : isQ ? msg : res ? `שוחרר ${shek(res.amt)}` : '';
     logAdd(tx, w, id, act, note);
     out = { ok: true, id, st: upd.st || r.st, est: upd.est != null ? upd.est : r.est };
   });
   // התראה למי שביקש על כל החלטה של המנהל
   const MSG = { ok: 'הבקשה אושרה – אפשר לשלם', rej: 'הבקשה נדחתה' + (why ? ': ' + why.slice(0, 60) : ''), qty: 'המנהל שינה כמות בבקשה', cx: 'הבקשה בוטלה' };
   if (w.mgr && MSG[act] && r0.by !== w.uid) await push(w, [r0.by], { id, title: 'אליאקספרס', body: `${MSG[act]} · ${firstN(r0)}` });
+  // שאלה ותשובה: מנהל → מי שביקש; עובד → כל המנהלים
+  if (isQ && w.mgr) await push(w, [r0.by], { id, title: 'אליאקספרס: שאלה מהמנהל', body: `${msg.slice(0, 80)} · ${firstN(r0)}` });
+  else if (isQ) await pushMgrs(w, { id, title: 'אליאקספרס: ' + w.name + ' ענה על הבקשה', body: `${msg.slice(0, 80)} · ${firstN(r0)}` });
   // עובד שחרר סכום שמור (לא בוצעה / ביטול אחרי פתיחה) – התראה למנהלים
   if (rel) {
     const what = act === 'none' ? 'לא בוצעה קנייה – ממתין לאישור חוזר' : 'בוטל אחרי פתיחת התשלום';
@@ -318,24 +360,38 @@ async function aexStart(request) {
     if (r.st !== 'ok') throw badSt(r.st === 'wait' ? 'הבקשה ממתינה לאישור מנהל' : 'אי אפשר לשלם על הבקשה הזו');
     await canAsk(w, tx);
     const mk = X.monKey(), mr = mRef(db, r.by, mk);
-    const [m, cs, us] = await Promise.all([tx.get(mr), tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by))]);
+    const isPre = Array.isArray(r.pre) && r.need === 'ok' && !r.ap;
+    const [m, cs, us, pr] = await Promise.all([tx.get(mr), tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by)), isPre ? tx.get(db.doc('aexcfg/pre')) : null]);
     const used = sumIn(m), now = Date.now();
+    let preOff = false; // מאושר מראש שכבר לא מתאים לרשימה הנוכחית (הוסר / מחיר או כמות ירדו / רמה השתנתה)
     if (r.need === 'ok' && !r.ap) {
-      const cfg = X.cfgOf(cs.exists ? cs.data() : null);
-      let lim = X.limitOf(effNow(!!r.byMgr, us, cfg), cfg, used, r.est, r.item);
+      const cfg = X.cfgOf(cs.exists ? cs.data() : null), e = effNow(!!r.byMgr, us, cfg);
+      let lim = null;
+      if (isPre) {
+        const pk = X.preOf(r.lines, X.preList(pr && pr.exists ? pr.data() : null), r.br);
+        lim = pk && X.preLim(e, used, r.est);
+        if (!lim) preOff = true;
+      }
+      if (!lim) lim = X.limitOf(e, cfg, used, r.est, r.item);
       if (lim.ok && !r.byMgr && nnIn(m) > NN_MAX) lim = { need: 'apr', why: 'nn' };
       if (!lim.ok) {
         const why = lim.why || 'lv';
-        tx.update(ref, { st: 'wait', need: 'apr', why, apr: 0, upd: now });
-        logAdd(tx, w, id, 'recheck', `עבר את התקרה בפתיחה (${why}) – ממתין לאישור`);
+        const u2 = { st: 'wait', need: 'apr', why, apr: 0, wt: now, upd: now };
+        if (r.qo) u2.qo = null;
+        if (Array.isArray(r.pre)) u2.pre = require('firebase-admin/firestore').FieldValue.delete();
+        tx.update(ref, u2);
+        logAdd(tx, w, id, 'recheck', `${preOff ? 'המוצר כבר לא מאושר מראש' : 'עבר את התקרה'} בפתיחה (${why}) – ממתין לאישור`);
         out = { ok: false, st: 'wait', need: 'apr', why };
         return;
       }
     }
     tx.set(mr, { sum: used + r.apr }, { merge: true });
     const opens = (r.opens || 0) + 1;
-    tx.update(ref, { st: 'open', res: { amt: r.apr, mk }, opened: now, opens, upd: now });
-    logAdd(tx, w, id, 'start', `נפתח מסך התשלום (פתיחה ${opens}) · נשמר ${shek(r.apr)}`);
+    const u1 = { st: 'open', res: { amt: r.apr, mk }, opened: now, opens, upd: now };
+    if (r.qo) u1.qo = null;
+    if (preOff) u1.pre = require('firebase-admin/firestore').FieldValue.delete(); // נפתח בתוך התקרה הרגילה – בלי סימון "מאושר מראש"
+    tx.update(ref, u1);
+    logAdd(tx, w, id, 'start', `נפתח מסך התשלום (פתיחה ${opens}) · נשמר ${shek(r.apr)}${isPre && !preOff ? ' · מאושר מראש' : ''}`);
     out = { ok: true, st: 'open', urls, opens };
   });
   if (out.st === 'wait') await pushMgrs(w, { id, title: 'בקשת קנייה לאישור', body: `${r0.byName || 'עובד'} · ${firstN(r0)} · ${shek(r0.est)} (${WHY_HE[out.why] || 'עבר את התקרה'})` });
@@ -374,8 +430,9 @@ async function aexDone(request) {
     if (res && res.mk !== mk) refs.push(mRef(db, r.by, res.mk));
     // שלב F: הזמנת רכש לשורות "למלאי" עם מוצר מהקטלוג – רק כשתוספת הזמנות (orders) דלוקה (בלעדיה אין מסך קליטה)
     const spids = w.biz && w.biz.features && w.biz.features.orders === true ? [...new Set(r.lines.filter((l) => l.stock && l.pid).map((l) => l.pid))] : [];
-    const [cs, us, seq, ...rest] = await Promise.all([tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by)), spids.length ? tx.get(db.doc('pocfg/seq')) : null,
-      ...refs.map((x) => tx.get(x)), ...spids.map((p) => tx.get(db.doc('prod/' + p)))]);
+    const isPre = Array.isArray(r.pre) && !r.ap;
+    const [cs, us, seq, pr, ...rest] = await Promise.all([tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by)), spids.length ? tx.get(db.doc('pocfg/seq')) : null,
+      isPre ? tx.get(db.doc('aexcfg/pre')) : null, ...refs.map((x) => tx.get(x)), ...spids.map((p) => tx.get(db.doc('prod/' + p)))]);
     const ms = rest.slice(0, refs.length), P = new Map(spids.map((p, k) => [p, rest[refs.length + k]]));
     // שחרור השמירה, ואז הסכום ששולם בחודש הנוכחי
     let cur = sumIn(ms[0]);
@@ -389,7 +446,13 @@ async function aexDone(request) {
       const cfg = X.cfgOf(cs.exists ? cs.data() : null);
       const e = effNow(false, us, cfg);
       if (!CAN.includes(e.lv)) over = { why: 'lv', apr: r.apr, paid };
-      else if (!r.ap && e.lv !== 'free') {
+      else if (isPre && e.lv !== 'free') {
+        // מאושר מראש: מחיר ליחידה בפועל מול המחיר המאושר מראש של המוצר (הרשימה הנוכחית; מוצר שהוסר בינתיים – מול המחיר שבבקשה), ותקרה חודשית בלבד
+        const PL = new Map(X.preList(pr && pr.exists ? pr.data() : null).map((x) => [x.k, x.unit]));
+        const bad1 = r.lines.map((l, i) => ({ u: Math.ceil(amts[i] / l.qty), cap: PL.get(r.pre[i]) || l.unit })).find((x) => x.u > x.cap);
+        if (bad1) over = { why: 'item', apr: r.apr, paid, unit: bad1.u, pre: true };
+        else if (cur + paid > e.mon) over = { why: 'mon', apr: r.apr, paid, pre: true };
+      } else if (!r.ap && e.lv !== 'free') {
         const unitMax = r.lines.reduce((mx, l, i) => Math.max(mx, Math.ceil(amts[i] / l.qty)), 0);
         if (unitMax > e.item) over = { why: 'item', apr: r.apr, paid, unit: unitMax };
         else {
@@ -410,6 +473,7 @@ async function aexDone(request) {
     const upd = { st: 'done', o: id, done: { reqId, at: now, by: w.uid, paid, no }, sh: lines.map(() => 'ord'), upd: now };
     upd.res = require('firebase-admin/firestore').FieldValue.delete();
     if (over) upd.over = over;
+    if (r.qo) upd.qo = null;
     tx.update(ref, upd);
     for (const l of lines) if (l.stock && l.pid) tx.set(db.doc('aexl/' + l.pid), Object.assign({ by: r.by, o: id, n: l.n, at: now }, l.url ? { url: l.url } : {}));
     logAdd(tx, w, id, 'done', `שולם ${shek(paid)} (אושר ${shek(r.apr)})${no ? ' · הזמנה ' + no : ''}${over ? ' · חריגה' : ''}`);
@@ -480,7 +544,8 @@ async function aexShip(request) {
 const row = (s) => {
   const d = s.data();
   return { id: s.id, st: d.st, by: d.by, byName: d.byName || '', br: d.br, n: firstN(d), cnt: (d.lines || []).length, est: d.est, apr: d.apr, need: d.need, why: d.why || null,
-    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, rt: d.rt || 0, at: d.at, upd: d.upd };
+    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, rt: d.rt || 0, at: d.at, upd: d.upd,
+    qo: d.qo || null, qn: Array.isArray(d.q) ? d.q.length : 0, pre: Array.isArray(d.pre) };
 };
 async function aexList(request) {
   const w = await who(request);
@@ -525,4 +590,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
 // לבדיקות (לא נספר כפונקציה). HOOK.send – שליחת התראה מדומה בבדיקות בתוך התהליך
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, WHY_HE, who, mine, logAdd, push, pushMgrs, firstN, shek, mRef, sumIn, nf, badSt }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, Q_MAX, MSG_MAX, WHY_HE, who, mine, logAdd, push, pushMgrs, firstN, shek, mRef, sumIn, nf, badSt }, FNS) });
