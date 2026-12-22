@@ -777,8 +777,10 @@ function rawItems(items, neg) {
   if (!Array.isArray(items) || !items.length || items.length > mx) throw bad('bad-items', `פריטים: 1 עד ${mx}`);
   return items.map((it) => {
     if (!it || typeof it !== 'object' || Array.isArray(it)) throw bad('bad-items', 'פריט לא תקין');
-    onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb', 'sup', 'dk', 'lp', 'dp'], 'פריט');
+    onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb', 'sup', 'dk', 'lp', 'dp', 'nc'], 'פריט');
     const o = { qty: qtyOf(it.qty) };
+    // 21.12.2026: nc = "ללא קרטון" בשורה של לקוח סיטונאי (מחיר חנות). אצל לקוח אחר / מוצר בלי כמות בקרטון – יורד (resolveItems, cartons)
+    if (it.nc != null) { if (typeof it.nc !== 'boolean') throw bad('bad-items', 'ללא קרטון: כן/לא'); if (it.pid != null && it.pid !== '') o.nc = it.nc; }
     if (it.pid != null && it.pid !== '') o.pid = idOf(it.pid, 'מוצר');
     else o.n = txt(it.n, 80, 'bad-items', 'שם הפריט', true);
     // מחיר: מה שהעובד שלח (רשאי לשנות, תשובה 4). בשורת מוצר בלי מחיר – השרת לוקח את מחיר הסניף (bp[br] ?? price)
@@ -859,6 +861,7 @@ function resolveItems(w, br, raw, prods, cfgSrc) {
     }
     const o = { pid: it.pid, n: String(p.name || '').slice(0, 80), qty: it.qty, price: it.price != null ? it.price : brPrice(p, br) };
     if (from !== br) o.from = from;
+    if (it.nc === true && ctOf(p)) o.nc = true;
     if (it.dk && it.price != null) Object.assign(o, it.dk === 'pct' ? { dk: it.dk, lp: it.lp, dp: it.dp } : { dk: it.dk, lp: it.lp });
     return o;
   });
@@ -1078,7 +1081,9 @@ const dealWrite = (tx, db, upd, now) => { for (const [pid, v] of upd) tx.set(db.
 // הכמות בשורה נשמרת במארזים (כמו תמיד) וחייבת להיות כפולה של ct. המחיר נשאר מחיר מארז, כך שסה"כ = קרטונים × ct × מחיר מארז,
 // והמלאי, הרווחיות והדוחות לא משתנים. בשורה כזו נשמר ct (מארזים בקרטון) – לתצוגה בקרטונים. לקוח רגיל / מוצר בלי ct תקין – כמו קודם.
 // עריכה: שורה שלא השתנתה (אותו מוצר ואותה כמות כמו בהזמנה הקיימת) לא נחסמת – כדי לא לחסום עריכה של הזמנות קיימות.
-const ctoOf = (p) => (p && p.cto === true && Number.isInteger(p.ct) && p.ct >= 2 ? p.ct : 0);
+// 21.12.2026 (החלטת בעל העסק): קרטון סגור הוא ברירת המחדל לכל מוצר שיש לו "כמות בקרטון" (ct ≥ 2), בלי סימון cto. שורה שסומנה "ללא קרטון" (it.nc) –
+// כל כמות, במחיר חנות (defPrice בלי סיטונאי). מוצר בלי ct – כמו קודם. cto במוצר נשאר רק כרמז למחירים קבועים ישנים (AC.cpFor).
+const ctOf = (p) => (p && Number.isInteger(p.ct) && p.ct >= 2 ? p.ct : 0);
 async function isWs(tx, db, custId) {
   if (!custId) return false;
   const s = await tx.get(db.doc('cust/' + custId));
@@ -1088,24 +1093,28 @@ async function isWs(tx, db, custId) {
 // oldCell = הניוד השמור בהזמנה: שורה ישנה שהייתה מתנה לפיו לא מקבלת פטור "שורה ישנה" – הפטור היחיד שלה הוא מתנה בבקשה הנוכחית
 // (בלי פטור כפול; ביטול הניוד/המתנה → מארז בודד נדחה, וצריך להסיר אותו או להשלים לקרטון).
 const giftCnt = (cell) => { const m = new Map(); for (const l of (cell && Array.isArray(cell.lines) ? cell.lines : [])) if (l && l.gift) m.set(l.gift, (m.get(l.gift) || 0) + 1); return m; };
+// פריטים שמורים בלי שורות המתנה (מארז בודד לפי הניוד) – מתנה לא מכשירה מארז "ללא קרטון" במחיר סיטונאי
+const noGift = (L, cell) => { const g = giftCnt(cell); return (L || []).filter((x) => { if (x && x.pid && x.qty === 1 && !x.ct && x.nc !== true && g.get(x.pid) > 0) { g.set(x.pid, g.get(x.pid) - 1); return false; } return true; }); };
 function cartons(items, prods, ws, oldItems, cell, oldCell) {
-  if (!ws) return items;
+  if (!ws) { for (const it of items) delete it.nc; return items; }
   const was = giftCnt(oldCell); // מוצר → כמה שורות ישנות בכמות 1 היו מתנה
   const keep = new Map(); // מוצר|כמות → כמה שורות כאלה היו בהזמנה (כל שורה ישנה פוטרת שורה אחת בלבד)
   for (const x of oldItems || []) {
     if (!x || !x.pid) continue;
     if (x.qty === 1 && !x.ct && was.get(x.pid) > 0) { was.set(x.pid, was.get(x.pid) - 1); continue; }
+    if (x.nc === true) continue; // שורה "ללא קרטון" (מחיר חנות) לא פוטרת שורת קרטון במחיר סיטונאי
     keep.set(x.pid + '|' + x.qty, (keep.get(x.pid + '|' + x.qty) || 0) + 1);
   }
   const gift = giftCnt(cell); // מוצר → כמה קווים בבקשה הנוכחית בחרו אותו כמתנה
   for (const it of items) {
-    const ct = it.pid ? ctoOf(prods.get(it.pid)) : 0;
-    if (!ct) continue;
+    const ct = it.pid ? ctOf(prods.get(it.pid)) : 0;
+    if (!ct) { delete it.nc; continue; }
+    if (it.nc === true) continue;
     const k = it.pid + '|' + it.qty;
     if (Number.isInteger(it.qty / ct)) it.ct = ct;
     else if (it.qty === 1 && gift.get(it.pid) > 0) gift.set(it.pid, gift.get(it.pid) - 1);
     else if (keep.get(k) > 0) keep.set(k, keep.get(k) - 1);
-    else throw bad('cto-qty', `"${it.n}": ללקוח סיטונאי נמכר רק בקרטונים שלמים (${ct} מארזים בקרטון)`);
+    else throw bad('cto-qty', `"${it.n}": ללקוח סיטונאי נמכר בקרטונים שלמים (${ct} מארזים בקרטון). לכמות אחרת – לבחור "ללא קרטון" בשורה (מחיר חנות)`);
   }
   return items;
 }
@@ -1167,16 +1176,18 @@ async function priceCtx(tx, db, custId, pids, cfgMain) {
   ids.forEach((p, i) => {
     const w0 = all[head.length + i * per], c0 = custId ? all[head.length + i * per + 1] : null;
     if (w0.exists && isNum(w0.get('wp'))) wp.set(p, w0.get('wp'));
-    if (c0 && c0.exists && isNum(c0.get('p'))) cp.set(p, { p: c0.get('p'), vm: c0.get('vm'), mg: c0.get('mg') === true });
+    if (c0 && c0.exists && (isNum(c0.get('p')) || isNum(c0.get('pn')))) cp.set(p, c0.data());
   });
   const v = cfgMain && cfgMain.exists ? cfgMain.get('vat') : null;
   const b0 = cs && cs.exists ? cs.get('brs') : null; // שלב ב': סניפי הלקוח (customers.js) – ריק/חסר = כל הסניפים
   return { cfg, biz, blk: !!(cs && cs.exists && cs.get('blk') === true), brs: Array.isArray(b0) ? b0.filter((x) => typeof x === 'string') : [], wp, cp, vm: biz ? 'ex' : 'inc', vat: isNum(v) && v >= 0 && v <= 100 ? v : AC.VAT0 };
 }
 // מחיר קבוע ביחידה של ההזמנה (סבב 2, ליקוי 5): נשמר עם vm; לקוח שעבר מפרטי לעסקי (או להפך) – המרה לפי אחוז המע"מ
-const cpOf = (pc, pid) => { const x = pc.cp.get(pid); return x ? AC.cpConv(x.p, x.vm, pc.vm, pc.vat) : undefined; };
+// 21.12.2026: f = צורת המכירה של השורה (formOf) – מחיר קבוע לקרטון / ללא קרטון (AC.cpFor)
+const formOf = (pc, p, it) => (pc.vm === 'ex' && ctOf(p) ? (it && it.nc === true ? 'nc' : 'ct') : '');
+const cpOf = (pc, pid, f, p) => { const x = AC.cpFor(pc.cp.get(pid), f, p && p.cto); return x ? AC.cpConv(x.p, x.vm, pc.vm, pc.vat) : undefined; };
 // סבב 3 (החלטה 8): מחיר קבוע שמנהל שמר (mg) – לבדיקת העובד; אחר – undefined
-const mcpOf = (pc, pid) => { const x = pc.cp.get(pid); return x && x.mg ? cpOf(pc, pid) : undefined; };
+const mcpOf = (pc, pid, f, p) => { const x = AC.cpFor(pc.cp.get(pid), f, p && p.cto); return x && x.mg ? cpOf(pc, pid, f, p) : undefined; };
 // סבב 2 (ליקוי 4): שמות (מנורמלים, ProdMatch.key) של מוצרים קיימים שתואמים לשורות החופשיות – לעובד בלבד, ורק כשיש שורה חופשית.
 // קריאה אחת של שם וכינויים (select), לפני הטרנזקציה. שורה חופשית אחרת (משלוח וכד') – כמו קודם.
 // סבב 3: רק ללקוח עסקי (לקוח פרטי – כמו לפני המשימה; התוכנית לא דורשת). לכן קודם בודקים את הלקוח (קריאה אחת), ורק ללקוח עסקי קוראים את המוצרים.
@@ -1203,21 +1214,46 @@ function freeCheck(raw, hit, old) {
 // לכל שורת מוצר: מחיר ברירת המחדל (שורה שנשלחה בלי מחיר מקבלת אותו), בדיקת מינימום לעובד, והערות "מחיר שונה מברירת המחדל" ליומן (הבהרה 29).
 // keep = "pid|מחיר" של שורות שלא השתנו בעריכה – לא נבדקות שוב (כדי לא לחסום הזמנה קיימת כשהעלות עלתה).
 // floorOk (24.11.2026, הצעת מחיר) = true רק מקוד השרת (qtConvert, אחרי אישור מנהל להצעה) – בלי בדיקת מינימום. ברירת מחדל כבוי; לעולם לא מקלט.
-function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk) {
-  const notes = [];
+// old (21.12.2026) = פריטי ההזמנה לפני העריכה: שורה שאינה בקרטונים, באותו מחיר ובכמות שלא גדלה (ליקוט חלקי של הזמנה מלפני "קרטון כברירת מחדל") – נבדקת
+// מול המחיר הסיטונאי, כמו לפני השינוי; אותה כמות בדיוק – לא נבדקת. כל שורה ישנה מכסה שורה אחת בלבד, ושורת קרטונים (ct) לא מכסה "ללא קרטון".
+function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk, old) {
+  const notes = [], left = (old || []).filter((x) => x && x.pid && !x.ct);
+  // סבב 4: שורה ישנה מכסה רק שורה מאותו סוג, ושורה שאינה "ללא קרטון" תופסת את הישנה שלה קודם, בכל מחיר (גם בלי מחיר) ובלי תלות בסדר השורות:
+  //   קרטונים שלמים ← ישנה בלי סימון בקרטונים שלמים; כמות חלקית בלי סימון ← ישנה בלי סימון באותה כמות. ישנה "ללא קרטון" – רק לשורת "ללא קרטון".
+  const whole = (x) => { const c = ctOf(pd.get(x.pid)); return c > 0 && Number.isInteger(x.qty / c); };
+  // הקטנה ביותר שמספיקה; big – אם אין, הגדולה ביותר
+  const take = (it, ok, big) => {
+    let k = -1, b = -1;
+    left.forEach((x, j) => {
+      if (x.pid !== it.pid || !ok(x)) return;
+      if (it.qty <= x.qty && (k < 0 || x.qty < left[k].qty)) k = j;
+      if (b < 0 || x.qty > left[b].qty) b = j;
+    });
+    if (k < 0 && big) k = b;
+    return k < 0 ? null : left.splice(k, 1)[0];
+  };
+  for (const it of items) if (it.pid && it.nc !== true) { const w1 = whole(it); take(it, (x) => x.nc !== true && whole(x) === w1 && (w1 || x.qty === it.qty), w1); }
+  const same = (it) => (x) => AC.ag(x.price) === AC.ag(it.price);
+  // "ללא קרטון" שלא השתנתה (אותם כמות ומחיר) תופסת את שלה לפני שורות שהוקטנו
+  const kept = new Set();
+  items.forEach((it, i) => { if (it.pid && it.nc === true && !(raw && raw[i] && raw[i].price == null) && take(it, (x) => x.qty === it.qty && same(it)(x))) kept.add(it); });
   items.forEach((it, i) => {
     if (!it.pid) return;
     const p = pd.get(it.pid) || {};
-    const base = AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
-    const def = AC.defPrice({ cp: cpOf(pc, it.pid), wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
+    const f = formOf(pc, p, it), wp = f === 'nc' ? undefined : pc.wp.get(it.pid); // ללא קרטון – מחיר חנות, לא סיטונאי
+    const base = AC.defPrice({ wp, price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
+    const def = AC.defPrice({ cp: cpOf(pc, it.pid, f, p), wp, price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     if (raw && raw[i] && raw[i].price == null) it.price = def;
     // 16.12.2026 (בדיקה עצמאית, ליקוי 3): "המחיר הרגיל" בתצוגת ההנחה חייב להיות המחיר האמיתי של הלקוח בסניף (def, או המחירון בלי מחיר קבוע – base). אחרת התצוגה יורדת
     if (it.dk && ![def, base].some((v) => Math.abs(AC.ag(v) - AC.ag(it.lp)) <= 1)) { delete it.dk; delete it.lp; delete it.dp; }
     if (AC.ag(it.price) !== AC.ag(def)) notes.push(`${it.n}: ₪${def} → ₪${it.price}`);
-    if (w.role === 'manager' || floorOk === true || (keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
+    if (w.role === 'manager' || floorOk === true || (f !== 'nc' && keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
     // סבב 2 (ליקויים 2, 3): מחיר קבוע לא מכשיר את עצמו (בודקים מול base); לקוח עסקי – לא מתחת לעלות גם בלי מגבלה
     // סבב 3 (החלטה 8): mcp = מחיר קבוע שמנהל שמר – מאושר לעובד
-    const r = AC.staffOk({ price: it.price, base, mcp: mcpOf(pc, it.pid), cost: costs.get(it.pid), vm: pc.vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, pc.vm === 'ex', p.cat, p.sub), on: !!pc.cfg, biz: pc.vm === 'ex' });
+    if (f === 'nc' && kept.has(it)) return;
+    const was = f === 'nc' ? take(it, same(it)) : null;
+    const f1 = was ? 'ct' : f, base1 = was ? AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat }) : base;
+    const r = AC.staffOk({ price: it.price, base: base1, mcp: mcpOf(pc, it.pid, f1, p), cost: costs.get(it.pid), vm: pc.vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, pc.vm === 'ex', p.cat, p.sub), on: !!pc.cfg, biz: pc.vm === 'ex' });
     if (r.ok) return;
     const why = r.why === 'zero' ? ' – אי אפשר לתת במחיר 0' : r.why === 'below-cost' ? ' – מתחת לעלות' : r.why === 'no-cost' ? ` – למוצר אין עלות, אפשר רק ₪${r.min} ומעלה` : ` – המינימום ₪${r.min}`;
     throw new HttpsError('invalid-argument', `"${it.n}": אין אפשרות לתת במחיר הזה${why}`, { reason: 'price-floor', why: r.why, pid: it.pid, min: r.min });
@@ -1235,7 +1271,7 @@ function promoPre(items, raw, pc, pd, br, promos, at, keep) {
   const L = items.map((it, i) => {
     if (!it.pid || (keep && keep.get(i))) return { pid: it.pid, qty: it.qty, base: it.price || 0, def: it.price || 0, elig: false };
     const p = pd.get(it.pid) || {}, base = brPrice(p, br);
-    const def = AC.defPrice({ cp: cpOf(pc, it.pid), wp: pc.wp.get(it.pid), price: base, vm: pc.vm, vat: pc.vat });
+    const def = AC.defPrice({ cp: cpOf(pc, it.pid, '', p), wp: pc.wp.get(it.pid), price: base, vm: pc.vm, vat: pc.vat });
     const rp = raw[i] ? raw[i].price : null;
     return { pid: it.pid, cat: p.cat, qty: it.qty, base, def, rp, elig: rp == null || AC.ag(rp) <= AC.ag(def) };
   });
@@ -1288,7 +1324,7 @@ async function cpAlert(db, w, pre) {
       const b = now.get(pid);
       if (!b || (a.price === b.price && a.wp === b.wp)) continue;
       const q = await db.collection('cprice').where('pid', '==', pid).limit(100).get();
-      const L = q.docs.filter((x) => isNum(x.get('p')));
+      const L = q.docs.filter((x) => isNum(x.get('p')) || isNum(x.get('pn')));
       if (!L.length) continue;
       await db.doc('aralert/p_' + pid).set({ t: 'cp', pid, n: b.n.slice(0, 80), from: { price: a.price, wp: a.wp }, to: { price: b.price, wp: b.wp }, cnt: L.length, custs: L.slice(0, 20).map((x) => x.get('cust')), st: 'new', at: Date.now(), by: w.uid });
       n++;
@@ -1378,6 +1414,7 @@ async function createCore(db, w, p) {
     if (ppre) promoPost(items, ppre, null);
     snapCosts(items, costs);
     const dlu = dealMove(items, null, deals);
+    if (p.qt) for (const it of items) { const k = it.pid ? ctOf(pd.get(it.pid)) : 0; if (k && !Number.isInteger(it.qty / k)) it.nc = true; } // הצעת מחיר (גם מלפני 21.12.2026): הכמות והמחיר כבר סוכמו – לא נחסמת
     cartons(items, pd, await isWs(tx, db, custId), null, cell);
     discFix(items); // 16.12.2026: תצוגת הנחה בשורה שהמחיר שלה השתנה בדרך (מבצע וכו') – יורדת, המחיר נשאר
     if (!fixed) for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
@@ -1470,6 +1507,9 @@ async function updateOrder(request) {
       // 2.12.2026: הזמנה ששומרת מלאי – הבחירה "לפי המלאי" לא סופרת את השמירה של ההזמנה עצמה (היא משתחררת בעריכה)
       if (rsvOn(d)) for (const x of rsvMoves(d.br, oldItems.filter((y) => y && y.pid && pd.has(y.pid)), -1)) { const o = pd.get(x.pid); pd.set(x.pid, Object.assign({}, o, { r: Object.assign({}, o.r || {}, { [x.br]: r3(rOf(o, x.br) + x.rd) }) })); }
       let items;
+      // 21.12.2026: אפליקציה ישנה לא שולחת nc – שורה שכבר נשמרה "ללא קרטון" נשארת כזו
+      for (const x of raw) if (x.pid && x.nc === undefined && oldItems.some((y) => y && y.pid === x.pid && y.nc === true) && (!oldItems.some((y) => y && y.pid === x.pid && y.nc !== true)
+        || (oldItems.some((y) => y && y.pid === x.pid && y.nc === true && y.qty === x.qty) && !oldItems.some((y) => y && y.pid === x.pid && y.nc !== true && y.qty === x.qty)))) x.nc = true;
       const deals = await loadDeals(tx, db, raw.filter((x) => x.pid).map((x) => x.pid).concat(oldItems.filter((x) => x && x.pid).map((x) => x.pid))); // 15.12.2026: מאגר המבצעים
       if (site) { items = siteLines(raw, oldItems); dlu = dealMove(items, oldItems, deals); }
       else {
@@ -1481,11 +1521,11 @@ async function updateOrder(request) {
       items.forEach((it, i) => { const o = oldItems.find((x) => x && x.pid && x.pr && x.pid === it.pid && x.qty === it.qty && raw[i] && raw[i].price != null && AC.ag(x.price) === AC.ag(raw[i].price)); if (o) pkeep.set(i, o.pr); });
       const cellNow = cell !== undefined ? cell : d.cell;
       const ppre = !prc.biz && !cellNow ? promoPre(items, raw, prc, pd, d.br, await promosOf(db), d.at || Date.now(), pkeep) : null;
-      priceRun(w, items, ppre ? ppre.raw2 : raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
+      priceRun(w, items, ppre ? ppre.raw2 : raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)), false, noGift(oldItems, d.cell));
       if (ppre) promoPost(items, ppre, pkeep);
       snapCosts(items, costs, oldItems);
       dlu = dealMove(items, oldItems, deals);
-      cartons(items, pd, await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
+      cartons(items, pd, d.vm !== 'inc' && await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
       discFix(items);
       }
       if (stkOut(d)) { // הזמנה ישנה, או הזמנה שהסחורה שלה כבר יצאה (17.12.2026: עריכה אחרי "נשלח"/"יצא"/"הושלם") – המלאי הפיזי לפי ההפרש
@@ -1506,7 +1546,7 @@ async function updateOrder(request) {
     // על עותק בלבד – הפריטים לא נשמרים מחדש. הזמנה בלי מוצרי cto (או לקוח לא סיטונאי) – לא נחסמת.
     if (!raw && cell !== undefined && Array.isArray(d.items) && d.items.some((x) => x && x.pid)) {
       const its = d.items.map((x) => Object.assign({}, x));
-      const ws = await isWs(tx, db, d.custId);
+      const ws = d.vm !== 'inc' && await isWs(tx, db, d.custId);
       if (ws) cartons(its, plain(await loadProds(tx, db, its.filter((x) => x.pid).map((x) => x.pid))), ws, d.items, cell, d.cell);
     }
     if (reRsv && !raw) { // עריכה בלי שינוי פריטים (פרטים / הערה / ניוד) – שומרים מחדש את הפריטים הקיימים. אחרי כל הקריאות
@@ -2613,11 +2653,13 @@ function opLines(input) {
     return { raw: r, name: q.name || r, qty: q.qty, unit: q.unit };
   });
 }
-// כמות להזמנה (33): "5 קרטונים" = 5 × כמות בקרטון. לקוח עסקי + מוצר "רק קרטונים" (cto) – הכמות בקרטונים (כמו בטופס ההזמנה), עם סימון
+// כמות להזמנה (33): "5 קרטונים" = 5 × כמות בקרטון. לקוח עסקי + מוצר עם כמות בקרטון – הכמות בקרטונים (כמו בטופס ההזמנה), עם סימון
 function opQty(l, p, ws) {
   const n = l.qty == null ? 1 : l.qty;
   const ct = p && Number.isInteger(p.ct) && p.ct >= 2 ? p.ct : 0;
-  if (p && ws && p.cto === true && ct) return { q: n, cto: true };
+  // 21.12.2026: נכתב במפורש "חבילות" / "מארזים" – הכמות במארזים: קרטונים שלמים אם יוצא בדיוק, אחרת "ללא קרטון"
+  if (p && ws && ct && l.unit === 'pk') return Number.isInteger(n / ct) && n > 0 ? { q: n / ct, cto: true } : { q: n, nc: true };
+  if (p && ws && ct) return { q: n, cto: true };
   if (l.unit === 'ct') return ct ? { q: r3(n * ct), conv: ct } : { q: n, noCt: true };
   return { q: n };
 }
@@ -2708,4 +2750,4 @@ const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפ�
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cancelCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC, SITE_MAX_ITEMS,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
-  priceRun, discOk, discFix, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });
+  ctOf, priceRun, discOk, discFix, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });

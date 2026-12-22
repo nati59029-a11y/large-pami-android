@@ -35,7 +35,8 @@ const TB=[['imm','מיידי'],['eom','שוטף+'],['inv','ימים מהחשבו
 /* ---------- טעינה ---------- */
 async function bizL(force){if(B.busy||(!force&&B.L&&Date.now()-B.at<30000))return;B.busy=1;try{B.L=(await runQ('cust',['wholesale','EQUAL',sv(true,'b')],3000)).filter(c=>!c.mv);B.at=Date.now()}catch(e){B.L=B.L||[]}finally{B.busy=0}}
 async function cfgL(force){if(B.cfg!==undefined&&!force)return B.cfg;try{B.cfg=await get1('/ordcfg/price')}catch(e){B.cfg=null}return B.cfg}
-async function cpL(cid,force){if(!cid)return {};if(B.cp[cid]&&!force)return B.cp[cid];const m={};try{(await runQ('cprice',['cust','EQUAL',sv(cid,'s')],1000)).forEach(x=>{if(typeof x.p==='number')m[x.pid]=x})}catch(e){}B.cp[cid]=m;return m}
+const cpX={}; // לקוח → הטעינה האחרונה של המחירים הקבועים נכשלה (e) – לא נחשב "אין מחיר קבוע"; נטען שוב בפעם הבאה
+async function cpL(cid,force){if(!cid)return {};if(B.cp[cid]&&!force&&!cpX[cid])return B.cp[cid];const m={};try{(await runQ('cprice',['cust','EQUAL',sv(cid,'s')],1000)).forEach(x=>{if(typeof x.p==='number'||typeof x.pn==='number')m[x.pid]=x});delete cpX[cid]/* רק אחרי הצלחה – לחיצה נוספת בזמן הטעינה לא תראה רשימה ריקה */;B.cp[cid]=m}catch(e){cpX[cid]=e||{};if(!B.cp[cid])B.cp[cid]=m}return B.cp[cid]}
 async function custL(id,force){if(!force&&B.c[id])return B.c[id];const c=await get1('/cust/'+id);if(c)B.c[id]=c;return c}
 /* משוב סבב 2 (14.11.2026, החלטה 13): לקוח בשוטף = תנאי תשלום שאינם "מיידי" (כולל לקוח ישן עם שוטף+30/60/90). משמש את orders-staff.js ו-orders-cust.js
    (בלי כרטיס אשראי לתשלום ההזמנה, בלי "תשלום בטלפון"/"לתשלום", "נשלח" במקום "ממתין לתשלום"). לקוח שעוד לא נטען – לפי רשימת הלקוחות אם יש, אחרת false (כמו היום); נטען ברקע, וכרטיס הזמנה מצויר מחדש אם התברר שהוא בשוטף. השרת בודק שוב */
@@ -47,7 +48,7 @@ window.__onTerms=id=>{if(!id||typeof id!=='string')return false;const c=B.c[id]|
 /* 22.12.2026: המחיר נקרא שוב אחרי דקה (WT) – מוצר שתומחר עכשיו מקבל את הסיטונאי החדש בלי לסגור את האפליקציה. מנהל: רק המוצרים שצריך (מעל 100 – הכול בעמודים).
    D.ordId – עריכת הזמנה קיימת (עובד: השרת בודק שהלקוח מקושר אליה) */
 const WT={};
-async function wpL(D,pids){const now=Date.now(),need=[...new Set(pids)].filter(p=>!(WT[p]&&now-WT[p]<60000));if(!need.length)return;const got={};
+async function wpL(D,pids){const now=Date.now(),need=[...new Set(pids)].filter(p=>!(p in B.wp&&WT[p]&&now-WT[p]<60000));if(!need.length)return;const got={};
  const all=async a=>{for(let g=0;g<200;g++){const r=await fnCall('getWsPrices',a?{after:a}:{});Object.assign(got,r&&r.wp||{});if(!r||!r.next)break;a=r.next}};
  if(mgr()){if(need.length>100)await all();else{const r=await fnCall('getWsPrices',{pids:need});Object.assign(got,r&&r.wp||{});if(r&&r.next)await all(r.next)}/* next = שרת ישן שלא מכיר pids של מנהל */}
  else{if(!D.custId||D.wholesale!==true)return;need.length=Math.min(need.length,100);let k;if(D.ordId)k={ordId:D.ordId};else{if(D.wsC&&D.wsC!==D.custId)D.req=rid();D.wsC=D.custId;k={reqId:D.req}}
@@ -70,12 +71,15 @@ function bizFind(q){const L=B.L||[],d=String(q||'').replace(/\D/g,''),t=String(q
 
 /* ---------- מחיר ברירת מחדל ללקוח ---------- */
 const vmOf=D=>D&&D.custId&&D.wholesale===true?'ex':'inc';
-function defOf(D,pid,noCp){const p=prod(pid),cp=!noCp&&D.custId&&B.cp[D.custId]&&B.cp[D.custId][pid];return AC.defPrice({cp:cp?AC.cpConv(cp.p,cp.vm,vmOf(D),vatP()):undefined,wp:typeof B.wp[pid]==='number'?B.wp[pid]:undefined,price:unitP(p,D.br),vm:vmOf(D),vat:vatP()})} // סבב 2: מחיר קבוע ביחידה של ההזמנה; noCp = ברירת המחדל בלי מחיר קבוע (לבדיקת מינימום)
+/* 21.12.2026: צורת המכירה של שורה – 'ct' קרטון, 'nc' ללא קרטון (מחיר חנות, בלי סיטונאי), '' בלי בחירה. מחיר קבוע – רק בצורה שבה נקבע (AC.cpFor, כמו בשרת) */
+const formOf=(D,pid,nc)=>{const p=prod(pid);return vmOf(D)==='ex'&&p&&Number.isInteger(p.ct)&&p.ct>=2?(nc?'nc':'ct'):''};
+const cpR=(D,pid,nc)=>AC.cpFor(D.custId&&B.cp[D.custId]&&B.cp[D.custId][pid],formOf(D,pid,nc),!!(prod(pid)||{}).cto);
+function defOf(D,pid,noCp,nc){const p=prod(pid),cp=noCp?null:cpR(D,pid,nc);return AC.defPrice({cp:cp?AC.cpConv(cp.p,cp.vm,vmOf(D),vatP()):undefined,wp:formOf(D,pid,nc)!=='nc'&&typeof B.wp[pid]==='number'?B.wp[pid]:undefined,price:unitP(p,D.br),vm:vmOf(D),vat:vatP()})} // סבב 2: מחיר קבוע ביחידה של ההזמנה; noCp = ברירת המחדל בלי מחיר קבוע (לבדיקת מינימום)
 let applying=0;
 async function bizApply(D){if(!D||D!==O.draft)return;const my=++applying;
  try{await cfgL();if(D.custId)await cpL(D.custId);const pids=[...new Set(D.items.filter(it=>it.pid).map(it=>it.pid))];if(vmOf(D)==='ex'&&pids.length)await wpL(D,pids).catch(e=>{if(!(e&&e.offline))err(e)}); // בלי אינטרנט: המחיר משוער, והשרת קובע בשליחה (ox-offline.js)
  
-  if(my!==applying||D!==O.draft)return;let k=0;D.items.forEach(it=>{if(!it.pid||!it.auto||it.gk)return;const v=String(defOf(D,it.pid));if(v!==String(it.price)){it.price=v;k++}});
+  if(my!==applying||D!==O.draft)return;let k=0;D.items.forEach(it=>{if(!it.pid||!it.auto||it.gk)return;const v=String(defOf(D,it.pid,false,it.nc));if(v!==String(it.price)){it.price=v;k++}});
   if(window.__oxRedraw)window.__oxRedraw();sumPaint();if(k&&D.custId)toast(vmOf(D)==='ex'?'הוחלו מחירי לקוח עסקי (לפני מע"מ) על '+k+' שורות':'הוחלו מחירי הלקוח על '+k+' שורות')}catch(e){err(e)}}
 {const f=window.__oxWsChg;window.__oxWsChg=(D,was)=>{if(f)f(D,was);if(D&&D===O.draft)setTimeout(()=>bizApply(D),0)}}
 {const f=ACT.oxAdd;if(f)ACT.oxAdd=el=>{f(el);const D=O.draft;if(D&&(D.custId||B.cfg))bizApply(D)}}
@@ -118,13 +122,14 @@ const NEWB='<button type="button" class="btn g s w" data-a="ocAsNew">לקוח ח
   if(O.draft!==D||D.custId||D.phSeq!==seq||phN(D.phone)!==p)return;const H=(D.cHits||[]).slice(),add=L.filter(c=>!H.some(x=>x.id===c.id));if(!add.length)return;D.cHits=H.concat(add);D.cSt='hits';
   const s=document.getElementById('ocst');if(s)s.outerHTML=`<div role="status" id="ocst"><p class="note">לטלפון הזה כבר יש ${D.cHits.length>1?D.cHits.length+' לקוחות':'לקוח'} (גם לפי איש קשר). בחרו:</p>${D.cHits.map(c=>`<button type="button" class="li" data-a="ocPick" data-id="${esc(c.id)}"><div class="m"><b>${esc(c.name||c.bn||'')}</b>${c.wholesale===true?' '+WSTAG:''}${c.blk?' '+BLK:''}<small>${esc(c.addr||'')}</small></div></button>`).join('')}${NEWB}</div>`}).catch(()=>{})}}
 {const f=ACT.ocPick;if(f)ACT.ocPick=el=>{const D=O.draft,c=D&&(D.cHits||[]).find(x=>x.id===el.dataset.id);if(c)B.c[c.id]=c;f(el);if(D&&D===O.draft)setTimeout(()=>bizApply(D),0)}}
+const FMT={ct:'בקרטון',nc:'ללא קרטון'};
 /* מחיר בשורה: מינימום (הודעה מוקדמת – השרת אוכף), ושאלה "לשמור קבוע ללקוח?" (22, 23) */
 document.addEventListener('change',e=>{const el=e.target;if(!el||!el.isConnected||!el.matches||!el.matches('input[data-i="oxLn"][data-k="price"]')||!on())return;const D=O.draft;if(!D)return;const it=D.items[+el.dataset.n];if(!it||!it.pid||it.gk)return;
- const p=prod(it.pid),price=num(el.value);if(!(price>=0))return;const def=defOf(D,it.pid),vm=vmOf(D);
- if(!mgr()&&(B.cfg||vm==='ex')){const c=O.cost&&typeof O.cost[it.pid]==='number'?O.cost[it.pid]:null,cq=D.custId&&B.cp[D.custId]&&B.cp[D.custId][it.pid],r=AC.staffOk({price,base:defOf(D,it.pid,1),mcp:cq&&cq.mg===true?AC.cpConv(cq.p,cq.vm,vm,vatP()):undefined,cost:c,vm,vat:vatP(),pct:AC.pctFor(B.cfg,vm==='ex',p&&p.cat,p&&p.sub),on:!!B.cfg,biz:vm==='ex'});
+ const p=prod(it.pid),price=num(el.value);if(!(price>=0))return;const def=defOf(D,it.pid,false,it.nc),vm=vmOf(D),cq=cpR(D,it.pid,it.nc),fm=formOf(D,it.pid,it.nc);
+ if(!mgr()&&(B.cfg||vm==='ex')){const c=O.cost&&typeof O.cost[it.pid]==='number'?O.cost[it.pid]:null,r=AC.staffOk({price,base:defOf(D,it.pid,1,it.nc),mcp:cq&&cq.mg===true?AC.cpConv(cq.p,cq.vm,vm,vatP()):undefined,cost:c,vm,vat:vatP(),pct:AC.pctFor(B.cfg,vm==='ex',p&&p.cat,p&&p.sub),on:!!B.cfg,biz:vm==='ex'});
   if(!r.ok){toast('אין אפשרות לתת במחיר הזה'+(r.why==='zero'?' – אי אפשר לתת במחיר 0':r.why==='below-cost'?' – מתחת לעלות':r.min!=null?' (מינימום '+ils(r.min)+')':''));it.price=String(def);it.auto=1;if(window.__oxRedraw)window.__oxRedraw();sumPaint();return}}
- sumPaint();if(!D.custId||AC.ag(price)===AC.ag(def))return;const has=B.cp[D.custId]&&B.cp[D.custId][it.pid];if(has&&!mgr())return toast('ללקוח יש מחיר קבוע למוצר הזה – רק מנהל משנה אותו');
- const nm=(p&&p.name)||'';ask(`לשמור את המחיר ${ils(price)}${vm==='ex'?' (לפני מע"מ)':''} ל"${nm}" באופן קבוע ללקוח הזה?`,async()=>{try{await fnCall('setCustPrice',{custId:D.custId,pid:it.pid,p:Math.round(price*100)/100});await cpL(D.custId,1);toast('נשמר מחיר קבוע ללקוח')}catch(x){err(x)}},'כן, שמור קבוע')},true);
+ sumPaint();if(!D.custId||AC.ag(price)===AC.ag(def))return;if(cq&&!mgr())return toast('ללקוח יש מחיר קבוע למוצר הזה – רק מנהל משנה אותו');
+ const nm=(p&&p.name)||'';ask(`לשמור את המחיר ${ils(price)}${vm==='ex'?' (לפני מע"מ)':''} ל"${nm}"${FMT[fm]?' '+FMT[fm]:''} באופן קבוע ללקוח הזה?`,async()=>{try{await fnCall('setCustPrice',Object.assign({custId:D.custId,pid:it.pid,p:Math.round(price*100)/100},fm?{f:fm}:{}));await cpL(D.custId,1);toast('נשמר מחיר קבוע ללקוח')}catch(x){err(x)}},'כן, שמור קבוע')},true);
 document.addEventListener('input',e=>{const el=e.target;if(el&&el.matches&&el.matches('input[data-i="oxLn"]')&&document.getElementById('obsum'))sumPaint()},true);
 /* הנחה כללית – נשלחת עם createOrder של הטיוטה (מנהל בלבד; השרת אוכף ומחשב) */
 {const f=window.fnCall;if(typeof f==='function')window.fnCall=function(n,d){const D=O.draft;if(n==='createOrder'&&D&&d&&d.reqId===D.req&&D.disc>0&&mgr()&&d.disc===undefined)d=Object.assign({},d,{disc:D.disc});return f.apply(this,[n,d].concat([].slice.call(arguments,2)))}}
@@ -176,19 +181,22 @@ ACT.obSave=async el=>{const F=B.f;if(!F)return;let c;try{c=fOut(F)}catch(e){retu
  await bizL();const dup=(B.L||[]).filter(x=>x.vat===c.vat&&x.id!==F.id);if(dup.length)return ask(`כבר קיים לקוח עם ע.מ ${c.vat} (${dup.map(x=>x.name||x.bn).join(', ')}). להמשיך בכל זאת?`,go2,'כן, המשך');go2()};
 
 /* ---------- כרטיס לקוח: פרטים עסקיים ומחירים קבועים ---------- */
+/* 22.12.2026: לקוח שלא נמצא בשרת (נמחק) – לא נטען שוב אחרי כל ציור (לולאה); ניסיון נוסף אחרי דקה, או כשרשימת הלקוחות נטענה מאז (למשל שוחזר מגיבוי) */
+const CNF={};
 {const f=V.ocCard;if(f)V.ocCard=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;const c=B.c[id];
- if(!c||!B.cp[id]){Promise.all([custL(id,!c),cpL(id,1)]).then(()=>{if(cur().v==='ocCard'&&cur().a===id&&!document.querySelector('#dlg[open]'))rerender()}).catch(()=>{});return r}
- const cp=Object.values(B.cp[id]||{}),biz=c.wholesale===true||c.cts||c.addrs||c.terms;if(!biz&&!cp.length)return r;const t=AC.termsOfCust(c);
+ if(!c&&CNF[id]&&Date.now()-CNF[id]<60000&&((window.__oc||{}).at||0)<=CNF[id])return r;
+ if(!c||!B.cp[id]){Promise.all([custL(id,!c),cpL(id,1)]).then(([x])=>{if(!x){CNF[id]=Date.now();return}delete CNF[id];if(cur().v==='ocCard'&&cur().a===id&&!document.querySelector('#dlg[open]'))rerender()}).catch(()=>{});return r}
+ const cp=Object.values(B.cp[id]||{}).flatMap(x=>[typeof x.p==='number'?Object.assign({},x,{f:x.pf==='ct'?'ct':''}):null,typeof x.pn==='number'?Object.assign({},x,{p:x.pn,f:'nc'}):null].filter(Boolean)),biz=c.wholesale===true||c.cts||c.addrs||c.terms;if(!biz&&!cp.length)return r;const t=AC.termsOfCust(c);
  const row=(l,v)=>v?`<div class="note" style="padding:4px 0">${l}: <b>${v}</b></div>`:'';
  const h=`<div class="card" id="obcard" style="margin:8px 0"><div class="row" style="justify-content:space-between;align-items:center"><b>לקוח עסקי ${c.blk?BLK:''}</b>${c.wholesale===true?`<button class="btn g s" data-a="obEdit" data-id="${esc(id)}">עריכה</button>`:''}</div>
  ${c.wholesale===true?row('תנאי תשלום',esc(AC.termsTxt(t))+(t.warn?' ('+esc(t.txt||'אחר')+')':''))+row('מסגרת אשראי',typeof c.lim==='number'?ils(c.lim):''):''}
  ${(c.cts||[]).length?'<div class="note" style="margin-top:6px">אנשי קשר:</div>'+c.cts.map(x=>`<div class="note">• ${esc(x.n||'')} ${x.ph?`<a href="tel:${esc(x.ph)}" dir="ltr">${esc(x.ph)}</a>`:''} ${x.mail?esc(x.mail):''}</div>`).join(''):''}
  ${(c.addrs||[]).length?'<div class="note" style="margin-top:6px">כתובות:</div>'+c.addrs.map(a=>`<div class="note">• ${esc([a.nm,a.st,a.city].filter(Boolean).join(' – '))}</div>`).join(''):''}
- <div class="note" style="margin-top:8px;font-weight:700">מחירים קבועים${c.wholesale===true?' (לפני מע"מ)':''}</div>${cp.length?cp.sort((a,b)=>String(a.n).localeCompare(String(b.n),'he')).map(x=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(x.n||(prod(x.pid)||{}).name||x.pid)}</b><small>${(x.h||[]).length?'עודכן '+new Date(x.at).toLocaleDateString('he-IL'):''}</small></div><b class="a">${ils(x.p)}</b>${mgr()?`<button class="btn g s" data-a="obCpEd" data-c="${esc(id)}" data-p="${esc(x.pid)}">שנה</button><button class="btn g s" data-a="obCpDel" data-c="${esc(id)}" data-p="${esc(x.pid)}">מחק</button>`:''}</div>`).join(''):'<p class="note">אין מחירים קבועים. נקבעים מתוך הזמנה, כששואלים "לשמור קבוע ללקוח?".</p>'}</div>`;
+ <div class="note" style="margin-top:8px;font-weight:700">מחירים קבועים${c.wholesale===true?' (לפני מע"מ)':''}</div>${cp.length?cp.sort((a,b)=>String(a.n).localeCompare(String(b.n),'he')).map(x=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(x.n||(prod(x.pid)||{}).name||x.pid)}</b><small>${FMT[x.f]?FMT[x.f]+' · ':''}${(x.h||[]).length?'עודכן '+new Date(x.at).toLocaleDateString('he-IL'):''}</small></div><b class="a">${ils(x.p)}</b>${mgr()?`<button class="btn g s" data-a="obCpEd" data-c="${esc(id)}" data-p="${esc(x.pid)}" data-f="${x.f}">שנה</button><button class="btn g s" data-a="obCpDel" data-c="${esc(id)}" data-p="${esc(x.pid)}" data-f="${x.f}">מחק</button>`:''}</div>`).join(''):'<p class="note">אין מחירים קבועים. נקבעים מתוך הזמנה, כששואלים "לשמור קבוע ללקוח?".</p>'}</div>`;
  const i=r.h.indexOf('<div class="ocH">');r.h=i>=0?r.h.slice(0,i)+h+r.h.slice(i):h+r.h}catch(e){}return r}}
-ACT.obCpEd=el=>{const c=el.dataset.c,p=el.dataset.p,x=(B.cp[c]||{})[p];dlg(`<h3>מחיר קבוע – ${esc(x&&x.n||'')}</h3><form data-f="obCpF"><input type="hidden" name="c" value="${esc(c)}"><input type="hidden" name="p" value="${esc(p)}"><label class="f"><span>מחיר ₪</span><input name="v" inputmode="decimal" value="${esc(x?x.p:'')}" required></label><div class="row"><button class="btn grow">שמור</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
-FRM.obCpF=async f=>{const x=fd(f),v=num(x.v);if(!(v>=0))return toast('מחיר לא תקין');const b=f.querySelector('button');b.disabled=true;try{await fnCall('setCustPrice',{custId:x.c,pid:x.p,p:Math.round(v*100)/100});await cpL(x.c,1);closeDlg();toast('נשמר');rerender()}catch(e){b.disabled=false;err(e)}};
-ACT.obCpDel=el=>{const c=el.dataset.c,p=el.dataset.p;ask('למחוק את המחיר הקבוע? ההזמנות הבאות יקבלו את המחיר הרגיל של הלקוח.',async()=>{try{await fnCall('delCustPrice',{custId:c,pid:p});await cpL(c,1);toast('נמחק');rerender()}catch(e){err(e)}},'מחק')};
+ACT.obCpEd=el=>{const c=el.dataset.c,p=el.dataset.p,f=el.dataset.f||'',x=(B.cp[c]||{})[p];dlg(`<h3>מחיר קבוע – ${esc(x&&x.n||'')}${FMT[f]?' ('+FMT[f]+')':''}</h3><form data-f="obCpF"><input type="hidden" name="c" value="${esc(c)}"><input type="hidden" name="p" value="${esc(p)}"><input type="hidden" name="fm" value="${esc(f)}"><label class="f"><span>מחיר ₪</span><input name="v" inputmode="decimal" value="${esc(x?(f==='nc'?x.pn:x.p):'')}" required></label><div class="row"><button class="btn grow">שמור</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.obCpF=async f=>{const x=fd(f),v=num(x.v);if(!(v>=0))return toast('מחיר לא תקין');const b=f.querySelector('button');b.disabled=true;try{await fnCall('setCustPrice',Object.assign({custId:x.c,pid:x.p,p:Math.round(v*100)/100},x.fm?{f:x.fm}:{}));await cpL(x.c,1);closeDlg();toast('נשמר');rerender()}catch(e){b.disabled=false;err(e)}};
+ACT.obCpDel=el=>{const c=el.dataset.c,p=el.dataset.p,f=el.dataset.f||'';ask('למחוק את המחיר הקבוע? ההזמנות הבאות יקבלו את המחיר הרגיל של הלקוח.',async()=>{try{await fnCall('delCustPrice',Object.assign({custId:c,pid:p},f?{f}:{}));await cpL(c,1);toast('נמחק');rerender()}catch(e){err(e)}},'מחק')};
 /* לקוח חדש: בחירת סוג בראש הטופס – "לקוח עסקי" פותח את מסך הלקוח העסקי הקיים (obNew), ושם/טלפון שנכתבו עוברים; "לקוח רגיל" חוזר לטופס הפרטי */
 {const ft=ACT.ocFt;ACT.ocFt=function(el){if(!el||!el.dataset||el.dataset.t!=='biz'||!on()||typeof ACT.obNew!=='function')return ft.apply(this,arguments);
  const fm=document.querySelector('#dlg form[data-f=ocF]'),g=n=>{const e=fm&&fm.elements[n];return e?String(e.value||'').trim():''};
@@ -230,7 +238,8 @@ FRM.obCfgF=async f=>{const x=fd(f),o={},cat={};const pv=(v,l)=>{const s=String(v
 ACT.obCfgOff=()=>ask('לכבות את מגבלת המחיר? העובדים יוכלו לשנות מחיר בלי מינימום. ההגדרות נשמרות.',async()=>{try{await fnCall('setPriceCfg',{off:true});await cfgL(true);toast('המגבלה כובתה');rerender()}catch(e){err(e)}},'כבה');
 ACT.obAlOk=async el=>{el.disabled=true;try{await fnCall('ackPriceAlert',{id:el.dataset.id});B.al=(B.al||[]).filter(x=>x.id!==el.dataset.id);rerender()}catch(e){el.disabled=false;err(e)}};
 {const f=V.oxCfg;if(f)V.oxCfg=()=>{const r=f();try{if(r&&r.h&&on()&&mgr())r.h+='<button class="btn g w" style="margin-top:10px" data-a="go" data-v="obCfg">מחירים ללקוח עסקי ומגבלת מחיר</button>'}catch(e){}return r}}
-window.__obBiz={B,bizFind,defOf,nameScore,sumPaint};
+window.__obApply=bizApply;
+window.__obBiz={B,bizFind,defOf,nameScore,sumPaint,wpFor:async(o,pid)=>{await priceL({custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id},[pid]);if(cpX[o.custId])throw cpX[o.custId]}}; // wpFor – מחירי הלקוח (קבוע וסיטונאי) למוצר בעריכת הזמנה קיימת
 /* 22.12.2026 (תקלה שדיווח בעל העסק): בעריכת הזמנה קיימת לא נטענו מחיר סיטונאי ומחיר קבוע, ולכן הוצג ונשמר "רגיל פחות מע"מ" (8.39).
    עכשיו: תוצאות החיפוש (בעריכה ובהזמנה חדשה) נטענות ומתעדכנות, והוספה בעריכה מחכה למחיר הנכון. כשל (לא "אין חיבור") – לא מוסיפים במחיר שגוי. */
 const edD=()=>{const o=O.ed&&O.ed.o;return o&&o.custId?{custId:o.custId,br:o.br,wholesale:o.vm==='ex',ordId:o.id}:null};
@@ -241,6 +250,6 @@ const paintHits=async k=>{const H=HIT[k],D=H.D();if(!D||!D.custId)return;const L
  L().forEach(b=>{const p=b.dataset[H.id],a=b.querySelector('b.a');if(a&&prod(p))a.textContent=ils(defOf(D,p))})};
 document.addEventListener('input',e=>{const k=e.target&&e.target.dataset&&e.target.dataset.i;if(!HIT[k])return;clearTimeout(HT[k]);HT[k]=setTimeout(()=>paintHits(k),250)});
 {const f=ACT.oxEdAdd;if(f)ACT.oxEdAdd=async el=>{const D=edD(),E=O.ed;if(!D)return f(el);if(el.dataset.busy)return;el.dataset.busy='1';
- try{await priceL(D,[el.dataset.p])}catch(e){if(!(e&&e.offline)){delete el.dataset.busy;return toast('מחיר הלקוח לא נטען. נסו שוב.')}}
+ try{await priceL(D,[el.dataset.p])}catch(e){if(!(e&&(e.offline||e.reason==='not-wholesale'))){delete el.dataset.busy;return toast('מחיר הלקוח לא נטען. נסו שוב.')}}
  delete el.dataset.busy;if(O.ed===E&&document.querySelector('#dlg[open]'))f(el)}}
 })();

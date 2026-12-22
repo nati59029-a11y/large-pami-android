@@ -100,6 +100,18 @@ function cpConv(p, from, to, vat) {
   if (!from || from === to) return p;
   return to === 'ex' ? exVat(p, vat) : sh(Math.round(ag(p) * (100 + vatOf(vat)) / 100));
 }
+// 21.12.2026 (קרטון כברירת מחדל לסיטונאי): מחיר קבוע ללקוח תקף רק בצורת המכירה שבה נקבע.
+// rec = cprice: { p, vm, mg, pf? } – מחיר כללי (רשומה ישנה, בלי pf) או מחיר לקרטון (pf:'ct'); { pn, vmn, mgn } – מחיר "ללא קרטון".
+// f: 'ct' = שורה בקרטונים, 'nc' = שורה ללא קרטון, '' = אין בחירה (לקוח פרטי, או מוצר בלי "כמות בקרטון").
+// cto = המוצר סומן בעבר "רק קרטונים סגורים": מחיר ישן שלו נקבע לקרטון, ולכן לא חל על "ללא קרטון". → { p, vm, mg } או null
+function cpFor(rec, f, cto) {
+  if (!rec) return null;
+  const g = isNum(rec.p) ? { p: rec.p, vm: rec.vm, mg: rec.mg === true } : null;
+  const n = isNum(rec.pn) ? { p: rec.pn, vm: rec.vmn, mg: rec.mgn === true } : null;
+  if (f === 'ct') return g;
+  if (f === 'nc') return n || (rec.pf === 'ct' || cto === true ? null : g);
+  return g && rec.pf !== 'ct' ? g : n;
+}
 // הסכום לתשלום של הזמנה: gross בהזמנה עם vm (כולל מע"מ, אחרי הנחה); הזמנה ישנה – total, כמו קודם
 function payOf(o) { return o && (o.vm === 'ex' || o.vm === 'inc') && isNum(o.gross) ? o.gross : (o && isNum(o.total) ? o.total : 0); }
 function termsTxt(t) { if (!t) return ''; return t.b === 'eom' ? 'שוטף+' + t.d : t.b === 'inv' ? t.d + ' ימים מהחשבונית' : 'מיידי'; }
@@ -187,7 +199,7 @@ function ledger(docs, from, to) {
   }
   return { open, rows, dr, cr, end: rows.length ? rows[rows.length - 1].bal : open, bal };
 }
-const api = { VAT0, ag, agUp, exVat, costIn, pctFor, floorOf, defPrice, priceOk, totals, termsOk, termsOfCust, termsTxt, cpConv, payOf, staffOk, docSums, dueOf, ymdOk, ymdAdd, nextNo, MG0, mgOf, frameOf, REM0, remCfg, remStages, ledger };
+const api = { VAT0, ag, agUp, exVat, costIn, pctFor, floorOf, defPrice, priceOk, totals, termsOk, termsOfCust, termsTxt, cpConv, cpFor, payOf, staffOk, docSums, dueOf, ymdOk, ymdAdd, nextNo, MG0, mgOf, frameOf, REM0, remCfg, remStages, ledger };
 // שרת (Node) – module.exports; מסך ההזמנה (דפדפן) – window.ArCalc
 if (typeof module === 'object' && module.exports) module.exports = api; else root.ArCalc = api;
 })(typeof self !== 'undefined' ? self : this);

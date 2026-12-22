@@ -123,11 +123,11 @@ ACT.oxfBrChg=()=>{const D=O.draft;if(!D)return;D.br='';rerender()};
 
 /* ---------- 4. שורות ---------- */
 const OPEN=new Set();let OPD=null;
-const ctoOf=p=>p&&p.cto===true&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;
+const ctOn=(D,it)=>{try{return window.__oxCt(D,it)||0}catch(e){return 0}}; // שורת קרטונים (orders-staff.js) – 0 = במארזים
 const avOf=(p,br)=>{const q=p&&p.q&&typeof p.q[br]==='number'?p.q[br]:0,r=p&&p.r&&typeof p.r[br]==='number'?p.r[br]:0;return n3(q-r)};
 const pk=(D,it)=>{try{if(typeof window.__oxPk==='function')return window.__oxPk(D,it)}catch(e){}return +String(it.qty).replace(',','.')||0};
 const ltot=(D,it)=>Math.round(pk(D,it)*(+String(it.price).replace(',','.')||0)*100)/100;
-function lineH(D,it,i){const p=it.pid?prod(it.pid):null,ws=!!(D.custId&&D.wholesale===true),ct=ws&&p&&!it.gk?ctoOf(p):0;
+function lineH(D,it,i){const p=it.pid?prod(it.pid):null,ct=p?ctOn(D,it):0;
  const unit=ct?`קרטונים (${ct} חבילות בקרטון)`:'חבילות';
  const qty=`<label class="f"><span>כמות – ${unit}</span><input data-i="oxLn" data-k="qty" data-n="${i}" inputmode="${ct?'numeric':'decimal'}" value="${esc(it.qty)}" autocomplete="off"></label>`;
  const price=!p?`<label class="f"><span>מחיר ${ct?'לחבילה':'ליחידה'} ₪</span><input data-i="oxLn" data-k="price" data-n="${i}" inputmode="decimal" value="${esc(it.price)}" autocomplete="off"></label>`
@@ -136,7 +136,7 @@ function lineH(D,it,i){const p=it.pid?prod(it.pid):null,ws=!!(D.custId&&D.wholes
  const name=p?`<b>${esc(p.name)}</b>${it.gk?' <span class="tag">מתנה מהמבצע</span>':''}`:`<label class="f" style="margin:0;flex:1"><span>מוצר (לא במלאי)</span><input data-i="oxLn" data-k="n" data-n="${i}" value="${esc(it.n||'')}" maxlength="80" autocomplete="off"></label>`;
  const sup=p?'':`<label class="f" style="margin:4px 0 0"><span>מאיזה ספק (רשות)</span><input data-i="oxfSup" data-n="${i}" value="${esc(it.sup||'')}" maxlength="60" autocomplete="off"></label>`;
  return `<div class="card oxf-ln"${it.chk?' style="border:2px solid #e0a800"':''}><div class="h">${name}<button type="button" class="x" data-a="oxLnDel" data-n="${i}" aria-label="הסרת השורה">✕</button></div>
- ${it.chk?'<small class="note" style="color:#e0a800;font-weight:700">לבדיקה: יחידת הכמות השתנתה</small>':''}<div class="q">${qty}${price}<span class="oxf-lt" data-oxft="${i}">${ils(ltot(D,it))}</span></div>${dkTxt(it)}${dpH(D,it,i)}${sup}${warn}</div>`}
+ ${it.chk?'<small class="note" style="color:#e0a800;font-weight:700">לבדיקה: יחידת הכמות השתנתה</small>':''}<div class="q">${qty}${price}<span class="oxf-lt" data-oxft="${i}">${ils(ltot(D,it))}</span></div>${window.__oxNcH?window.__oxNcH(D,it,i):''}${dkTxt(it)}${dpH(D,it,i)}${sup}${warn}</div>`}
 const dkTxt=it=>it.dk==='pct'&&+it.lp>0?`<small class="note">מחיר ${ils(+it.lp)} · הנחה ${it.dp}%</small>`:it.dk==='cust'&&+it.lp>0?`<small class="note">מחיר רגיל ${ils(+it.lp)} · הנחת לקוח</small>`:'';
 const linesH=D=>{if(OPD!==D){OPEN.clear();OPD=D}return D.items.map((it,i)=>lineH(D,it,i)).join('')};
 function paintLines(){const D=O.draft,l=document.getElementById('oxlines');if(!D||!l||!l.closest('.oxf'))return;l.innerHTML=linesH(D);l.dataset.oxf='1'}
@@ -144,7 +144,7 @@ function paintLines(){const D=O.draft,l=document.getElementById('oxlines');if(!D
    המחיר לתשלום = price (כמו קודם). dk/lp/dp – רק איך זה מוצג בהזמנה ובחשבונית. מגבלת המינימום והשאלה "קבוע" – המנגנון הקיים (ord-biz.js) */
 let DP=null;const MODES=[['chg','שינוי מחיר'],['pct','הנחה %'],['cust','הנחת לקוח']];
 const nv=v=>{const x=+String(v==null?'':v).replace(',','.').replace(/[₪\s]/g,'');return String(v==null?'':v).trim()!==''&&isFinite(x)?x:NaN};
-const regOf=(D,it)=>{if(it.dk&&+it.lp>0)return +it.lp;try{const b=window.__obBiz;if(it.pid&&b&&typeof b.defOf==='function'){const v=+b.defOf(D,it.pid);if(v>0)return v}}catch(e){}return nv(it.price)||0};
+const regOf=(D,it)=>{if(it.dk&&+it.lp>0)return +it.lp;try{const b=window.__obBiz;if(it.pid&&b&&typeof b.defOf==='function'){const v=+b.defOf(D,it.pid,false,it.nc);if(v>0)return v}}catch(e){}return nv(it.price)||0};
 function dpCalc(D,it){const reg=regOf(D,it),v=nv(DP.v);if(!(v>=0))return{err:'הקלידו מספר'};
  if(DP.m==='chg')return{p:Math.round(v*100)/100};
  if(DP.m==='pct'){if(!(v>0&&v<100)||Math.abs(Math.round(v*100)-v*100)>1e-6)return{err:'אחוז בין 0 ל-100'};const p=Math.round(reg*(100-v))/100;if(!(p<reg))return{err:'ההנחה קטנה מדי'};return{p,dk:'pct',lp:reg,dp:v,txt:`${ils(reg)} − ${v}% = <b>${ils(p)}</b>`}}

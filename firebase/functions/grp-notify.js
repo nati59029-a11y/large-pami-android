@@ -161,7 +161,9 @@ async function onDel(bizId, gid, opts) {
   const P = bizId ? 'b/' + bizId + '/' : '';
   const ref = db.doc(P + 'grp/' + gid);
   if ((await ref.get()).exists) return { ok: false, r: 'exists' }; // נוצרה מחדש באותו מזהה – לא נוגעים
-  await db.recursiveDelete(ref); // המסמך כבר נמחק; recursiveDelete מוחק את כל תתי-האוספים שלו
+  // 21.12.2026: רק תתי-האוספים, לא המסמך עצמו (הוא כבר נמחק). recursiveDelete(ref) היה מוחק גם קבוצה שנוצרה מחדש באותו מזהה
+  // בין הבדיקה שלמעלה למחיקה – כך נכשלה לסירוגין sec-agent-grpfile-chat ב-CI (clearFirestore ואז seed מיד)
+  for (const c of await ref.listCollections()) await db.recursiveDelete(c);
   let files = true;
   try {
     const bucket = o.bucket || require('firebase-admin/storage').getStorage().bucket();

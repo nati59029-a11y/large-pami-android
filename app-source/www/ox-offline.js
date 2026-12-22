@@ -28,17 +28,17 @@ const isTmp=id=>typeof id==='string'&&/^tmpq/.test(id);
 const srv=id=>(O().L0||[]).find(x=>x.id===id);
 const prod=id=>(O().P||[]).find(p=>p.id===id);
 const prP=(p,br)=>{const v=p&&p.bp&&typeof p.bp==='object'?p.bp[br]:undefined;return typeof v==='number'?v:(+(p&&p.price)||0)};
-const snap=L=>(L||[]).map(x=>({k:x.pid||'n:'+(x.n||''),q:n3(+x.qty||0),p:x.price==null?null:Math.round(x.price*100)}));
+const snap=L=>(L||[]).map(x=>({k:x.pid||'n:'+(x.n||''),q:n3(+x.qty||0),p:x.price==null?null:Math.round(x.price*100),l:x.nc===true?1:0}));
 /* אותם פריטים? מחיר חסר (null) מתאים לכל מחיר */
-const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>x.k===b[i].k&&x.q===b[i].q&&(x.p==null||b[i].p==null||x.p===b[i].p));
+const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>x.k===b[i].k&&x.q===b[i].q&&(x.l||0)===(b[i].l||0)/* ללא קרטון */&&(x.p==null||b[i].p==null||x.p===b[i].p));
 
 /* ---------- מה מוצג: השינויים שבתור מעל ההזמנות מהשרת ---------- */
 function mkItems(op,o,ws){const old=o&&o.items||[],br=o&&o.br,used=new Set();
- return(op.d.items||[]).map((x,i)=>{const j=old.findIndex((y,k)=>!used.has(k)&&(x.pid?y.pid===x.pid:!y.pid&&y.n===x.n)),y=j>=0?old[j]:null;if(j>=0)used.add(j);const p=x.pid?prod(x.pid):null;
+ return(op.d.items||[]).map((x,i)=>{const mt=(y,k)=>!used.has(k)&&(x.pid?y.pid===x.pid:!y.pid&&y.n===x.n);let j=old.findIndex((y,k)=>mt(y,k)&&(y.nc===true)===(x.nc===true));if(j<0)j=old.findIndex(mt);const y=j>=0?old[j]:null;if(j>=0)used.add(j);const p=x.pid?prod(x.pid):null;
   const it=Object.assign({},y||{},x);it.n=x.n||(y&&y.n)||(p&&p.name)||'מוצר';
   if(x.price==null){it.price=op.est&&typeof op.est[i]==='number'?op.est[i]:y&&y.price!=null?y.price:prP(p,br);it.np=1}else delete it.np;
   if(!x.dk){delete it.dk;delete it.lp;delete it.dp}
-  if(!y&&ws&&p&&p.cto===true&&Number.isInteger(p.ct)&&p.ct>=2&&Number.isInteger(n3(x.qty/p.ct)))it.ct=p.ct;return it})}
+  if(it.nc!==true)delete it.nc;else delete it.ct;/* 22.12.2026: לקוח סיטונאי – קרטון סגור בכל מוצר, אלא אם נבחר "ללא קרטון" */if(ws&&!it.nc&&!it.ct&&!it.adj&&p&&Number.isInteger(p.ct)&&p.ct>=2&&Number.isInteger(n3(x.qty/p.ct)))it.ct=p.ct;return it})}
 function sums(o){const t=r2(o.items.reduce((s,x)=>s+Math.round(x.qty*x.price*100),0)/100);o.total=t;
  if(o.vm&&window.ArCalc){const v=typeof o.vr==='number'?o.vr:(O().cfg&&typeof O().cfg.vat==='number'?O().cfg.vat:ArCalc.VAT0),s=ArCalc.totals(t,o.vm,v,o.disc);Object.assign(o,{gross:s.gross,net:s.net,vat:s.vat,vr:v})}return o}
 function apply(o,op){const d=op.d;
