@@ -267,10 +267,10 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     await ok(call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: true }, { i: 1, ok: true }] }));
     const base = [{ n: 'מגש עמוק', q: 3, p: 89.9, k: 0 }, { n: 'קרטון כוסות', q: 6, p: 10, k: 1 }];
     const pv = (lines, uid) => call('orderInvPv', uid || E1, { id, lines });
-    // 1. vm / vr של ההזמנה (לא של הלקוח היום): ex + 18% → 5/1.18 = 4.24; ex + 10% → 4.55; inc → 5
-    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.24);
+    // 1. vm / vr של ההזמנה (לא של הלקוח היום): ex + 18% → 5/1.18 = 4.24 ומעוגל ל-4.5; ex + 10% → 4.55 ומעוגל ל-4.9; inc → 5
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.5);
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vr: 10 }));
-    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.55);
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.9);
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'inc', vr: 18 }));
     assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 5);
     await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'ex' }));
