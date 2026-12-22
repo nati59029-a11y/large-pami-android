@@ -83,7 +83,6 @@ function lineH(o,s,i){const it=s.it[i],x=s.l[i],p=it.pid?prod(it.pid):null;
  return h+'</div>'}
 V.oxPick=id=>{const T='טיפול בהזמנה';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
  if(!O.L){const r=V.oxOrd(id);return Object.assign({},r,{t:T})}
- if(O.sc&&window.__oxScV)return window.__oxScV(T); // B2b: הליקוט נבנה רק מהזמנה שנטענה מהשרת (לא מהעותק השמור)
  const o=ordOf(id);if(!o)return{t:T,h:'<div class="empty">ההזמנה לא נמצאה</div>'};
  if(!PS[id]&&o.pk&&o.pk.l)return sumV(o);
  if(!canPick(o))return{t:T,s:'#'+o.no,h:`<div class="empty">אי אפשר לטפל בהזמנה במצב הזה</div><button type="button" class="btn g w" data-a="oxPkBack">חזרה להזמנה</button>`};
@@ -135,7 +134,8 @@ ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=
    try{const u=await fnCall('updateOrder',Object.assign({id,items},r&&typeof r.upd==='number'?{ver:r.upd}:{}));if(u&&u.warn&&u.warn.length)setTimeout(()=>toast('שים לב: אין מספיק במלאי – '+u.warn.map(w=>w.n).join(', ')),2700)}
    catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);s.err=(e&&e.message||'הפעולה נכשלה')+' – השינויים במוצרים לא נשמרו. תקנו ולחצו שוב "סיום וסיכום".';toast(s.err);rerender();return}}
   delete PS[id];await after(id);
-  if(bf&&!s.l.some(x=>x.act==='rep')){back();go('oxInvPv',id)}
+  if(r&&r.q){toast(bf?'הסימון נשמר במכשיר. החשבונית תופק אחרי שיהיה חיבור':'הסימון נשמר במכשיר – יישלח כשיהיה חיבור');if(r.st==='ok'||bf)back();else rerender()}
+  else if(bf&&!s.l.some(x=>x.act==='rep')){back();go('oxInvPv',id)}
   else if(r&&r.st==='ok'){toast('הכול במלאי – אפשר להמשיך');back()}else rerender();
   if(SOQ.length&&typeof window.hsAskSo==='function')try{window.hsAskSo(ordOf(id)||o,SOQ)}catch(e){}}
  catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);err(e)}};
@@ -171,7 +171,7 @@ function sumV(o){const pk=o.pk,B=pk.sum||{it:[]},c=o.cust||{},chg=pk.st==='chg';
  ${finBtn(o)}
  ${canPick(o)&&!chg?`<button type="button" class="btn g s w" data-a="oxPkRe" data-id="${esc(o.id)}" style="margin-top:8px">סימון מלאי מחדש</button>`:''}
  <button type="button" class="btn g w" data-a="oxPkBack" style="margin-top:6px">חזרה להזמנה</button>`}}
-ACT.oxPkOk=async el=>{const id=el.dataset.id;el.disabled=true;try{await fnCall('orderPickOk',{id});toast('נרשם: הלקוח אישר את השינויים');await after(id);back()}catch(e){el.disabled=false;err(e)}};
+ACT.oxPkOk=async el=>{const id=el.dataset.id;el.disabled=true;try{const r=await fnCall('orderPickOk',{id});toast('נרשם: הלקוח אישר את השינויים'+(r&&r.q?' (יישלח כשיהיה חיבור)':''));await after(id);back()}catch(e){el.disabled=false;err(e)}};
 ACT.oxPkRe=el=>{const o=ordOf(el.dataset.id);if(!o)return;delete PS[o.id];sess(o);rerender()};
 // תיקון סבב 1 (החלטה 32): "ההזמנה השתנתה אחרי הליקוט" – ליקוט חדש מהכרטיס או מהסיכום
 ACT.oxPkGo=el=>{const o=ordOf(el.dataset.id);if(!o||!canPick(o))return toast('אי אפשר לטפל בהזמנה במצב הזה');delete PS[o.id];sess(o);if(cur().v==='oxPick')rerender();else ACT.go(el)};

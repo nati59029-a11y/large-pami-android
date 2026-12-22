@@ -2,6 +2,7 @@
    מסכים: V.aexSet (הגדרות העסק + רשימת עובדים), V.aexU (עובד אחד: רמה ותקרות; כניסה מכרטיס העובד ב"עובדים" או מהרשימה).
    מקור הנתונים – השרת (functions/aex.js): aexUsers (קריאה, כולל הגדרות העסק), aexCfgSet, aexUserSet. הסכומים בשרת באגורות; כאן – שקלים.
    הכול מוסתר כשהתוספת aex כבויה בעסק (SY.biz.features.aex === true בלבד – גם במבנה הישן, כי bzF שם מחזיר true לכל תוספת).
+   סבב 2 שלב 3: קטע "סוגי מוצרים" (aexCfgSet({ty})) – שם, מילות זיהוי, וכרטיס ספק (רק כרטיסים בקטגוריות מסוג "ספקים"). ההוצאה של שורה מהסוג נרשמת בכרטיס הזה.
    רכיבי העיצוב הקיימים בלבד (.card .li .btn .chip .f .note .sec .tag). */
 (function(){
 'use strict';
@@ -19,7 +20,7 @@ const sh=a=>a==null?'':String(Math.round(a)/100);
 const money=a=>a==null?'—':(a/100).toLocaleString('he-IL',{maximumFractionDigits:2})+' ₪';
 function toAg(v,label,req){v=String(v==null?'':v).trim().replace(',','.');if(v===''){if(req)throw new Error(label+': חובה למלא סכום');return null}
  if(!/^\d{1,6}(\.\d{1,2})?$/.test(v))throw new Error(label+': סכום בשקלים, עד 2 ספרות אחרי הנקודה');const a=Math.round(parseFloat(v)*100);if(!(a>=0&&a<=10000000))throw new Error(label+': סכום בין 0 ל-100,000 ₪');return a}
-const X={d:null,err:'',ld:0,busy:0};
+const X={d:null,err:'',ld:0,busy:0,tyN:1};
 async function load(force){if(X.ld||(!force&&(X.d||X.err)))return;X.ld=1;X.err='';
  try{X.d=await fnCall('aexUsers',{})}catch(e){X.d=null;X.err=msg(e)}X.ld=0;if(['aexSet','aexU'].includes(cur().v))rerender()}
 const guard=async(el,fn)=>{if(X.busy)return;X.busy=1;if(el)el.disabled=true;try{return await fn()}finally{X.busy=0;if(el)el.disabled=false}};
@@ -54,7 +55,23 @@ V.aexSet=()=>{const T='אליאקספרס';if(!on())return{t:T,h:'<div class="em
  ${sl.length?'':note('אין עדיין כרטיס ספק. אפשר ליצור כרטיס ספק "אליאקספרס" במסך הקטגוריות ולבחור אותו כאן.')}
  ${can?'<button class="btn w">שמירת ההגדרות</button>':note('רק מי שמורשה בעסק משנה את ההגדרות.')}</form>
  <div class="sec"><h3>עובדים</h3></div>${d.rows&&d.rows.length?d.rows.map(r=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(r.name||'עובד')}</b><small>${esc(rowSum(r))}${esc(rowUsed(r))}</small></div><span class="tag ${r.lv?'t3':'t4'}">${r.lv?'מורשה':'ללא'}</span><button class="btn s g" data-a="go" data-v="aexU" data-arg="${esc(r.uid)}">${can?'עריכה':'פירוט'}</button></div>`).join(''):'<div class="empty">אין עובדים פעילים</div>'}
- ${note('מנהל תמיד בלי הגבלה. עובד בלי הרשאה לא רואה את אליאקספרס כלל.')}`}};
+ ${note('מנהל תמיד בלי הגבלה. עובד בלי הרשאה לא רואה את אליאקספרס כלל.')}${Array.isArray(c.ty)?tyH(c,can,sl):''}`}};
+/* סוגי מוצרים: שורה לכל סוג + שורות ריקות להוספה. שם ריק = הסוג יוסר */
+function tyH(c,can,sl){const L=c.ty.concat(Array.from({length:can?Math.max(1,X.tyN):0},()=>({n:'',kw:[]}))).slice(0,30),dis=can?'':' disabled';
+ const row=(t,i)=>{const sid=t.sup&&t.sup.id||'';return`<div class="card"><label class="f"><span>שם הסוג</span><input name="tn${i}" maxlength="40" autocomplete="off" value="${esc(t.n)}" placeholder="למשל: אריזות"${dis}></label>
+ <label class="f"><span>מילות זיהוי (מופרדות בפסיק)</span><input name="tk${i}" autocomplete="off" value="${esc((t.kw||[]).join(', '))}" placeholder="למשל: שקית, קופסה, bag"${dis}></label>
+ <label class="f"><span>כרטיס ספק להוצאה</span><select name="ts${i}"${dis}><option value="">הספק הראשי של אליאקספרס</option>${sl.map(u=>`<option value="${esc(u.id)}"${u.id===sid?' selected':''}>${esc(u.name)}</option>`).join('')}${sid&&!sl.some(u=>u.id===sid)?`<option value="${esc(sid)}" selected>${esc(t.sup.name||sid)}</option>`:''}</select></label></div>`};
+ return`<div class="sec"><h3>סוגי מוצרים</h3></div>${note('לכל סוג בוחרים פעם אחת כרטיס ספק בקטגוריה המתאימה (למשל "אליאקספרס – אריזות" בקטגוריה "אריזות"). כך כל מוצר נרשם בהוצאות בקטגוריה של הסוג שלו. סוג בלי כרטיס – נרשם בספק הראשי. בבקשה הסוג מוצע אוטומטית (מילות זיהוי, ואז בינה מלאכותית – רק שם המוצר נשלח), ואפשר לשנות.')}
+ <form data-f="aexTyF" data-n="${L.length}">${L.map(row).join('')}
+ ${can?`<button type="button" class="btn g w" style="margin:6px 0" data-a="aexTyAdd">＋ סוג נוסף</button><button class="btn w">שמירת סוגי המוצרים</button>`:note('רק מי שמורשה בעסק משנה את ההגדרות.')}</form>
+ ${note('שינוי שם של סוג: בקשות שכבר נשלחו עם השם הקודם יירשמו בספק הראשי. שם ריק – הסוג יוסר.')}`}
+const tyRead=f=>{const x=fd(f),n=+f.dataset.n||0,out=[];for(let i=0;i<n;i++){const nm=String(x['tn'+i]||'').trim();if(!nm)continue;
+ const kw=String(x['tk'+i]||'').split(/[,،\n]/).map(s=>s.trim()).filter(Boolean),sid=x['ts'+i]||'',o={n:nm,kw};
+ if(sid){const u=sups().find(z=>z.id===sid),k=((X.d&&X.d.cfg&&X.d.cfg.ty)||[]).map(t=>t.sup).find(z=>z&&z.id===sid);o.sup={id:sid,name:u?u.name:(k?k.name:sid)}}out.push(o)}return out};
+/* הוספת שורה: מה שכבר הוקלד נשמר בתצוגה (עדיין לא בשרת – רק "שמירת סוגי המוצרים") */
+ACT.aexTyAdd=()=>{const f=document.querySelector('form[data-f="aexTyF"]');if(f&&X.d){const ty=tyRead(f);X.tyN=Math.max(0,(+f.dataset.n||0)-ty.length)+1;X.d.cfg=Object.assign({},X.d.cfg,{ty})}else X.tyN++;rerender()};
+FRM.aexTyF=f=>{if(!on())return;const b=f.querySelector('button:not([type=button])');if(!b)return;const ty=tyRead(f);
+ guard(b,async()=>{try{const r=await fnCall('aexCfgSet',{ty});if(X.d)X.d.cfg=Object.assign({},X.d.cfg,{ty:r.ty||ty});X.tyN=1;toast('סוגי המוצרים נשמרו');await load(true)}catch(e){toast(msg(e))}})};
 V.aexU=a=>{const T='אליאקספרס לעובד';if(!on())return{t:T,h:'<div class="empty">התוספת "אליאקספרס" לא פעילה בעסק הזה</div>'};load();const h0=head();if(h0)return{t:T,h:h0};
  const r=(X.d.rows||[]).find(x=>x.uid===a);if(!r)return{t:T,h:'<div class="empty">העובד לא נמצא או לא פעיל בעסק</div>'};
  return{t:r.name||T,s:'אליאקספרס – רמה ותקרות',h:empBlock(r,X.d.canSet!==false)}};

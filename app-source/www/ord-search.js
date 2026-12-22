@@ -50,9 +50,9 @@ const priOf=(D,sp)=>{const stk=p=>D&&D.br?av(p,D.br):hasBr()?avAll(p):av(p,NB),w
    מילה בלבד ("פלאס") – נשארת בחיפוש (גם שם מוצר), ומוצרי הספק עולים. אוצר מילות הספקים נבנה פעם אחת לכל טעינה של O.P */
 const SX={src:null,w:null};
 const supW=()=>{if(SX.src!==O.P){SX.src=O.P;const W=new Set();(O.P||[]).forEach(p=>{if(p&&typeof p.sup==='string')PMx.words(p.sup).forEach(w=>{if(w.length>=3&&!/^\d+$/.test(w))W.add(w)})});SX.w=[...W]}return SX.w};
-const supOf=t=>{const W=supW();if(!W.length)return null;const Q=PMx.words(t),hit=[],rest=[];
- Q.forEach(q=>{const m=q.length>=3&&!/^\d+$/.test(q)?W.filter(w=>w===q||PMx.tokScore(q,w)>=0.95):[];if(m.length)hit.push(m);else rest.push(q)});
- if(!hit.length)return null;const ok=p=>{if(!p)return false;const pw=PMx.words((typeof p.sup==='string'?p.sup:'')+' '+(p.name||''));return hit.every(m=>m.some(w=>pw.includes(w)))}; // הספק במוצר, או שמו בשם המוצר
+const supOf=t=>{const W=supW();if(!W.length)return null;const Q=PMx.words(t),hit=[],rest=[],hq=[];
+ Q.forEach(q=>{const m=q.length>=3&&!/^\d+$/.test(q)?W.filter(w=>w===q||PMx.tokScore(q,w)>=0.95):[];if(m.length){hit.push(m);hq.push(q)}else rest.push(q)});
+ if(!hit.length)return null;const ok=p=>{if(!p)return false;const pw=PMx.words((typeof p.sup==='string'?p.sup:'')+' '+(p.name||''));return hit.every((m,i)=>m.some(w=>pw.includes(w))||pw.includes(hq[i]))}; /* 22.12.2026: גם המילה כמו שנכתבה, בשם המוצר ("פרח" כשיש ספק "פרחי…") */ // הספק במוצר, או שמו בשם המוצר
  return{t:rest.length?rest.join(' '):t,ok,only:!rest.length}};
 const find=(D,t)=>{const sp=supOf(t),pr=priOf(D,sp&&sp.ok);let R=PMx.search(ix(),sp?sp.t:t,{limit:8,bought:boughtOf(D),pri:pr,priHead:true});
  if(sp&&sp.only){const bt=boughtOf(D),seen=new Set(R.map(r=>r.id)),S=(O.P||[]).filter(p=>p.on!==false&&!seen.has(p.id)&&sp.ok(p)).map(p=>({id:p.id,p,s:0,k:'name',n:p.name,b:bt.has(p.id),v:pr(p)})).sort((a,b)=>b.v-a.v).slice(0,8);

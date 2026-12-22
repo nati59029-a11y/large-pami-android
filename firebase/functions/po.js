@@ -344,6 +344,16 @@ async function poList(request) {
   const L = ss.docs.map(brief).filter((x) => !w.mine || !x.br || x.br === NB || w.mine.includes(x.br)).sort((a, b) => (b.no || 0) - (a.no || 0));
   return { L, mgr: isMgr(w) };
 }
+// אליאקספרס סבב 2 שלב 5: כמה יחידות בהחזרה בכל שורה של הזמנת רכש שנוצרה מקנייה באליאקספרס (aexo.ret; שורות ממופות ב-ext.li). קריאה בלבד.
+// t – כל ההחזרות שלא נדחו; nc – רק "לא הגיע" / "חסר בחבילה" (לא הגיעו פיזית)
+async function aexRtOf(db, d) {
+  const e = d.ext;
+  if (!e || e.src !== 'aex' || !e.o || !Array.isArray(e.li)) return null;
+  const s = await db.doc('aexo/' + e.o).get();
+  const ret = ((s.exists && s.get('ret')) || []).filter((x) => x.st !== 'rej');
+  const sum = (L) => e.li.map((i) => L.filter((x) => x.i === i).reduce((a, x) => a + x.qty, 0));
+  return { t: sum(ret), nc: sum(ret.filter((x) => x.why === 'nar' || x.why === 'miss')) };
+}
 async function poGet(request) {
   const w = await who(request);
   const input = inputObject(request);
@@ -360,7 +370,8 @@ async function poGet(request) {
     return { du: ps.map((p) => (p.exists ? p.get('data') || '' : '')).join('') };
   }
   const [lg, rv] = await Promise.all([s.ref.collection('log').orderBy('t', 'desc').limit(100).get(), s.ref.collection('rv').orderBy('t', 'desc').limit(50).get()]);
-  return { po: Object.assign({ id }, s.data()), log: lg.docs.map((x) => x.data()), rv: rv.docs.map((x) => { const r = x.data(); return { id: x.id, t: r.t, name: r.name || '', inv: r.inv || '', lines: r.lines || [], img: !!r.np }; }), mgr: isMgr(w) };
+  const rt = await aexRtOf(db, s.data());
+  return { ...(rt ? { rt } : {}), po: Object.assign({ id }, s.data()), log: lg.docs.map((x) => x.data()), rv: rv.docs.map((x) => { const r = x.data(); return { id: x.id, t: r.t, name: r.name || '', inv: r.inv || '', lines: r.lines || [], img: !!r.np }; }), mgr: isMgr(w) };
 }
 
 // הצעות להשלמת מלאי: זמין (q-r) מתחת לרף (min[br] ואחרת min['*']), או חוסר להזמנות פתוחות (r > q).

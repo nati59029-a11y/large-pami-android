@@ -70,8 +70,9 @@ FRM.arSendF=async f=>{const x=fd(f),b=f.querySelector('button');b.disabled=true;
  try{const r=await fnCall('arSend',{id:x.id,reqId:x.q,ch:x.ch,to:String(x.to||'').trim()});closeDlg();const o=ordOf(x.id);if(o&&o.oc&&r.sent){o.oc.sent=(o.oc.sent||[]).concat(r.sent).slice(-50)}toast((r.sent||[]).map(sentTxt).join(' · ')||'נשלח');redraw('oxOrd')}catch(e){b.disabled=false;err(e)}};
 
 /* ---------- אחרי שמירה: הכפתור מודגש, ושליחה אוטומטית ללקוח מסומן ---------- */
-{const f=ACT.oxSave;if(f)ACT.oxSave=async el=>{const r=await f(el);try{if(r&&r.id){R.just=r.id;const c=await cfgL(true);redraw('oxOrd');const o=ordOf(r.id);
-  if(c&&c.on&&o&&o.custId){const cu=await custL(o.custId,true);if(cu&&cu.snd&&cu.snd.oc===true)await ocRun(r.id)}}}catch(e){}return r}}
+const aftSave=window.__arAfterSave=async r=>{try{if(r&&r.id&&!r.q){R.just=r.id;const c=await cfgL(true);redraw('oxOrd');const o=ordOf(r.id);
+  if(c&&c.on&&o&&o.custId){const cu=await custL(o.custId,true);if(cu&&cu.snd&&cu.snd.oc===true)await ocRun(r.id)}}}catch(e){}};
+{const f=ACT.oxSave;if(f)ACT.oxSave=async el=>{const r=await f(el);await aftSave(r);return r}} // הזמנה שנשמרה בלי חיבור (r.q) – רץ אחרי שנשלחה (ox-offline.js)
 
 /* ---------- כרטיס הלקוח: מה שולחים ובאיזה ערוץ ---------- */
 {const f=V.ocCard;if(f)V.ocCard=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;if(R.cfg===undefined){cfgL().then(()=>redraw('ocCard'));return r}if(!(R.cfg||{}).on)return r;

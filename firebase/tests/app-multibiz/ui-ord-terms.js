@@ -56,7 +56,7 @@ async function open(browser, www, who, calls) {
   const browser = await H.launch();
   const card = async (page, id) => { await page.evaluate((i) => go('oxOrd', i), id); await H.settle(page, 1200); await page.evaluate((i) => go('oxOrd', i), id); await H.settle(page, 400);
     return page.evaluate(() => { const m = document.getElementById('main'); const st = [...m.querySelectorAll('[data-a=oxStat]')].map((b) => b.dataset.s + ':' + b.innerText.trim());
-      return { st, pay: !!m.querySelector('[data-a=oxPay]'), phone: /תשלום בטלפון/.test(m.innerText), paid: !!m.querySelector('[data-a=oxPaid]'), edit: !!m.querySelector('[data-a=oxEdit]'),
+      return { st, pay: !!m.querySelector('[data-a=oxPay]'), phone: /תשלום בטלפון/.test(m.innerText), paid: !!m.querySelector('[data-a=oxPaid]'), edit: !!m.querySelector('[data-a=oxEd1]'),
         unpay: !!m.querySelector('[data-a=oxUnpay]'), cancel: !!m.querySelector('[data-a=oxCancel]'), ccard: !!m.querySelector('#ocordcard'), shp: /נשלח בתאריך/.test(m.innerText), lock: /הסכום נעול/.test(m.innerText), ov: document.documentElement.scrollWidth - innerWidth }; }); };
 
   for (const who of ['w', 'm']) {

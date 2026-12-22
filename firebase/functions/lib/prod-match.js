@@ -124,7 +124,7 @@ function search(idx, text, opt) {
   if (!idx || !Array.isArray(idx.P)) return [];
   const raw = String(text == null ? '' : text).trim();
   const R = new Map();
-  const hit = (i, s, k, n, h) => { const r = R.get(i); const hh = Math.max(r ? r.h : 0, h == null ? 1 : h); if (!r || s > r.s) R.set(i, { i, s, k, n, h: hh }); else r.h = hh; };
+  const hit = (i, s, k, n, h, f) => { const r = R.get(i); const hh = Math.max(r ? r.h : 0, h == null ? 1 : h), ff = !!(r && r.f) || f !== false; if (!r || s > r.s) R.set(i, { i, s, k, n, h: hh, f: ff }); else { r.h = hh; r.f = ff; } };
   if (raw && !/\s/.test(raw)) {
     for (const i of idx.bc.get(raw.toLowerCase()) || []) hit(i, W.code, 'bc', raw);
     const s = norm(raw).replace(/\s+/g, '');
@@ -136,25 +136,27 @@ function search(idx, text, opt) {
     const S = Q.map((q) => { const a = new Float32Array(idx.V.length); for (let v = 0; v < idx.V.length; v++) a[v] = tokScore(q, idx.V[v]); return a; });
     for (let i = 0; i < idx.P.length; i++) {
       for (const nm of idx.P[i].names) {
-        let sq = 0, pc = 0;
-        for (const a of S) { let b = 0; for (const v of nm.ids) if (a[v] > b) b = a[v]; sq += b; }
+        let sq = 0, pc = 0, all = true; // all = כל מילות החיפוש נמצאו בשם
+        for (const a of S) { let b = 0; for (const v of nm.ids) if (a[v] > b) b = a[v]; sq += b; if (b < W.contain) all = false; }
         for (const v of nm.ids) { let b = 0; for (const a of S) if (a[v] > b) b = a[v]; if (b >= W.contain) pc++; }
         const s = W.q * (sq / S.length) + W.p * (pc / nm.ids.length);
         let h0 = 0; for (const v of nm.ids) if (S[0][v] > h0) h0 = S[0][v]; // התאמת המילה הראשונה (סוג המוצר) – ל-o.priHead
-        if (s >= min) hit(i, s, nm.k, nm.n, h0);
+        if (s >= min) hit(i, s, nm.k, nm.n, h0, all);
       }
     }
   }
   // o.priHead (רשות): העדיפות חלה רק על מוצר שבשמו מופיעה המילה הראשונה בחיפוש ("מזלגות לבנות" – לא "כפות לבנות").
+  // 22.12.2026: עם o.pri – מוצר שכל מילות החיפוש נמצאות בשמו קודם לכל מי שחסרה בו מילה ("צלחות פרח": היו מוצגות רק צלחות אחרות שהלקוח קנה)
   // o.pri(p) (רשות): מספר, גבוה = קודם. נקרא פעם אחת לכל תוצאה; שגיאה או ערך לא מספרי = 0
   const pf = typeof o.pri === 'function' ? o.pri : null;
   const out = [...R.values()].map((r) => {
     const x = idx.P[r.i]; let pr = 0;
     if (pf && !(o.priHead && r.h < W.contain)) { try { const v = pf(x.p); pr = typeof v === 'number' && isFinite(v) ? v : 0; } catch (e) { pr = 0; } }
-    return { id: x.id, p: x.p, s: Math.round(r.s * 1000) / 1000, k: r.k, n: r.n, b: bt.has(x.id), pr };
+    return { id: x.id, p: x.p, s: Math.round(r.s * 1000) / 1000, k: r.k, n: r.n, b: bt.has(x.id), pr, f: pf && r.f ? 1 : 0 };
   });
-  out.sort((a, b) => ((b.s >= W.code) - (a.s >= W.code)) || (b.pr - a.pr) || (b.b - a.b) || (b.s - a.s) || String(a.p.name).localeCompare(String(b.p.name), 'he'));
+  out.sort((a, b) => ((b.s >= W.code) - (a.s >= W.code)) || (b.f - a.f) || (b.pr - a.pr) || (b.b - a.b) || (b.s - a.s) || String(a.p.name).localeCompare(String(b.p.name), 'he'));
   if (pf) for (const r of out) delete r.pr;
+  for (const r of out) delete r.f;
   return out.slice(0, limit);
 }
 // ---------- כמות בשורה ----------

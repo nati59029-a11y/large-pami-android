@@ -25,6 +25,7 @@ async function open(browser, www, calls) {
     if (/:runQuery$/.test(u.pathname)) { let c = ''; try { c = JSON.parse(body).structuredQuery.from[0].collectionId; } catch (e) { /* */ }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(c === 'ord' ? ORD : c === 'prod' ? PROD : [{ readTime: '2026-11-12T09:00:00Z' }]) }); }
     if (/\/ordcfg\/main$/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x', fields: {} }) });
+    if (/\/ord\/o3$/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc('ord/o3', { no: N(3), br: S('br1'), status: S('new'), vm: S('ex'), custId: S('cW'), upd: N(1), items: A([M({ pid: S('pN'), n: S('מים'), qty: N(12), price: N(10), nc: B(true) })]) }).document) });
     if (/\/ord\/o2\/log/.test(u.pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ documents: [] }) });
     return route.fallback();
   });
@@ -81,12 +82,12 @@ async function open(browser, www, calls) {
   const card = await page.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' '));
   check('7 כרטיס הזמנה: "2 × קרטון (6 מארזים) · ₪5.00 למארז", סה"כ שורה 60', /2 × קרטון \(6 מארזים\)/.test(card) && /למארז/.test(card) && /60\.00/.test(card), card.slice(0, 400));
   await shot(page, '02-כרטיס-הזמנה');
-  await page.evaluate(() => ACT.oxEdit({ dataset: { id: 'o2' } })); await H.settle(page, 400);
-  const ed = await page.evaluate(() => ({ t: document.getElementById('dlg').innerText.replace(/\s+/g, ' '), q: document.querySelector('#dlg input[name=q0]').value }));
+  await page.evaluate(() => ACT.oxEd1({ dataset: { id: 'o2', n: '0' } })); await H.settle(page, 400);
+  const ed = await page.evaluate(() => ({ t: document.getElementById('dlg').innerText.replace(/\s+/g, ' '), q: document.querySelector('#dlg input[name=q]').value }));
   check('8 עריכה: כמות בקרטונים (2) עם תגית', ed.q === '2' && /קרטון \(6 מארזים\)/.test(ed.t) && /מחיר למארז/.test(ed.t), ed);
   await shot(page, '03-עריכה');
-  await page.fill('#dlg input[name=q0]', '3');
-  calls.length = 0; await page.click('#dlg form[data-f=oxEdF] button:not([type=button])'); await H.settle(page, 1200);
+  await page.fill('#dlg input[name=q]', '3');
+  calls.length = 0; await page.click('#dlg form[data-f=oxEd1F] button:not([type=button])'); await H.settle(page, 1200);
   const up = calls.find((x) => x.n === 'updateOrder');
   check('9 עריכה ל-3 קרטונים → updateOrder עם 18 מארזים; הלחם נשאר 1', up && up.d.items[0].qty === 18 && up.d.items[1].qty === 1, up && up.d);
   // חזרה ללקוח רגיל – השורות חוזרות לרגילות
@@ -148,13 +149,22 @@ async function open(browser, www, calls) {
   check('24 מסך הכרטיס: סכום ההזמנה 84', /84\.00/.test(cst), cst.slice(0, 300));
   // ליקויים 5, 7: עריכת הזמנה של סיטונאי – מוצר בלי כמות בקרטון נוסף במחיר סיטונאי; כשל בטעינת המחיר – הודעה, בלי שינוי
   const eS = () => page.evaluate(() => __ox.ed.items.map((i) => [i.pid, i.qty, +i.price, i.ct, i.nc]));
-  await page.evaluate(() => { const B = window.__obBiz.B; B.wp = {}; B.wpAll = 0; go('oxOrd', 'o3'); }); await H.settle(page, 600); await page.evaluate(() => ACT.oxEdit({ dataset: { id: 'o3' } })); await H.settle(page, 300);
+  await page.evaluate(() => { const B = window.__obBiz.B; B.wp = {}; B.wpAll = 0; go('oxOrd', 'o3'); }); await H.settle(page, 600); await page.evaluate(() => ACT.oxEd1({ dataset: { id: 'o3', n: '0' } })); await H.settle(page, 300);
   calls.failWs = 1; await page.evaluate(() => ACT.oxEdCt({ dataset: { n: '0', v: 'ct' } })); await H.settle(page, 500); const e1 = await eS(), eT = await page.evaluate(() => document.body.innerText);
   check('25 עריכה: מחיר סיטונאי לא נטען – הודעה, והשורה נשארת "ללא קרטון" ב-10', JSON.stringify(e1) === '[["pN","5",10,0,true]]' && /מחיר הסיטונאי לא נטען/.test(eT), e1);
-  const e0 = await page.evaluate(async () => { const o = __ox.L.find((x) => x.id === 'o3'), k = o.items; o.items = [{ pid: 'pN', n: 'מים', qty: 24, price: 7 }, { pid: 'pN', n: 'מים', qty: 7, price: 7 }]; ACT.oxEdit({ dataset: { id: 'o3' } }); const r = __ox.ed.items.map((i) => [i.qty, i.ct, i.nc]); o.items = k; ACT.oxEdit({ dataset: { id: 'o3' } }); return r; });
+  const e0 = await page.evaluate(async () => { const o = __ox.L.find((x) => x.id === 'o3'), k = o.items; o.items = [{ pid: 'pN', n: 'מים', qty: 24, price: 7 }, { pid: 'pN', n: 'מים', qty: 7, price: 7 }]; ACT.oxEd1({ dataset: { id: 'o3', n: '0' } }); const r = __ox.ed.items.map((i) => [i.qty, i.ct, i.nc]); o.items = k; ACT.oxEd1({ dataset: { id: 'o3', n: '0' } }); return r; });
   check('27 עריכת הזמנה ישנה: 24 מארזים = 2 קרטונים; 7 מארזים = "ללא קרטון"', JSON.stringify(e0) === '[["2",12,false],["7",0,true]]', e0);
-  calls.failWs = 0; await page.evaluate(() => { __ox.P.find((p) => p.id === 'pR').price = 23.6; return ACT.oxEdAdd({ dataset: { p: 'pR' } }); }); await H.settle(page, 400); await page.evaluate(() => ACT.oxEdCt({ dataset: { n: '0', v: 'ct' } })); await H.settle(page, 400); const e2 = await eS();
-  check('26 עריכה: מוצר בלי כמות בקרטון נוסף במחיר סיטונאי 10 (לא מחיר חנות 20); מעבר לקרטון – מחיר סיטונאי 7', e2[0][2] === 7 && e2[0][3] === 12 && e2[1][0] === 'pR' && e2[1][2] === 10, e2);
+  calls.failWs = 0; await page.fill('#dlg input[name=q]', '4'); await page.click('#dlg [data-a=oxEdCt][data-v=ct]'); await H.settle(page, 500); const e2 = await eS(); await shot(page, '06-עריכת-צורה');
+  check('26 עריכה: מעבר לקרטון בלחיצה – מחיר סיטונאי 7, והכמות שהוקלדה נשמרת', JSON.stringify(e2[0]) === '["pN","4",7,12,false]' && await page.inputValue('#dlg input[name=p]') === '7' && await page.inputValue('#dlg input[name=q]') === '4', e2);
+  await page.evaluate(() => { closeDlg(); __ox.P.find((p) => p.id === 'pR').price = 23.6; ACT.oxEdNew({ dataset: { id: 'o3' } }); return ACT.oxEdAdd({ dataset: { p: 'pR' } }); }); await H.settle(page, 400); const e3 = await eS();
+  check('26א הוספת מוצר בלי כמות בקרטון – מחיר סיטונאי 10 (לא מחיר חנות 20)', e3[1][0] === 'pR' && e3[1][2] === 10 && e3[1][3] === 0, e3);
+  // 22.12.2026: שילוב עם ox-offline.js – שינוי צורה בלבד (אותה כמות: 12 מארזים → קרטון אחד) בלי אינטרנט: מוצג, ולא נזרק בשליחה כ"אין שינוי"
+  await page.evaluate(() => { closeDlg(); const o = __ox.L0.find((x) => x.id === 'o3'); o.items = [{ pid: 'pN', n: 'מים', qty: 12, price: 10, nc: true }]; OXQ.show(); }); calls.length = 0; await ctx.setOffline(true);
+  await page.evaluate(() => ACT.oxEd1({ dataset: { id: 'o3', n: '0' } })); await page.click('#dlg [data-a=oxEdCt][data-v=ct]'); await H.settle(page, 400); await page.fill('#dlg input[name=q]', '1'); await page.click('#dlg form button:not([type=button])'); await H.settle(page, 500);
+  const q1 = await page.evaluate(() => ({ L: OXQ.q().L.map((o) => o.d.items), o: __ox.L.find((x) => x.id === 'o3').items, t: document.getElementById('main').innerText.replace(/\s+/g, ' ') }));
+  check('28 בלי אינטרנט: מעבר לקרטון נשמר בתור (nc:false, 12, בלי מחיר – השרת קובע) ומוצג "1 × קרטון"', q1.L.length === 1 && q1.L[0][0].nc === false && q1.L[0][0].qty === 12 && q1.L[0][0].price === undefined && q1.o[0].ct === 12 && !q1.o[0].nc && /1 × קרטון \(12/.test(q1.t), q1);
+  await ctx.setOffline(false); await page.evaluate(() => OXQ.flush()); await H.settle(page, 1500); const uo = calls.find((x) => x.n === 'updateOrder');
+  check('29 החיבור חזר: שינוי הצורה נשלח לשרת, והתור התרוקן', uo && uo.d.items[0].nc === false && uo.d.items[0].qty === 12 && await page.evaluate(() => OXQ.q().L.length === 0), { uo: uo && uo.d, q: await page.evaluate(() => OXQ.q().L) });
   check('11 בלי שגיאות JS', page.__errors.length === 0, page.__errors);
   await ctx.close(); await browser.close();
   if (outFile) fs.writeFileSync(outFile, JSON.stringify({ out }, null, 1));
