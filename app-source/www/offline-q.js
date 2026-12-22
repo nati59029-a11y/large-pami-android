@@ -127,12 +127,12 @@ ACT.oqNow=async()=>{if(off())return toast('אין חיבור לאינטרנט. '
 /* חוסר עם יותר משינוי מצב אחד (כל אחד נבנה על ההיסטוריה שבשרת) או החלפת תמונה – נשלח רק מהמסך */
 const natOk=it=>!it.S.some(s=>s.m==='DELETE')&&!(it.c==='hsr'&&it.S.filter(s=>s.f.h).length>1);
 const sigOf=it=>it.S.map(s=>s.k).join('.');
-LPS.ext={items:()=>mine().filter(natOk).map(it=>({id:'oq-'+it.c+'-'+it.id,q:'oq',r:it,sig:sigOf(it),make:async()=>{const L=[];for(const s of it.S){let p=pathOf(it,s);
+LPS.exts.push({re:/^oq-/,items:()=>mine().filter(natOk).map(it=>({id:'oq-'+it.c+'-'+it.id,q:'oq',r:it,sig:sigOf(it),make:async()=>{const L=[];for(const s of it.S){let p=pathOf(it,s);
    if(it.c==='hsr'&&!s.s&&s.m==='PATCH'&&!it.sent&&it.S[0]===s&&it.b&&it.b.updateTime)p=p.replace('currentDocument.exists=true','currentDocument.updateTime='+encodeURIComponent(it.b.updateTime));
    L.push([s.m,'T'+(s.s&&s.m==='POST'?'U':''),FSB()+p,JSON.stringify({fields:await full(it,s,null)})])}return L}})),
  /* מה אנדרואיד כבר שלח מהפריט: d.sig = הצעדים שנמסרו, d.step = כמה מהם נשלחו */
  got:d=>{const m=/^oq-(tasks|ptk|hsr)-(.+)$/.exec(d.id);if(!m||d.uid!==SY.uid)return 0;const it=get(m[1],m[2]);if(!it)return 0;const K=String(d.sig||'').split('.'),S=new Set(d.st==='done'?K:K.slice(0,+d.step||0));
-  const go=it.S.filter(s=>S.has(s.k));if(!go.length)return 0;it.S=it.S.filter(s=>!S.has(s.k));it.sent=1;put(it);dropF(go);if(d.st==='done')setTimeout(refresh,100);return go.length}};
+  const go=it.S.filter(s=>S.has(s.k));if(!go.length)return 0;it.S=it.S.filter(s=>!S.has(s.k));it.sent=1;put(it);dropF(go);if(d.st==='done')setTimeout(refresh,100);return go.length}});
 
 /* ---------- תצוגה ומתי ---------- */
 const bar=c=>{const L=mine().filter(x=>c.includes(x.c));return L.length?`<div class="card" id="oqbar" role="status" style="border-color:var(--acc);margin-bottom:10px"><b>${L.length>1?L.length+' פריטים ממתינים':'פריט אחד ממתין'} לשליחה</b><p class="note" style="margin:4px 0 0">${L.slice(0,4).map(x=>esc(x.nm.slice(0,40))).join(' · ')}${L.length>4?' ועוד':''}</p><p class="note" style="margin:4px 0 8px">${LPS.note()}</p><button type="button" class="btn g s" data-a="oqNow">נסה לשלוח עכשיו</button></div>`:''};

@@ -50,7 +50,7 @@ function items(){const L=[];if(!SY.uid||!SY.refresh||SY.mg)return L;
  if(fbRole()&&bzF('feedback'))for(const r of FBL.out)L.push({id:'fb-'+r.id,q:'fb',r,sig:hash(JSON.stringify([r.f,r.by,r.at,r.st||'ok',r.upd||0,r.man||0])),make:()=>mkFb(r)});
  if(isW()){for(const it of obGet())L.push({id:'ob-'+it.id,q:'ob',r:it,sig:hash(JSON.stringify([it.created,it.data])),make:()=>mkOb(it)});
   for(const it of mqL())L.push({id:'mq-'+it.id,q:'mq',r:it,sig:it.id,make:()=>mkMq(it)})}
- if(window.LPS&&LPS.ext)L.push(...LPS.ext.items());
+ if(window.LPS)LPS.exts.forEach(x=>L.push(...x.items()));
  return L.filter(x=>/^[A-Za-z0-9_-]{1,118}$/.test(x.id))}
 async function mkFb(r){
  if(r.upd)return[['PATCH','',FSB()+'/fb/'+r.id+'?updateMask.fieldPaths=data&updateMask.fieldPaths=st',J({data:sv(fbRecJ(r)),st:sv('ok')})]];
@@ -80,9 +80,9 @@ function hand(){const P=plug();if(!P)return Promise.resolve();if(S0.h){S0.ag=1;r
   if(!q.size&&!N.size)S0.had=0;S0.bad=0})().catch(()=>{/* התור עצמו שמור; המסכים ישלחו גם ברקע */S0.bad=1}).then(()=>{S0.h=null;if(S0.ag){S0.ag=0;later()}});return S0.h}
 /* מה אנדרואיד כבר שלח – יוצא מהתור */
 function sync(){const P=plug();if(!P)return Promise.resolve(0);if(S0.sy)return S0.sy;
- S0.sy=(async()=>{const A=await list(P);let on=0;/* משימות וחוסרים (offline-q.js): גם פריט שנשלח רק בחלקו */if(LPS.ext)A.forEach(x=>{if(/^oq-/.test(x.id)&&(x.st==='done'||x.step>0))on+=LPS.ext.got(x)});
-  const D=A.filter(x=>x.st==='done');if(!D.length)return on;const M=new Map(items().map(x=>[x.id,x]));let n=D.some(d=>/^oq-/.test(d.id))&&on?1:0,co=0;
-  for(const d of D){const x=M.get(d.id);if(!x||x.q==='oq'||d.uid!==SY.uid)continue;
+ S0.sy=(async()=>{const A=await list(P);let on=0;/* משימות וחוסרים (offline-q.js): גם פריט שנשלח רק בחלקו */A.forEach(x=>{const h=LPS.exts.find(z=>z.re.test(x.id));if(h&&(x.st==='done'||x.step>0))on+=h.got(x)});
+  const D=A.filter(x=>x.st==='done');if(!D.length)return on;const M=new Map(items().map(x=>[x.id,x]));let n=D.some(d=>/^[oc]q-/.test(d.id))&&on?1:0,co=0;
+  for(const d of D){const x=M.get(d.id);if(!x||x.q==='oq'||x.q==='cq'||d.uid!==SY.uid)continue;
    if(x.q==='mq'){const m=/^id ([A-Za-z0-9_-]{1,80})$/.exec(d.msg||'');mqSent(x.r,m?m[1]:x.r.id);n++;continue}
    if(x.sig!==d.sig)continue;/* הפריט השתנה אחרי ההעברה – נשלח שוב */
    if(x.q==='fb')fbSentOk(x.r);else{obSet(obGet().filter(o=>o.id!==x.r.id));if(/^soft 403/.test(d.msg||''))co=1}n++}
@@ -95,11 +95,11 @@ function out(){clearTimeout(S0.t);const P=plug();if(P)Promise.resolve(P.clear())
 /* ---------- מתי ---------- */
 let kb=0;
 async function kick(){if(kb||document.hidden||!SY.uid||SY.mg||navigator.onLine===false)return;kb=1;
- try{await sync();const a=isW()?obGet().length+mqL().length:0;if(FBL.out.length)await fbPush();if(isW()){if(obGet().length)await flush();await mqPush();if(window.OQ)await OQ.flush();if(a!==obGet().length+mqL().length)redraw()}else if(window.OQ)await OQ.flush();if(window.OQ)OQ.notes()}catch(e){}finally{kb=0}}
+ try{await sync();const a=isW()?obGet().length+mqL().length:0;if(FBL.out.length)await fbPush();if(isW()){if(obGet().length)await flush();await mqPush();if(window.OQ)await OQ.flush();if(window.CQ)await CQ.flush();if(a!==obGet().length+mqL().length)redraw()}else{if(window.OQ)await OQ.flush();if(window.CQ)await CQ.flush()}if(window.OQ)OQ.notes()}catch(e){}finally{kb=0}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hand();else setTimeout(kick,300)});
 window.addEventListener('online',()=>setTimeout(kick,300));
-setInterval(()=>{if(FBL.out.length||(window.OQ&&OQ.n())||(isW()&&(obGet().length||mqL().length)))kick()},60000);
+setInterval(()=>{if(FBL.out.length||(window.OQ&&OQ.n())||(window.CQ&&CQ.n())||(isW()&&(obGet().length||mqL().length)))kick()},60000);
 setTimeout(()=>{S0.had=1;kick().then(later);if(navigator.onLine===false)later()},3500);
 {const P=plug();if(P&&P.addListener)try{P.addListener('sent',()=>{sync()})}catch(e){}}
-window.LPS={bg,note,card,later,hand,sync,out,kick,mqAdd,mqPush,mqN:()=>mqL().length};
+window.LPS={exts:[],bg,note,card,later,hand,sync,out,kick,mqAdd,mqPush,mqN:()=>mqL().length};
 })();
