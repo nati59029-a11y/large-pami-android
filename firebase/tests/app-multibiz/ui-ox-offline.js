@@ -93,8 +93,8 @@ const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t
   const s2 = await pg.evaluate(() => ({ sc: window.__ox.sc, off: window.__ox.off }));
   CALLS.length = 0; await click('[data-a=oxEd1]'); const o2 = await pg.evaluate(() => document.getElementById('dlg').open); await pg.evaluate(() => closeDlg());
   check('2 בלי חיבור, מהעותק השמור: "עריכה" נפתחת מיד', s2.sc === 1 && o2, { s2, o2 });
-  await pg.evaluate(() => ACT.oxPaid(document.querySelector('[data-a=oxPaid]') || { dataset: { id: 'o1' } })); const t2 = await toasts();
-  check('2א תשלום בלי חיבור – הודעה ברורה ולא "מעדכן מהשרת"', /רק עם אינטרנט/.test(t2) && !(await pg.evaluate(() => document.getElementById('dlg').open)), t2);
+  await pg.evaluate(() => ACT.oxPay(document.querySelector('[data-a=oxPay]') || { dataset: { id: 'o1' } })); const t2 = await toasts();
+  check('2א תשלום בקישור בלי חיבור – הודעה ברורה ולא "מעדכן מהשרת"', /רק עם אינטרנט/.test(t2) && !(await pg.evaluate(() => document.getElementById('dlg').open)), t2);
   await net(true); const f2 = await waitFor(() => pg.evaluate(() => !window.__ox.sc), 6000);
   check('2ב החיבור חזר – ההזמנות מתרעננות לבד בלי לצאת מהמסך', f2);
 
