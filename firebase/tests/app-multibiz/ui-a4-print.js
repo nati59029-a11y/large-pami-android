@@ -61,6 +61,7 @@ async function routes(page, who) {
       B.printed.push({ id, name: u.searchParams.get('name'), size: buf.length, w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), overlap: busy, p: u.searchParams.get('p'), buf }); B.hj[id] = { state: 'printing' };
       return JS({ ok: true, job: id, printer: 'EPSON L130 Series', pages: 1 });
     }
+    if (u.pathname === '/reset') { B.rst = (B.rst || []).concat(u.searchParams.get('p')); if (B.rsE) return JS({ ok: false, err: B.rsE }); for (const k in B.hj) if (B.hj[k].state === 'waiting') B.hj[k] = { state: 'done' }; return JS({ ok: true }); }
     let mm = /^\/job\/([0-9a-f]{18})\/cancel$/.exec(u.pathname); if (mm) { B.hj[mm[1]] = { state: 'err', code: 'canceled' }; return JS(Object.assign({ ok: true }, B.hj[mm[1]])); }
     mm = /^\/job\/([0-9a-f]{18})$/.exec(u.pathname);
     if (mm && B.hj[mm[1]]) { const x = B.hj[mm[1]]; return JS({ ok: true, id: mm[1], state: x.state, code: x.state === 'done' ? 'done' : x.code || 'printing', printer: 'EPSON L130 Series', pages: 1 }); }
@@ -110,15 +111,24 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   const n0 = B.printed.length;
   await ph.evaluate(() => { A4P.S.F = []; shAdd('p2', { kind: 'A', title: "מבצע בלארג'!", n: 'צלחות פלסטיק גדולות', d: '50 יחידות', k: 2, tot: '19.90', unit: '12.5', reg: '12.5', vf: '2026-12-31' }, 0); shAdd('p2', { kind: 'B', n: 'כוסות', d: '', now: 9.9, reg: 14, vf: '' }, 1); ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph);
   check('5 דף מבצעים יצא לסמסונג', await until(() => B.printed.length === n0 + 1, 30000)); if (shots && B.printed[n0]) fs.writeFileSync(path.join(shots, 'promo.png'), B.printed[n0].buf);
-  const ink = await ph.evaluate(async () => { const f = async (bw) => { const im = new Image(); im.src = (await shJpegs('p2', 4, .9, 0, bw))[0]; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) k++; return k / (d.length / 4); }; return [await f(0), await f(1)]; });
-  check('5 העיצוב החדש חוסך טונר; העיצוב הרגיל לא השתנה בשאר המקומות', ink[1] < ink[0] * 0.75, ink);
+  // 23.12.2026: העיצוב המקורי (מסגרת וכותרת שחורות) – הדף המודפס זהה לתצוגה
+  const ink = async (b64) => ph.evaluate(async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = 400; c.height = 566; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 400, 566); const d = g.getImageData(0, 0, 400, 566).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) k++; return k / (d.length / 4); }, b64);
+  const ia = await ink('data:image/png;base64,' + B.printed[n0].buf.toString('base64')), ib = await ink(await ph.evaluate(async () => (await shJpegs('p2', 8))[0]));
+  check('5 הדף המודפס באותו עיצוב כמו בתצוגה', Math.abs(ia - ib) < 0.01, [ia, ib]);
   // חסר נייר → הודעה בשני הצדדים, ואז ממשיך
   await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000); auto = false; await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 2, 30000);
   const jid = B.printed[n0 + 1] && B.printed[n0 + 1].id; B.hj[jid] = { state: 'waiting', code: 'paper-out' };
   check('6 חסר נייר – הודעה בטאבלט ובמחשב', await until(async () => /חסר נייר/.test(await txt(ph, '#a4Bn')) && /חסר נייר/.test(await txt(st, '#a4Ov')), 30000)); await shot(st, 'a4-4-paper.png');
   B.hj[jid] = { state: 'done' }; check('6 אחרי שמכניסים נייר – הודפס', await until(async () => !/חסר נייר/.test(await txt(st, '#a4Ov')) && Object.values(B.q).every((x) => x.st === 'done'), 30000), Object.values(B.q).map((x) => x.st));
+  // 23.12.2026: Windows נתקע על "חסר נייר" – "מילאתי נייר – המשך"
+  const stuck = async () => { const n = B.printed.length; await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n + 1, 30000); const k = B.printed[n].id; B.hj[k] = { state: 'waiting', code: 'paper-out' }; await until(async () => /מילאתי נייר/.test(await txt(ph, '#a4Bn')) && /מילאתי נייר/.test(await txt(st, '#a4Ov')), 30000); return k; };
+  let k6 = await stuck(); await shot(ph, 'a4-9-kick.png'); check('13 לפני הלחיצה – אין איפוס', !B.rst);
+  await ph.click('#a4Bn [data-a=a4Kick]'); check('13 מהטאבלט: איפוס של סמסונג, וההדפסה ממשיכה', await until(() => (B.rst || []).length === 1 && B.hj[k6].state === 'done', 40000) && /M382/.test(B.rst[0]), B.rst);
+  check('13 הבקשה נסגרה בלי להדפיס', await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000), Object.values(B.q).map((x) => x.nm + ':' + x.st)); const nk = B.printed.length;
+  B.rsE = 'no-task'; k6 = await stuck(); await st.click('#a4Ov [data-a=a4KickL]'); check('13 מהמחשב, בלי רכיב האיפוס – הוראה להפעיל מחדש את המחשב', await until(async () => /להפעיל מחדש את המחשב/.test(await txt(st, '#a4Ov')) && /להפעיל מחדש את המחשב/.test(await txt(ph, '#a4Bn')), 40000), await txt(ph, '#a4Bn')); check('13 בלי הדפסה כפולה', B.printed.length === nk + 1);
+  B.hj[k6] = { state: 'done' }; B.rsE = ''; await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000);
   // ביטול באמצע
-  await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 3, 30000); const j3 = B.printed[n0 + 2].id;
+  await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 5, 30000); const j3 = B.printed[n0 + 4].id;
   await ph.evaluate((id) => { ACT.a4Cx({ dataset: { v: id } }); ACT.a4Cx({ dataset: { v: id } }); }, Object.keys(B.q).find((k) => B.q[k].st === 'taken'));
   check('7 ביטול מהטאבלט – נמחק מתור Windows', await until(() => B.hj[j3].state === 'err' && B.hj[j3].code === 'canceled', 30000), B.hj[j3]);
   // 23.12.2026: כמה עותקים – חצים והקלדה, ביטול לא מדפיס

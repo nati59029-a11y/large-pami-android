@@ -3,6 +3,12 @@
 const { describe, it } = require('node:test'); const assert = require('node:assert/strict'); const path = require('path');
 const Q = require(path.join(__dirname, '../../app-source/www/a4-print.js'));
 describe('a4-print', () => {
+  it('תוכנת ההדפסה במחשב: pc/edb-helper.json מעודכן, והגרסה באפליקציה זהה', () => {
+    const fs = require('fs'), crypto = require('crypto'), r = path.join(__dirname, '../..'), J = JSON.parse(fs.readFileSync(r + '/app-source/www/pc/edb-helper.json', 'utf8')); assert.equal(J.v, Q.HV);
+    const crlf = (t) => Buffer.from(t.replace(/\r?\n/g, '\r\n'));
+    for (const f of J.files) { const b = Buffer.from(f.b64, 'base64'); assert.equal(crypto.createHash('sha256').update(b).digest('hex'), f.sha256); assert.ok(b.equals(crlf(fs.readFileSync(r + '/tools/edb-helper/' + f.name, 'latin1'))), f.name + ' – להריץ scripts/build-pc-helper.py'); }
+    assert.ok(Buffer.from(J.setup, 'base64').equals(crlf(fs.readFileSync(r + '/tools/edb-helper/setup.bat', 'latin1'))));
+  });
   it('הנחת עמוד: A4 מדויק, לרוחב מסתובב, קובץ מהמכשיר בתוך שוליים', () => {
     assert.deepEqual(Q.place(210, 297, false), { rot: false, w: 210, h: 297, x: 0, y: 0 });
     const a = Q.place(842, 595, false); assert.equal(a.rot, true); assert.ok(Math.abs(a.h - 297) < 0.5);
