@@ -31,6 +31,7 @@ async function fields(id, token, list) { const o = {}; for (const f of list) { c
   const s = await get(APP + '/subscriptions', at); out.appSubs = s.err ? s : (s.data || []).filter((x) => x.object !== 'user').map((x) => [x.active, x.callback_url, (x.fields || []).map((f) => f.name + ':' + f.version)]);
   const sa = await get(WB + '/subscribed_apps', at); out.wabaApps = sa.err ? sa : (sa.data || []).map((x) => ({ ours: (x.whatsapp_business_api_data || {}).id === APP }));
   out.phone = await fields(N, at, ['status', 'platform_type', 'health_status']);
+  out.excl = process.env.EXCL; out.probe = process.env.PROBE; out.logs2 = process.env.LOGS2;
   out.logs = (process.env.LOGS || '').split('\n').slice(0, 60);
   const k = crypto.randomBytes(32), iv = crypto.randomBytes(12), ci = crypto.createCipheriv('aes-256-gcm', k, iv);
   const e = Buffer.concat([ci.update(JSON.stringify(clean(out))), ci.final(), ci.getAuthTag()]);
