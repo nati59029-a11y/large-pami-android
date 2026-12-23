@@ -423,7 +423,7 @@ function pdfPages(g){const W=1240,H=1754,M=90,LH=60,out=[];let c,x,y;
 ACT.hsPdf=async el=>{const g=HS.G[el.dataset.id],k=el.dataset.k;if(!g||!idOk(g.id))return;const ns=noSend(g);if(ns)return toast(ns);if(!g.L.length&&!g.O.length)return toast('אין פריטים לספק הזה');
  toast('מכין קובץ…');
  try{const pdf=await mkScanPdf(pdfPages(g)),name='LargePami_order_'+new Date().toISOString().slice(0,10)+'.pdf',Cp=window.Capacitor,nat=Cp&&Cp.isNativePlatform&&Cp.isNativePlatform();
-  if(k==='print'){if(nat&&Cp.Plugins.PdfPrint){let s='';for(let i=0;i<pdf.length;i+=8192)s+=String.fromCharCode.apply(null,pdf.subarray(i,i+8192));await Cp.Plugins.PdfPrint.print({name,data:btoa(s)})}else window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}
+  if(k==='print'){const oth=async()=>{if(nat&&Cp.Plugins.PdfPrint){let s='';for(let i=0;i<pdf.length;i+=8192)s+=String.fromCharCode.apply(null,pdf.subarray(i,i+8192));await Cp.Plugins.PdfPrint.print({name,data:btoa(s)})}else window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')};if(!(window.A4P&&await A4P.go({name:'רשימת הזמנה – '+g.name,pdf:async()=>pdf,other:oth})))await oth()}
   else await outSave({name,data:pdf,mime:'application/pdf'},'share')}
  catch(e){toast('הקובץ לא נוצר: '+(e&&e.message||e))}};
 

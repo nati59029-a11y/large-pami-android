@@ -20,7 +20,8 @@ async function get1(p){try{const d=await fsx(p);return d?dec(d):null}catch(e){if
 const R={cfg:undefined,cb:0,c:{},just:'',busy:0};
 const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest('#main'))};
 const redraw=v=>{if(cur().v===v&&!typing()&&!document.querySelector('#dlg[open]'))rerender()};
-function cfgL(force){if(R.cfg!==undefined&&!force)return Promise.resolve(R.cfg);if(!R.cb)R.cb=get1('/arcfg/main').then(c=>{R.cfg=c||{}},()=>{R.cfg=R.cfg||{}}).then(()=>{R.cb=0;return R.cfg});return R.cb}
+window.addEventListener('online',()=>{if(R.off)setTimeout(()=>cfgL(true),500)});
+function cfgL(force){if(R.cfg!==undefined&&!force)return Promise.resolve(R.cfg);if(!R.cb)R.cb=get1('/arcfg/main').then(c=>{R.cfg=c||{};R.off=0;try{DC.sput('arcfgx',{c:R.cfg})}catch(e){}},e=>/* 22.12.2026: בלי אינטרנט – ההגדרה האחרונה שנשמרה (כדי שאפשר יהיה לבקש הפקת חשבונית); נטענת שוב כשהחיבור חוזר */e&&e.offline&&!R.cfg?new Promise(z=>{R.off=1;const t=setTimeout(z,1200);DC.sfill('arcfgx',v=>{if(v&&v.c&&!R.cfg)R.cfg=v.c;clearTimeout(t);z()},1)}).then(()=>{R.cfg=R.cfg||{}}):(R.cfg=R.cfg||{})).then(()=>{R.cb=0;return R.cfg});return R.cb}
 async function custL(id,force){if(!id)return null;if(!force&&R.c[id]!==undefined)return R.c[id];try{R.c[id]=await get1('/cust/'+id)}catch(e){R.c[id]=null}return R.c[id]}
 const WHY={'no-tpl':'אין תבנית ווטסאפ מאושרת (הגדרות)','stopped':'"עצור הכל" פעיל','limit':'הגעתם למכסת ההודעות היומית','no-wa':'ווטסאפ העסקי לא מחובר','bad-to':'מספר או כתובת לא תקינים','no-to':'אין ללקוח טלפון / מייל','no-secrets':'שליחת מייל לא מוגדרת בשרת','no-smtp':'שליחת מייל לא מוגדרת בשרת','rate':'הגעתם למכסת המיילים','send':'השליחה נכשלה','bad-link':'הקישור למסמך לא תקין','wa-rejected':'ווטסאפ דחה את ההודעה','wa-quota':'מכסת ווטסאפ'};
 const CHN={wa:'ווטסאפ',mail:'מייל'};

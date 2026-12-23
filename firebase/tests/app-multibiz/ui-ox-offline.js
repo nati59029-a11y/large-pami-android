@@ -8,7 +8,7 @@ const enc = (v) => v === null ? { nullValue: null } : typeof v === 'string' ? { 
 const encF = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, enc(v)]));
 const DOCS = 'projects/demo-largpeami/databases/(default)/documents/b/acme/';
 const docOf = (n, f) => ({ name: DOCS + n, fields: encF(f), createTime: 'x', updateTime: 'x' });
-let OFF = false, LOST = false, SEQ = 20, CLK = 5000; const CALLS = [], WHY = {};
+let INV = 100, PVX = 0; let OFF = false, LOST = false, SEQ = 20, CLK = 5000; const CALLS = [], WHY = {};
 const it = (pid, n, qty, price) => ({ pid, n, qty, price });
 const DB = {
   ord: {
@@ -27,6 +27,11 @@ function server(fn, d) {
   if (fn === 'getCosts') return { b: { result: { cost: { pA: 5 } } } };
   if (fn === 'saveCust') { const ex = Object.keys(DB.cust).find((k) => DB.cust[k].phone === d.cust.phone); const id = d.id || ex || 'cNew'; if (!d.id && !ex) DB.cust[id] = Object.assign({ name: [d.cust.fn, d.cust.ln].join(' ') }, d.cust); return { b: { result: { id } } }; }
   if (fn === 'createOrder') { const id = 'o' + d.reqId; if (!DB.ord[id]) { const o = DB.ord[id] = { no: ++SEQ, status: 'new', at: H.T0, upd: ++CLK, br: '_', vm: 'inc', vr: 18, net: 0, vat: 0, cust: d.cust, custId: d.custId || '', items: fill(d.items) }; tot(o); } const o = DB.ord[id]; return { b: { result: { id, no: o.no, total: o.total, gross: o.gross, warn: [] } } }; }
+  if (fn === 'saveProduct') { Object.assign(DB.prod[d.id], { name: d.name, price: d.price, on: d.on }); return { b: { result: { ok: true, id: d.id } } }; }
+  if (fn === 'cancelOrder') { const c = DB.ord[d.id]; if (c.inv) return err('locked', 'להזמנה יש חשבונית'); const dup = c.status === 'cancel'; c.status = 'cancel'; c.upd = ++CLK; return { b: { result: { ok: true, dup } } }; }
+  if (fn === 'arIssue') { const c = DB.ord[d.ord]; if (!c.inv) { c.inv = { id: 'd' + d.ord, no: ++INV, t: 'inv', draft: false }; c.upd = ++CLK; } return { b: { result: Object.assign({}, c.inv) } }; }
+  if (fn === 'orderInvPv') return { b: { result: { gross: Math.round((DB.ord[d.id].gross + PVX) * 100), lines: [], sig: 'a'.repeat(20) } } };
+  if (fn === 'orderPickFin') { const c = DB.ord[d.id]; c.inv = { id: 'd' + d.id, no: ++INV, t: 'inv', draft: false }; c.status = 'out'; c.upd = ++CLK; return { b: { result: { ok: true, ar: c.inv } } }; }
   const o = DB.ord[d.id]; if (['updateOrder', 'setOrderStatus', 'orderPick', 'orderPickOk'].includes(fn) && !o) return err('no-order', 'ההזמנה לא נמצאה');
   if (fn === 'updateOrder') { if (d.ver !== undefined && d.ver !== o.upd) return err('stale', 'ההזמנה השתנתה בינתיים'); o.items = fill(d.items); tot(o); o.upd = ++CLK; return { b: { result: { ok: true, total: o.total, gross: o.gross, warn: [] } } }; }
   if (fn === 'setOrderStatus') { o.status = d.status; o.upd = ++CLK; return { b: { result: { ok: true, status: d.status } } }; }
@@ -143,6 +148,30 @@ const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t
   check('7 דחייה מהשרת: הסיבה בכרטיס ההזמנה', await has(/המחיר מתחת למינימום/), await q());
   delete WHY.updateOrder; await click('[data-a=oxqGo]'); await waitFor(async () => (await q()).length === 0, 6000); check('7א "נסה שוב" שולח', DB.ord.o1.items[0].price === 1, DB.ord.o1.items);
 
+  // 9. 22.12.2026: ביטול, חשבונית, "טופל" ללקוח עסקי והסתרת מוצר – בלי חיבור
+  const od = (no, x) => Object.assign({ no, status: 'new', total: 11.8, gross: 11.8, net: 10, vat: 1.8, vm: 'inc', vr: 18, at: H.T0 - 5e5, upd: 100, br: '_', cust: { name: 'לקוח ' + no, phone: '0501234599' }, items: [it('pB', 'צלחות', 1, 11.8)] }, x);
+  Object.assign(DB.ord, { x1: od(41), x2: od(42, { status: 'wait_pay', shp: { at: 1 }, custId: 'c1' }), x3: od(43, { status: 'work', vm: 'ex', custId: 'c1', total: 10, items: [it('pB', 'צלחות', 1, 10)], pk: { st: 'ok', l: [{ i: 0, ok: true }], at: 1 } }), x4: od(44, { status: 'work', vm: 'ex', custId: 'c1', total: 10, items: [it('pB', 'צלחות', 1, 10)], pk: { st: 'ok', l: [{ i: 0, ok: true }], at: 1 } }), x5: od(45), x6: od(46) });
+  DB.arcfg = { main: { on: true } }; DB.prod.pB.price = 10; await sleep(600); await reload(); await goV('ox'); await waitFor(() => has(/#41/), 8000); await goV('oxOrd', 'x2'); await waitFor(() => has(/הפק חשבונית/)); await sleep(500);
+  await net(false); await reload(); await goV('ox'); await waitFor(() => has(/#41/), 8000); CALLS.length = 0;
+  const cancel = async (id) => { await goV('oxOrd', id); await sleep(250); await pg.evaluate((id) => { const b = document.createElement('button'); b.dataset.id = id; ACT.oxCancel(b); const F = document.querySelector('#dlg form[data-f=oxWhy]'); F.elements.r.value = 'הלקוח התחרט'; FRM.oxWhy(F); }, id); await sleep(400); };
+  await cancel('x1'); check('9 ביטול הזמנה בלי חיבור נשמר ומוצג', (await q()).some((o) => o.n === 'cancelOrder') && await has(/ביטול ההזמנה/), [await q(), await toasts(), (await main()).slice(0, 300)]);
+  await cancel('x5'); await cancel('x6');
+  await goV('oxOrd', 'x2'); await waitFor(() => has(/הפק חשבונית/)); await click('[data-a=arIss]'); await sleep(200); await pg.evaluate(() => FRM.arIssF(document.querySelector('#dlg form[data-f=arIssF]'))); await sleep(500); await goV('oxOrd', 'x2'); await sleep(400);
+  check('9א הפקת חשבונית בלי חיבור: ממתינה, בלי מספר, בלי אפשרות להפיק פעמיים', (await q()).filter((o) => o.n === 'arIssue').length === 1 && await has(/ההפקה ממתינה לחיבור/) && !(await has(/הפק חשבונית/)), [await q(), (await main()).slice(0, 900)]); await shot('9-inv');
+  for (const id of ['x3', 'x4']) { await goV('oxInvPv', id); await sleep(400); if (id === 'x3') { check('9ב "טופל" ללקוח עסקי בלי חיבור: אפשר לשמור את ההפקה, עם הסכום', await has(/להפיק כשיהיה אינטרנט/) && await has(/11\.80/), (await main()).slice(0, 400)); await shot('10-fin'); } await click('[data-a=oxPvLater]'); await sleep(300); }
+  await goV('oxStock'); await sleep(400); await click('#oxpl [data-a=oxHide][data-id=pA]'); await sleep(200); await pg.evaluate(() => { [...document.querySelectorAll('#dlg button')].find((b) => /כן, הסתר/.test(b.innerText)).click(); }); await sleep(400);
+  check('9ג הסתרת מוצר בלי חיבור: יצא מהמלאי', !(await pg.evaluate(() => document.querySelector('#oxpl').innerText.includes('כוסות'))) && await has(/שינוי אחד במלאי ממתין/), (await main()).slice(0, 500)); check('9ד לא נשלח', !CALLS.length, names());
+  await reload(); await goV('oxStock'); await sleep(900); check('9ה נשאר אחרי סגירה ופתיחה', (await q()).length === 7 && !(await pg.evaluate(() => (document.querySelector('#oxpl') || { innerText: '' }).innerText.includes('כוסות'))), [await q(), (await main()).slice(0, 300)]);
+  // בינתיים: המחיר של pA השתנה; x4 יוצאת בסכום אחר; x5 כבר נשלחה
+  DB.prod.pA.price = 12; DB.ord.x5.status = 'out'; DB.ord.x5.upd = ++CLK; const hold = DB.ord.x4; const g4 = hold.gross; void g4; await net(true); PVX = 0;
+  await waitFor(async () => (await q()).filter((o) => !o.conf && !o.fail).length === 0, 12000); await sleep(600);
+  check('9ו נשלחו: בוטלה, חשבונית אחת לכל הזמנה, והמוצר הוסתר במחיר העדכני', DB.ord.x1.status === 'cancel' && DB.ord.x6.status === 'cancel' && DB.ord.x2.inv && DB.ord.x3.inv && DB.ord.x3.status === 'out' && DB.prod.pA.on === false && DB.prod.pA.price === 12 && names().filter((n) => n === 'arIssue').length === 1, [names(), await q(), DB.prod.pA]);
+  check('9ז הזמנה שהסטטוס שלה השתנה בינתיים לא בוטלה, ומחכה להחלטה', DB.ord.x5.status === 'out' && (await q()).some((o) => o.n === 'cancelOrder' && o.conf), await q());
+  await goV('oxOrd', 'x5'); await sleep(300); await click('[data-a=oxqDrop]'); await click('#dlg [data-a=yes]'); await sleep(300);
+  // הסכום יוצא שונה – לא מופקת בלי אישור
+  DB.ord.x7 = od(47, { status: 'work', vm: 'ex', custId: 'c1', total: 10, items: [it('pB', 'צלחות', 1, 10)], pk: { st: 'ok', l: [{ i: 0, ok: true }], at: 1 } }); await pg.evaluate(() => window.__oxLoad(true)); await sleep(500); await net(false); await goV('oxInvPv', 'x7'); await sleep(400); await click('[data-a=oxPvLater]'); PVX = 5; await net(true); await waitFor(async () => (await q()).some((o) => o.conf), 8000); await goV('oxOrd', 'x7'); await sleep(400);
+  check('9ח סכום שונה ממה שהעובד ראה: לא הופקה, ויש כפתור "להפיק בכל זאת"', !DB.ord.x7.inv && await has(/סכום החשבונית יוצא/) && await has(/להפיק בכל זאת/), [await q(), (await main()).slice(0, 500)]); await shot('11-conf');
+  await click('[data-a=oxqGo]'); await waitFor(async () => (await q()).length === 0, 8000); check('9ט אחרי אישור – הופקה', !!DB.ord.x7.inv, await q());
   check('8 אין שגיאות JS', pg.__errors.length === 0, pg.__errors);
   await browser.close(); console.log(fail ? fail + ' בדיקות נכשלו' : 'כל הבדיקות עברו'); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
