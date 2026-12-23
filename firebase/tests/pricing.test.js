@@ -806,9 +806,42 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
     assert.equal(await cost(), 2.95, 'עריכת הזיכוי לא נוגעת בעלות במלאי');
     assert.equal((await U(CR, { op: 'rm', id: B0, note: 'כפול' })).reason, 'manager-only');
     assert.equal((await U(MGR, { op: 'rm', id: B0, note: 'כפול' })).status, 'OK');
-    const l = await call('piCredList', CR, {}); assert.equal(l.result.v, 2); assert.deepEqual(l.result.open.map((c) => c.id), [A0]); assert.equal(l.result.done.length, 0);
+    const l = await call('piCredList', CR, {}); assert.equal(l.result.v, 3); assert.deepEqual(l.result.open.map((c) => c.id), [A0]); assert.equal(l.result.done.length, 0);
     assert.equal((await call('piCredClose', CR, { id: A0 })).status, 'OK');
     assert.equal((await U(CR, { op: 'st', ids: [A0], to: 'sent' })).reason, 'closed');
+  });
+
+  it('זיכוי ידני (23.12.2026): הוספה עם קישור לחשבונית, ניסיון חוזר, עריכה, קלט לא תקין, הרשאות וחיבור לחשבונית זיכוי', async () => {
+    const U = (u, d) => call('piCredUpd', u, Object.assign({ rq: rid() }, d));
+    const G = { op: 'add', supId: 's_1', sup: 'אסם', pn: '2 קרטונים פגומים', rs: 'dmg', amt: 118, inv: '123456789', date: '2026-12-01', txId: 'tx_9' };
+    for (const u of [NOP, OLD, P1]) assert.equal((await U(u, G)).reason, 'no-perm', u);
+    for (const [k, v, why] of [['supId', '', 'bad-id'], ['sup', '', 'bad-sup'], ['pn', ' ', 'no-text'], ['pn', '4580123412341234', 'card-like'], ['rs', 'x', 'bad-rs'], ['amt', 0, 'bad-amt'], ['amt', -5, 'bad-amt'], ['amt', '5', 'bad-amt'], ['date', '1.12', 'bad-date'], ['inv', 7, 'bad-text']]) {
+      const r = await U(MGR, Object.assign({}, G, { [k]: v })); assert.notEqual(r.status, 'OK', k); if (why !== 'bad-id') assert.equal(r.reason, why, k + ' ' + r.text);
+    }
+    assert.equal((await coll(PFX() + 'pcred')).length, 0);
+    const q = Object.assign({ rq: 'rq_add_1' }, G);
+    let r = await call('piCredUpd', CR, q); assert.equal(r.status, 'OK', r.text); assert.equal(r.result.dup, false);
+    const id = r.result.rows[0].id;
+    assert.equal((await call('piCredUpd', CR, q)).result.dup, true); assert.equal((await coll(PFX() + 'pcred')).length, 1, 'ניסיון חוזר לא מכפיל');
+    let x = await get(PFX() + 'pcred/' + id);
+    assert.deepEqual([x.st, x.man, x.rs, x.diffInc, x.diffEx, x.inv, x.date, x.txi, x.supId, x.byName], ['open', true, 'dmg', 118, 100, '123456789', '2026-12-01', 'tx_9', 's_1', 'זיכויים']);
+    r = await call('piCredList', MGR, {}); assert.deepEqual([r.result.open[0].man, r.result.open[0].txi], [true, 'tx_9']);
+    r = await U(CR, { op: 'edm', id, pn: 'קרטון פגום', rs: 'ret', amt: 59 }); assert.equal(r.status, 'OK', r.text);
+    x = await get(PFX() + 'pcred/' + id);
+    assert.deepEqual([x.pn, x.rs, x.diffInc, x.diffEx, x.inv, x.txi, x.or.diffInc, x.th[0].k, x.sup], ['קרטון פגום', 'ret', 59, 50, '', '', 118, 'edit', 'אסם']);
+    assert.equal((await U(CR, { op: 'st', ids: [id], to: 'sent' })).status, 'OK');
+    assert.equal((await call('piCredLink', MGR, { ids: [id], txId: 'c1', supId: 's_1', amt: 20 })).result.part, 1);
+    assert.equal((await U(MGR, { op: 'edm', id, pn: 'קרטון', rs: 'ret', amt: 15 })).reason, 'linked');
+    assert.equal((await call('piCredLink', MGR, { ids: [id], txId: 'c2', supId: 's_1', amt: 39 })).result.closed, 1);
+    assert.equal((await U(MGR, { op: 'edm', id, pn: 'קרטון', rs: 'ret', amt: 70 })).reason, 'closed');
+    // מספר ארוך: בלי קישור – הודעה ברורה; עם קישור – נשמר בלי המספר. עריכה רגילה (גרסה ישנה) על שורה ידנית – נדחית ולא משנה
+    assert.equal((await U(MGR, Object.assign({}, G, { inv: '2026-0001-1234567', txId: '' }))).reason, 'bad-inv');
+    r = await U(MGR, Object.assign({}, G, { inv: '2026-0001-1234567' })); assert.deepEqual([r.result.rows[0].inv, r.result.rows[0].txi], ['', 'tx_9']);
+    assert.equal((await U(MGR, { op: 'edit', id: r.result.rows[0].id, pn: 'ב', oldEx: 0, newEx: 100, qty: 1, inv: '1' })).reason, 'man-row');
+    assert.equal((await get(PFX() + 'pcred/' + r.result.rows[0].id)).diffInc, 118);
+    // שורה מתמחור חשבונית – לא נערכת בעריכה הידנית
+    await fin({ qty: 10, cost: 2.5 }); const f = await fin({ qty: 10, cost: 3, up: 'cr' });
+    assert.equal((await U(MGR, { op: 'edm', id: f.id + '_0', pn: 'א', rs: 'ret', amt: 5 })).reason, 'not-man');
   });
 
   it('סגירה חלקית (הבהרת בעל העסק): רק מנהל, רק על שורה שהתקבל בה חלק; נשמר מה שהתקבל וההפרש; עובד עם crd – רק "התקבל זיכוי" הרגיל', async () => {

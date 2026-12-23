@@ -8,7 +8,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ALL = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders'].map((k) => [k, true]));
 const ok = (route, result) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result }) });
 const calls = [];
-const CRED = { open: [{ id: 'c1', st: 'open', sup: 'שמאי', supId: 's1', pn: 'נייר טואלט', oldEx: 1, newEx: 2, qty: 50, diffEx: 50, diffInc: 59, inv: '77', date: '2026-11-20', byName: 'דני', lnk: 20, links: [{ tx: 't0', amt: 20, inv: 'ז1', date: '2026-11-25' }] }], done: [], v: 2 };
+const CRED = { open: [{ id: 'c1', st: 'open', sup: 'שמאי', supId: 's1', pn: 'נייר טואלט', oldEx: 1, newEx: 2, qty: 50, diffEx: 50, diffInc: 59, inv: '77', date: '2026-11-20', byName: 'דני', lnk: 20, links: [{ tx: 't0', amt: 20, inv: 'ז1', date: '2026-11-25' }] }], done: [], v: 3 };
 CRED.open.push(Object.assign({}, CRED.open[0], { id: 'c2', pn: 'מפית', lnk: 0, links: [], diffEx: 10, diffInc: 11.8, oldEx: 1, newEx: 2, qty: 10, at: 1 }), Object.assign({}, CRED.open[0], { id: 'c3', pn: 'מפית', lnk: 0, links: [], diffEx: 10, diffInc: 11.8, oldEx: 1, newEx: 2, qty: 10, at: 2 }), Object.assign({}, CRED.open[0], { id: 'c4', sup: 'פאלאס', supId: 's4', pn: 'צלחות', lnk: 0, links: [], diffEx: 70.2, diffInc: 82.84 }));
 const SAV = { ok: true, ym: '2026-11', emps: [{ emp: 'e_a', name: 'אבי', all: 12.5, m: { '2026-11': 7 } }], rows: [{ emp: 'e_a', name: 'אבי', pid: 'pA', pn: 'במבה', sup: 'אסם', pinv: 'i1', inv: '5001', date: '2026-11-12', ym: '2026-11', qty: 10, hi: 3, lo: 2.5, unit: 0.5, total: 5 }, { emp: 'e_a', name: 'אבי', pid: 'pA', pn: 'במבה', sup: 'אסם', pinv: 'i2', inv: '5002', date: '2026-11-14', ym: '2026-11', qty: 4, hi: 3, lo: 2.5, unit: 0.5, total: 2 }] };
 const LINES = [{ n: 'במבה', bc: '729001', qty: 10, unit: 'u', cost: 2.5, pid: 'pA' }, { n: 'ביסלי', bc: '729002', qty: 5, unit: 'u', cost: 4, pid: 'pB' }];
@@ -24,6 +24,7 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
     if (fn === 'piSavList') return ok(route, SAV);
     if (fn === 'piCredList') return ok(route, CRED);
     if (fn === 'piCredUpd') { // כמו השרת: מעדכן ומחזיר את השורות
+      if (b.op === 'add') { if (b.pn === 'נפילה') { CRED.open.push({ id: 'm_' + b.rq, st: 'open', man: true, pn: b.pn, rs: b.rs, diffInc: b.amt, diffEx: 1, sup: b.sup, supId: b.supId, inv: '', date: '', txi: '', at: 9 }); return route.abort(); } const row = { id: 'm_' + b.rq, st: 'open', man: true, pn: b.pn, rs: b.rs, diffInc: b.amt, diffEx: b.amt / 1.18, oldEx: 0, newEx: b.amt / 1.18, qty: 1, sup: b.sup, supId: b.supId, inv: b.inv, date: b.date, txi: b.txId, at: 9 }; CRED.open.push(row); return ok(route, { ok: true, rows: [row], dup: false }); }
       const rows = CRED.open.filter((c) => (b.ids || [b.id]).includes(c.id)); rows.forEach((c) => { c.th = (c.th || []).concat([{ k: b.op === 'st' ? b.to : b.op === 'msg' ? b.who : b.op, x: b.note || b.txt || '', name: 'דני', at: Date.now(), rq: b.rq }]); if (b.op === 'st') { c.wst = b.to === 'new' ? '' : b.to; c.why = b.to === 'rej' ? b.note : ''; } if (b.op === 'edit') Object.assign(c, { pn: b.pn, qty: b.qty, diffEx: 20, diffInc: 23.6 }); if (b.op === 'rm') c.st = 'del'; });
       CRED.open = CRED.open.filter((c) => c.st === 'open'); return ok(route, { ok: true, rows }); }
     if (fn === 'piClaim') return ok(route, { ok: true, id: b.id, inv: { st: 'new', sup: 'אסם', inv: '1', date: '2026-11-12', lines: JSON.parse(JSON.stringify(LINES)), np: 0 }, rev: 0, lk: { uid: 'm', name: 'm', t: Date.now() }, until: Date.now() + 1e6, vat: 18, ord: true, m: M, sav: 1 });
@@ -88,6 +89,58 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
   check('מנהל מסיר כפול מהרשימה', upd().op === 'rm' && upd().id === 'c3' && await page.evaluate(() => !document.querySelector('[data-cr="c3"]')), upd());
   const ov = await page.evaluate(() => { const W = document.documentElement.clientWidth; return [...document.querySelectorAll('#main *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1; }).length; });
   check('360px בלי גלישה', ov === 0, ov);
+  // זיכוי ידני (23.12.2026): חיפוש חשבונית בוחר גם ספק; חיפוש ספק; חשבונית בלי קישור; עריכה; הודעה לספק
+  await page.evaluate(() => { const k = S.cats.find((c) => c.beh === 'sup').id; S.subs.push({ id: 'm1', cat: k, name: 'גל-פלסט' }, { id: 'm2', cat: k, name: 'אסם ידני' });
+    S.tx.push({ id: 'tm1', t: 'exp', cat: k, sub: 'm1', inv: '900123456', amt: 1180, date: '2026-12-01' }, { id: 'tm2', t: 'exp', cat: k, sub: 'm2', inv: '900777', amt: 50, date: '2026-12-02' }, { id: 'tm3', t: 'exp', cat: k, sub: 'm1', kind: 'credit', inv: '900888', amt: -50, date: '2026-12-03' });
+    while (cur().v !== 'piCred') goBack(); rerender(); }); await sleep(300);
+  const D = (fn, a) => page.evaluate(fn, a), typ = (k, v) => D(([k1, v1]) => { const e = document.querySelector('#dlg [data-i="' + k1 + '"]'); e.value = v1; e.dispatchEvent(new Event('input', { bubbles: true })); }, [k, v]), lst = (i) => D((i1) => [...document.querySelectorAll('#' + i1 + ' .li')].map((x) => x.innerText.replace(/\s+/g, ' ')), i);
+  await D(() => document.querySelector('[data-a="pcAdd"]').click()); await sleep(200);
+  if (shots) await page.screenshot({ path: path.join(shots, 'man-empty.png') });
+  await typ('mnIQ', '9001'); let li = await lst('mnIl');
+  check('חיפוש חשבונית בלי ספק – לפי מספר, עם שם הספק', li.length === 1 && /900123456/.test(li[0]) && /גל-פלסט/.test(li[0]), li);
+  await typ('mnIQ', '900'); check('חשבונית זיכוי לא מוצעת לקישור', (await lst('mnIl')).length === 2);
+  await typ('mnIQ', '1,180'); check('חיפוש לפי סכום', (await lst('mnIl')).length === 1);
+  if (shots) await page.screenshot({ path: path.join(shots, 'man-search.png') });
+  await D(() => document.querySelector('#mnIl [data-id="tm1"]').click()); await sleep(100);
+  const sub = (o) => D((o1) => { const f = document.querySelector('#dlg form[data-f="mnF"]'); Object.entries(o1).forEach(([k, v]) => { f.elements[k].value = v; }); f.requestSubmit(); }, o);
+  const m0 = calls.length; await sub({ rs: 'dmg', pn: '2 קרטונים פגומים', amt: '1,000' }); await sleep(500);
+  const ad = upd();
+  check('נשמר: הספק מהחשבונית, קישור, מספר מלא וסכום 1,000', calls.length === m0 + 1 && ad.op === 'add' && ad.supId === 'm1' && ad.txId === 'tm1' && ad.inv === '900123456' && ad.date === '2026-12-01' && ad.amt === 1000 && ad.rs === 'dmg', ad);
+  check('הספק החדש מופיע ברשימה', /גל-פלסט/.test(await txt()));
+  await D(() => document.querySelector('[data-v="piCredS"][data-arg="m1"]').click()); await sleep(400);
+  const mr = await D(() => ({ t: document.querySelector('[data-cr^="m_"]').innerText, l: !!document.querySelector('[data-cr^="m_"] [data-a="tx"][data-id="tm1"]') }));
+  check('השורה: סיבה, סכום וכפתור לחשבונית', /סחורה פגומה/.test(mr.t) && /1,000/.test(mr.t) && !/קודם/.test(mr.t) && mr.l, mr);
+  if (shots) await page.screenshot({ path: path.join(shots, 'man-row.png') });
+  await D(() => document.querySelector('[data-a="tx"][data-id="tm1"]').click()); await sleep(300);
+  check('הכפתור פותח את החשבונית', /900123456/.test(await D(() => document.querySelector('#dlg[open]').innerText))); await D(() => closeDlg());
+  await D(() => document.querySelector('[data-cr^="m_"] [data-a="pcEd"]').click()); await sleep(200);
+  check('עריכה: הספק קבוע, החשבונית המקושרת מוצגת', await D(() => !document.querySelector('[data-a="mnSx"]') && /900123456/.test(document.querySelector('#mnPk').innerText)));
+  // סבב 1: "שינוי" + הקלדה + Enter בלי בחירה – לא נשלח ולא מוחק את הקישור
+  const m2 = calls.length; await D(() => document.querySelector('[data-a="mnIx"]').click()); await page.focus('#dlg [data-i="mnIQ"]'); await page.keyboard.type('900123'); await page.keyboard.press('Enter'); await sleep(300);
+  check('Enter בחיפוש לא שולח את הטופס', calls.length === m2 && await D(() => !!document.querySelector('#dlg[open] form[data-f="mnF"]')));
+  await sub({}); await sleep(200); check('חיפוש שלא נבחר – השמירה נעצרת', calls.length === m2);
+  await D(() => document.querySelector('#mnIl [data-id="tm1"]').click());
+  await sub({ amt: '1100' }); await sleep(500); check('עריכה נשלחת כ-edm', upd().op === 'edm' && upd().amt === 1100 && upd().txId === 'tm1' && upd().supId === undefined, upd());
+  await D(() => document.querySelector('[data-a="pcSend"]').click()); await sleep(400);
+  const ms = await D(() => document.querySelector('textarea[data-i="pcTxt"]').value);
+  check('הודעה לספק: בלי "הפרשי מחיר", עם סיבה וחשבונית', /נבקש חשבונית זיכוי:/.test(ms) && /סחורה פגומה/.test(ms) && /900123456/.test(ms), ms);
+  await D(() => { while (cur().v !== 'piCred') goBack(); }); await sleep(300);
+  await D(() => document.querySelector('[data-a="pcAdd"]').click()); await sleep(200);
+  const m1 = calls.length; await sub({ rs: 'ret', pn: 'א', amt: '5' }); await sleep(200); check('בלי ספק – לא נשלח', calls.length === m1);
+  await typ('mnSQ', 'אסם י'); await D(() => document.querySelector('#mnSl .li').click()); check('ספק נבחר – מוצגות רק החשבוניות שלו', (await lst('mnIl')).length === 1);
+  await typ('mnIQ', '5555'); await D(() => document.querySelector('[data-a="mnNo"]').click());
+  const ovD = await D(() => [...document.querySelectorAll('#dlg *')].filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.right > innerWidth + 1 || q.left < -1); }).length); check('החלון ב-360px בלי גלישה', ovD === 0, ovD);
+  if (shots) await page.screenshot({ path: path.join(shots, 'man-form.png') });
+  await sub({ rs: 'ret', pn: 'החזרה', amt: '11,80' }); await sleep(500);
+  check('מספר חשבונית בלי קישור, 11,80 = 11.8', upd().inv === '5555' && upd().txId === '' && upd().supId === 'm2' && upd().amt === 11.8, upd());
+  // סבב 1: השרת שמר אבל התשובה אבדה, והמשתמש שינה סכום – עריכה של אותה שורה ולא שורה שנייה
+  await D(() => document.querySelector('[data-a="pcAdd"]').click()); await sleep(200); await typ('mnSQ', 'אסם י'); await D(() => document.querySelector('#mnSl .li').click());
+  await sub({ rs: 'ret', pn: 'נפילה', amt: '20' }); await sleep(500); const rq0 = upd().rq;
+  await sub({ amt: '30' }); await sleep(900); check('ניסיון חוזר עם סכום שונה – עורך את השורה שנשמרה', upd().op === 'edm' && upd().id === 'm_' + rq0 && upd().amt === 30, upd());
+  // מספר שתוקן בהוצאה אחרי הקישור – מוצג המעודכן
+  await D(async () => { S.tx.find((t) => t.id === 'tm1').inv = '900999'; ACT.pcRe(); }); await sleep(600);
+  check('מספר חשבונית עדכני מההוצאה', await D(() => PI.cred.r.open.find((c) => c.txi === 'tm1').inv === '900999'));
+  CRED.open = CRED.open.filter((c) => !c.man); await D(() => { PI.cred.r.open = PI.cred.r.open.filter((c) => !c.man); go('piCredS', 's1'); }); await sleep(300);
   await page.evaluate(() => document.querySelector('[data-a="pcPart"]').click()); await sleep(300);
   await page.evaluate(() => { const f = document.querySelector('#dlg form[data-f="pcDoneF"]'); f.querySelector('input[name=note]').value = 'ז-9'; f.requestSubmit(); }); await sleep(800);
   const cc = calls.filter((c) => c.fn === 'piCredClose').pop();

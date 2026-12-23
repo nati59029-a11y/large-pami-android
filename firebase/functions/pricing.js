@@ -350,7 +350,7 @@ async function crw(request) {
 }
 const pick = (x, keys) => { const o = {}; for (const k of keys) if (x[k] !== undefined) o[k] = x[k]; return o; };
 const SAV_ROW = ['emp', 'name', 'pid', 'pn', 'sup', 'pinv', 'inv', 'date', 'ym', 'qty', 'hi', 'lo', 'unit', 'total'];
-const CRED_ROW = ['st', 'sup', 'supId', 'pinv', 'inv', 'date', 'pid', 'pn', 'oldEx', 'newEx', 'qty', 'diffEx', 'diffInc', 'at', 'byName', 'cName', 'cAt', 'note', 'links', 'lnk', 'pc', 'got', 'rest', 'wst', 'why', 'sAt', 'sName', 'th', 'or', 'upd'];
+const CRED_ROW = ['st', 'sup', 'supId', 'pinv', 'inv', 'date', 'pid', 'pn', 'oldEx', 'newEx', 'qty', 'diffEx', 'diffInc', 'at', 'byName', 'cName', 'cAt', 'note', 'links', 'lnk', 'pc', 'got', 'rest', 'wst', 'why', 'sAt', 'sName', 'th', 'or', 'upd', 'man', 'rs', 'txi'];
 const LINK_MAX = 50; // חיבורים לשורת זיכוי אחת (תקרה טכנית)
 
 // piSavList({ ym? }) – "השוואת מחירים": מנהל, או עובד עם המתג sav ("רואה השוואת מחירים", כבוי כברירת מחדל – תוספת בעל העסק 29.11.2026),
@@ -394,7 +394,7 @@ async function piCredList(request) {
   const v = (s) => Object.assign({ id: s.id }, pick(s.data() || {}, CRED_ROW));
   const open = o.docs.map(v).sort((a, b) => (b.at || 0) - (a.at || 0));
   const done = d.docs.map(v).sort((a, b) => (b.cAt || 0) - (a.cAt || 0)).slice(0, 20);
-  return { ok: true, open, done, v: 2 }; // v: 2 – השרת מכיר piCredUpd (סטטוס, תשובות ועריכה)
+  return { ok: true, open, done, v: 3 }; // v: 2 – השרת מכיר piCredUpd (סטטוס, תשובות ועריכה); 3 – גם זיכוי ידני (op add / edm)
 }
 // piCredClose({ id, note?, part? }) – "התקבל זיכוי": st:'done', מי ומתי, ומספר חשבונית הזיכוי (רשות, עד 40 תווים). שוב על שורה סגורה – dup
 //   part: true – "סגור (התקבל חלקית)" (הבהרת בעל העסק 29.11.2026): מנהל בלבד, רק על שורה שחובר לה חלק מהסכום (0 < lnk < diffInc − 1 ₪).
@@ -433,7 +433,44 @@ async function piCredClose(request) {
 //   op 'edit' { id, pn, oldEx, newEx, qty, inv } – תיקון השורה; ההפרש מחושב בשרת. or = הערכים המקוריים (נשמר פעם אחת). המלאי והעלות לא משתנים.
 //   op 'rm'   { id, note } – מנהל: הסרה מהרשימה (st 'del', הרשומה נשמרת).
 //   wst: ''|'sent'|'rej', why = סיבת הדחייה, th = [{ k, x?, by, name, at, rq }] (200 אחרונות). rq – ניסיון חוזר לא נרשם פעמיים.
+//   23.12.2026 (בקשת בעל העסק) – זיכוי ידני (החזרה, פגום, חסר ועוד), בלי תמחור חשבונית:
+//   op 'add'  { supId, sup, pn, rs, amt, inv?, date?, txId? } – שורה חדשה pcred/m_{rq} (ניסיון חוזר – dup). amt כולל מע"מ. txId – החשבונית בהוצאות (קישור בלבד; ההוצאה לא משתנה).
+//   op 'edm'  { id, pn, rs, amt, inv?, date?, txId? } – עריכת שורה ידנית. הספק לא משתנה.
+//   man: true, rs = סיבה, txi = מזהה ההוצאה. oldEx 0 / newEx = הסכום / qty 1 – כדי שגם גרסה ישנה של האפליקציה תציג את השורה.
 const TH_MAX = 200, TXT_MAX = 500;
+const CRED_RS = ['ret', 'dmg', 'miss', 'price', 'other'];
+function manIn(input) {
+  // credTxt ולא soft: soft מוחק מספרים של 8 ספרות ומעלה בלי הודעה, ומספרי חשבונית כאלה נפוצים. 13 ספרות ומעלה (אולי כרטיס) – נדחה
+  const one = (v, req, msg) => credTxt(v, req, msg).replace(/\s+/g, ' ');
+  const pn = one(input.pn, true, 'כתבו על מה הזיכוי').slice(0, NAME_MAX);
+  if (!CRED_RS.includes(input.rs)) throw bad('bad-rs', 'בחרו סיבה לזיכוי');
+  if (!isNum(input.amt) || PC.ag(input.amt) <= 0 || input.amt > 1000000) throw bad('bad-amt', 'סכום לא תקין');
+  const has = (v) => v !== undefined && v !== null && v !== '';
+  if (has(input.date) && (typeof input.date !== 'string' || !DATE_RE.test(input.date))) throw bad('bad-date', 'תאריך לא תקין');
+  const txi = has(input.txId) ? O.idOf(input.txId, 'חשבונית') : '';
+  let inv = input.inv;
+  if (typeof inv === 'string' && O.digRun(inv) >= 13) { // מספר ארוך מדי: עם קישור – נשמר הקישור בלי המספר (האפליקציה מציגה אותו מההוצאה)
+    if (!txi) throw bad('bad-inv', 'מספר החשבונית ארוך מדי (עד 12 ספרות)');
+    inv = '';
+  }
+  return { pn, rs: input.rs, diffInc: sh2(PC.ag(input.amt)), inv: one(inv).slice(0, 30), date: input.date || '', txi };
+}
+const manEx = (m, vat) => { const ex = PC.noVat(m.diffInc, vat); return { oldEx: 0, newEx: ex, qty: 1, diffEx: ex }; };
+async function credAdd(w, input, rq) {
+  const m = manIn(input), supId = O.idOf(input.supId, 'ספק'), sup = soft(input.sup, 60);
+  if (!sup) throw bad('bad-sup', 'בחרו ספק');
+  const db = T.tdb(), vat = await vatOf(db, w), ref = db.doc('pcred/m_' + rq);
+  let row = null, dup = false;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    dup = s.exists;
+    if (dup) { row = s.data(); return; }
+    const now = Date.now();
+    row = Object.assign({ st: 'open', man: true, sup, supId, pinv: '', pid: '', vat, at: now, upd: now, by: w.uid, byName: w.uname }, m, manEx(m, vat));
+    tx.set(ref, row);
+  });
+  return { ok: true, rows: [Object.assign({ id: ref.id }, pick(row, CRED_ROW))], dup };
+}
 function credTxt(v, req, msg) {
   if (v != null && typeof v !== 'string') throw bad('bad-text', 'טקסט לא תקין');
   const s = String(v || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
@@ -446,10 +483,12 @@ async function piCredUpd(request) {
   const w = await crw(request);
   const input = inputObject(request);
   const op = input.op;
-  const KEYS = { st: ['ids', 'to', 'note'], msg: ['id', 'who', 'txt'], edit: ['id', 'pn', 'oldEx', 'newEx', 'qty', 'inv'], rm: ['id', 'note'] };
+  const KEYS = { st: ['ids', 'to', 'note'], msg: ['id', 'who', 'txt'], edit: ['id', 'pn', 'oldEx', 'newEx', 'qty', 'inv'], rm: ['id', 'note'],
+    add: ['supId', 'sup', 'pn', 'rs', 'amt', 'inv', 'date', 'txId'], edm: ['id', 'pn', 'rs', 'amt', 'inv', 'date', 'txId'] };
   if (typeof op !== 'string' || !Object.prototype.hasOwnProperty.call(KEYS, op)) throw bad('bad-op', 'פעולה לא מוכרת');
   O.onlyKeys(input, ['op', 'rq'].concat(KEYS[op]));
   const rq = O.idOf(input.rq, 'בקשה');
+  if (op === 'add') return credAdd(w, input, rq);
   let ids;
   if (op === 'st') {
     if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 200) throw bad('bad-ids', 'בחרו מוצרים (עד 200)');
@@ -457,6 +496,7 @@ async function piCredUpd(request) {
     if (!['new', 'sent', 'rej'].includes(input.to)) throw bad('bad-st', 'סטטוס לא מוכר');
   } else ids = [O.idOf(input.id, 'שורת זיכוי')];
   let txt = '', ed = null;
+  const mn = op === 'edm' ? manIn(input) : null;
   if (op === 'st') txt = credTxt(input.note, input.to === 'rej', 'כתבו למה הספק דחה');
   if (op === 'rm') { if (w.role !== 'manager') throw deny('manager-only', 'הסרה מהרשימה – מנהל בלבד'); txt = credTxt(input.note, true, 'כתבו למה מסירים'); }
   if (op === 'msg') { if (!['sup', 'us'].includes(input.who)) throw bad('bad-who', 'בחרו מי כתב'); txt = credTxt(input.txt, true, 'כתבו את התשובה'); }
@@ -489,11 +529,15 @@ async function piCredUpd(request) {
       } else if (op === 'msg') e.k = input.who;
       else if (op === 'rm') Object.assign(up, { st: 'del', cBy: w.uid, cName: w.uname, cAt: now });
       else {
-        const diffInc = PC.withVat(ed.diffEx, d.vat);
+        if (mn && d.man !== true) throw pre('not-man', 'השורה הזו נוצרה מתמחור חשבונית – עורכים אותה בעריכה הרגילה');
+        if (ed && d.man === true) throw pre('man-row', 'זיכוי ידני – עדכנו את האפליקציה כדי לערוך אותו'); // גרסה ישנה: העריכה הרגילה הייתה פוגעת במספר ובקישור
+        const up2 = mn ? Object.assign({}, mn, manEx(mn, d.vat)) : ed;
+        const diffInc = mn ? mn.diffInc : PC.withVat(ed.diffEx, d.vat);
         if (isNum(d.lnk) && d.lnk > 0 && PC.ag(diffInc) <= PC.ag(d.lnk) + 100) throw pre('linked', `כבר התקבלו ₪${d.lnk}. אי אפשר להקטין את הזיכוי מתחת לזה.`);
-        Object.assign(up, ed, { diffInc });
+        Object.assign(up, up2, { diffInc });
         if (!d.or) up.or = { pn: d.pn || '', oldEx: d.oldEx, newEx: d.newEx, qty: d.qty, inv: d.inv || '', diffInc: d.diffInc };
-        e.x = `${d.pn || ''}: קודם ₪${d.oldEx}, עכשיו ₪${d.newEx}, כמות ${d.qty} ← ${ed.pn}: קודם ₪${ed.oldEx}, עכשיו ₪${ed.newEx}, כמות ${ed.qty}`.slice(0, TXT_MAX);
+        e.k = 'edit';
+        e.x = mn ? `${d.pn || ''}: ₪${d.diffInc}${d.inv ? ', חשבונית ' + d.inv : ''} ← ${mn.pn}: ₪${diffInc}${mn.inv ? ', חשבונית ' + mn.inv : ''}`.slice(0, TXT_MAX) : `${d.pn || ''}: קודם ₪${d.oldEx}, עכשיו ₪${d.newEx}, כמות ${d.qty} ← ${ed.pn}: קודם ₪${ed.oldEx}, עכשיו ₪${ed.newEx}, כמות ${ed.qty}`.slice(0, TXT_MAX);
       }
       if (txt) e.x = txt;
       up.th = thOf(s).concat([e]).slice(-TH_MAX);
