@@ -407,6 +407,11 @@ describe('מלאי', () => {
     assert.equal((await cl(['אדום', ' כחול ', 'אדום'])).status, 'OK'); assert.deepEqual((await get(`b/${A}/prod/pA`)).cols, ['אדום', 'כחול']);
     for (const b of ['x', [5], [''], ['א'.repeat(31)], Array(41).fill('א')]) assert.equal((await cl(b)).reason, 'bad-cols');
     assert.equal((await cl([], NOORD)).reason, 'no-perm'); assert.equal((await cl([])).status, 'OK'); assert.equal((await get(`b/${A}/prod/pA`)).cols, undefined);
+    // הפרדה מקבוצת צבעים (sep)
+    const sp = (sep, u) => call('saveProduct', u || E1, { id: 'pA', name: 'עוגה גדולה', price: 11, sep });
+    assert.equal((await sp('ab12')).status, 'OK'); assert.equal((await get(`b/${A}/prod/pA`)).sep, 'ab12');
+    for (const b of ['A B', 5, 'x'.repeat(21), '../']) assert.equal((await sp(b)).reason, 'bad-sep');
+    assert.equal((await sp('q1', NOORD)).reason, 'no-perm'); assert.equal((await sp('')).status, 'OK'); assert.equal((await get(`b/${A}/prod/pA`)).sep, undefined);
     // 23.12.2026: אוסף ספקים (alts)
     const al = (alts, u) => call('saveProduct', u || E1, { id: 'pA', name: 'עוגה גדולה', price: 11, alts });
     assert.equal((await al([{ sup: ' שטראוס ', n: 'עוגת שוקו', bc: '7290001' }, { sup: 'אסם' }])).status, 'OK');

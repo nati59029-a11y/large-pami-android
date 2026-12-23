@@ -2,7 +2,7 @@
    לשונית "כל המוצרים" במסך החוסרים (window.hsWalk.tab – רשימה, חיפוש, סינון), ומסך V.hsW – מוצר אחד בכל פעם (הקודם / דלג / הבא).
    לכל מוצר: "חסר במדף" / "צריך לשבוע הקרוב" (hsr עם ur, דרך __hs.mk), הזנת מלאי (stockSet), עריכה (טופס המוצר הקיים, __oxEditP),
    אוסף ספקים (prod.alts, דרך saveProduct) – החוסר מופיע אצל כל ספקי האוסף, והשבתה (on:false – "מלאי לא פעיל"; החוסרים הפתוחים של המוצר עוברים ל"נמחקו").
-   צבעים וגדלים: מוצרים נפרדים של אותו מוצר (C.famKey) מופיעים ברצף; מוצר עם ברקוד אחד – רשימת prod.cols, ובסימון "חסר" בוחרים מה חסר (hsr.vr).
+   צבעים וגדלים: מוצרים נפרדים של אותו מוצר (C.groupAll) מופיעים ברצף; מוצר עם ברקוד אחד – רשימת prod.cols, ובסימון "חסר" בוחרים מה חסר (hsr.vr).
    "עברתי השבוע" נשמר רק במכשיר (localStorage), לפי משתמש, סניף ושבוע (מיום ראשון). */
 (function(){'use strict';
 if(typeof V==='undefined'||typeof ACT==='undefined'||!window.__hs||!window.HsCore)return;
@@ -40,21 +40,19 @@ const catNm=id=>{const c=(OX().C||[]).find(x=>x.id===id);return c?c.name:''};
 const col=new Intl.Collator('he',{numeric:true});
 /* כל המוצרים הפעילים, לפי קטגוריה ואז שם. נבנה מחדש רק כשהמוצרים או הקטגוריות השתנו */
 function act(){const O=OX();if(W.c&&W.c.P===O.P&&W.c.C===O.C)return W.c.L;const cn=new Map((O.C||[]).map(c=>[c.id,String(c.name||'')]));
- const L=(O.P||[]).filter(p=>p&&p.on!==false&&p.name).map(p=>({p,c:cn.get(p.cat)||'\uffff',u:'',f:C.famKey(p.name),s:[p.name,p.barcode,p.sku,p.cx,p.sup].concat(p.bcx||[],p.cols||[],p.al||[],(p.alts||[]).flatMap(a=>[a.sup,a.n,a.bc])).filter(Boolean).join(' ').toLowerCase()}));
- L.forEach(x=>{if(!x.f)x.f=nkOf(x.p.name)});
- /* מוצר בלי קטגוריה – ליד המשפחה שלו, אם היא נמצאת בקטגוריה אחת בלבד */
- const FC=new Map();L.forEach(x=>{if(cn.has(x.p.cat)){const v=FC.get(x.f);FC.set(x.f,v===undefined||v===x.p.cat?x.p.cat:null)}});
- L.forEach(x=>{x.k=cn.has(x.p.cat)?x.p.cat:FC.get(x.f)||'';if(x.k)x.c=cn.get(x.k)});
- /* תת-קטגוריה אחת לכל המשפחה, כדי שלא תתפצל */
- const FU=new Map();L.forEach(x=>{const k=x.k+'|'+x.f,u=cn.get(x.p.sub)||'';if(u&&(!FU.has(k)||col.compare(u,FU.get(k))<0))FU.set(k,u)});L.forEach(x=>{x.u=FU.get(x.k+'|'+x.f)||''});
- /* אותה משפחה (אותו שם בלי צבע / גודל, באותה קטגוריה) – ברצף, גם כשהצבע באמצע השם */
- L.sort((a,b)=>col.compare(a.c,b.c)||(a.k<b.k?-1:a.k>b.k?1:0)||col.compare(a.u,b.u)||col.compare(a.f,b.f)||col.compare(a.p.name,b.p.name)||col.compare(a.p.id,b.p.id));
- const F=new Map(),K=x=>x.k+'|'+x.f;L.forEach(x=>{const k=K(x);if(!F.has(k))F.set(k,[]);F.get(k).push(x.p.id)});const M=new Map();F.forEach(a=>{if(a.length>1)a.forEach((id,i)=>M.set(id,{i:i+1,n:a.length}))});W.c={P:O.P,C:O.C,L,M};return L}
+ const L=(O.P||[]).filter(p=>p&&p.on!==false&&p.name).map(p=>({p,s:[p.name,p.barcode,p.sku,p.cx,p.sup].concat(p.bcx||[],p.cols||[],p.al||[],(p.alts||[]).flatMap(a=>[a.sup,a.n,a.bc])).filter(Boolean).join(' ').toLowerCase()}));
+ /* מי ליד מי (C.groupAll). מחושב מחדש רק כששם, קטגוריה או הפרדה השתנו – לא בכל שינוי מלאי */
+ const sg=JSON.stringify(L.map(x=>[x.p.id,x.p.name,cn.has(x.p.cat)?x.p.cat:'',x.p.sub||'',x.p.sep||'']))+JSON.stringify([...cn]);
+ if(W.gs!==sg){W.gs=sg;W.g=C.groupAll(L.map(({p})=>({id:p.id,n:p.name,cat:cn.has(p.cat)?p.cat:'',sub:cn.get(p.sub)||'',sep:p.sep||''})));W.ord=null}
+ L.forEach(x=>{x.g=W.g.get(x.p.id);x.c=cn.get(x.g.k)||'\uffff'});
+ if(!W.ord){const lt=(a,b)=>a<b?-1:a>b?1:0;L.sort((a,b)=>col.compare(a.c,b.c)||lt(a.g.k,b.g.k)||col.compare(a.g.u,b.g.u)||col.compare(a.g.h,b.g.h)||lt(a.g.h,b.g.h)||lt(a.g.f,b.g.f)&&(col.compare(a.g.s,b.g.s)||lt(a.g.f,b.g.f))||col.compare(a.p.name,b.p.name)||lt(a.p.id,b.p.id));W.ord=new Map(L.map((x,i)=>[x.p.id,i]))}
+ else L.sort((a,b)=>W.ord.get(a.p.id)-W.ord.get(b.p.id));
+ const F=new Map();L.forEach(x=>{const k=x.g.f;if(!F.has(k))F.set(k,[]);F.get(k).push(x.p.id)});const M=new Map();F.forEach(a=>{if(a.length>1)a.forEach((id,i)=>M.set(id,{i:i+1,n:a.length,ids:a}))});W.c={P:O.P,C:O.C,L,M};return L}
 const famOf=p=>{act();return W.c.M.get(p.id)||null};
 const famT=p=>{const f=famOf(p);return f?`<span class="tag">צבע / גודל ${f.i} מתוך ${f.n}</span>`:''};
 const supsOf=p=>[p.sup].concat((p.alts||[]).map(a=>a.sup)).filter(Boolean);
 function list(all){const q=W.sq.toLowerCase().split(/\s+/).filter(Boolean),D=done();
- return act().filter(x=>(!W.cat||x.p.cat===W.cat||x.p.sub===W.cat)&&(!W.sup||supsOf(x.p).some(s=>X.supK(s)===W.sup))&&q.every(w=>x.s.includes(w))&&(all||!W.left||!D.has(x.p.id))).map(x=>x.p)}
+ return act().filter(x=>(!W.cat||x.p.cat===W.cat||x.p.sub===W.cat||x.g.k===W.cat)&&(!W.sup||supsOf(x.p).some(s=>X.supK(s)===W.sup))&&q.every(w=>x.s.includes(w))&&(all||!W.left||!D.has(x.p.id))).map(x=>x.p)}
 const qty=p=>{const v=p.q&&typeof p.q==='object'?p.q[W.br]:0;return typeof v==='number'?v:0};
 
 /* ---------- החוסר הפתוח של המוצר ---------- */
@@ -104,6 +102,18 @@ const vrDlg=()=>{const v=W.vp,p=v&&prod(v.id);if(!p)return;dlg(`<h3>${esc(p.name
 ACT.hwV=el=>{const v=W.vp,t=v&&v.L[+el.dataset.n];if(t===undefined||!v)return;v.S.has(t)?v.S.delete(t):v.S.add(t);vrDlg()};
 ACT.hwVall=()=>{const v=W.vp;if(!v)return;v.S=v.S.size===v.L.length?new Set():new Set(v.L);vrDlg()};
 ACT.hwVok=el=>{const v=W.vp;if(!v)return;if(!v.S.size)return toast('בחרו לפחות צבע או גודל אחד');const vr=v.L.filter(t=>v.S.has(t));W.vp=null;closeDlg();return need(v.id,v.ur,el,vr,v.b)};
+/* ---------- הפרדה: המערכת זיהתה בטעות כאותו מוצר ---------- */
+const famDlg=()=>{const v=W.fm,p=v&&prod(v.id);if(!p)return;dlg(`<h3>לא אותו מוצר?</h3>${v.ids.length>1?`<p class="note" style="margin-top:0">המערכת חיברה את המוצרים האלה כצבעים או גדלים של אותו מוצר. סמנו את מי שלא שייך.</p>
+ <div style="max-height:46vh;overflow:auto">${v.ids.map((id,i)=>{const q=prod(id);return q?`<label class="opt" style="min-height:44px"><span>${esc(q.name)}</span><input type="checkbox" data-c="hwFamC" data-n="${i}"${v.S.has(id)?' checked':''}></label>`:''}).join('')}</div>
+ <button type="button" class="btn w" style="margin-top:12px" data-a="hwFamOk">הפרדת המסומנים</button>`:'<p class="note" style="margin-top:0">המוצר הופרד, והוא מופיע לבדו.</p>'}
+ ${v.sep?'<button type="button" class="btn g w" style="margin-top:8px" data-a="hwFamBack">החזרה לסידור האוטומטי</button>':''}<button type="button" class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`)};
+ACT.hwFam=el=>{const p=prod(el.dataset.id);if(!p)return;const f=famOf(p);W.fm={id:p.id,sep:p.sep||'',ids:f?f.ids.slice():[p.id],S:new Set(f?[p.id]:[])};famDlg()};
+CHG.hwFamC=el=>{const v=W.fm,id=v&&v.ids[+el.dataset.n];if(id)el.checked?v.S.add(id):v.S.delete(id)};
+const sepPut=(L,sep,el,msg)=>lock(W.fm.id,el,async()=>{let n=0;try{for(const id of L){await savP(id,{sep});setP(id,{sep:sep||undefined});n++}}catch(e){if(e&&e.reason==='bad-field')toast('ההפרדה תפעל אחרי עדכון השרת');else if(n)toast(`נשמרו ${n} מתוך ${L.length}. לחצו שוב כדי להשלים.`);else oerr(e)}
+ if(n===L.length){W.fm=null;closeDlg();toast(msg)}rerender()});
+ACT.hwFamOk=el=>{const v=W.fm;if(!v)return;if(!v.S.size)return toast('סמנו לפחות מוצר אחד');if(v.S.size===v.ids.length)return toast('השאירו לפחות מוצר אחד לא מסומן');
+ return sepPut([...v.S],Date.now().toString(36)+Math.random().toString(36).slice(2,6),el,'הופרד')};
+ACT.hwFamBack=el=>{const v=W.fm;if(!v||!v.sep)return;return sepPut((OX().P||[]).filter(x=>x.sep===v.sep).map(x=>x.id),'',el,'חזר לסידור האוטומטי')};
 /* הגדרת הרשימה במוצר */
 const colGet=async id=>{const c=fvj({mapValue:await fsx('/prod/'+encodeURIComponent(id))})||{};if(typeof DC!=='undefined'&&DC.stale)throw new Error('אין חיבור לאינטרנט');return C.vrOf(c.cols)};
 const colDlg=()=>{const c=W.co,p=c&&prod(c.id);if(!p)return;dlg(`<h3>צבעים וגדלים: ${esc(p.name)}</h3><p class="note" style="margin-top:0">למוצר שכל הצבעים או הגדלים שלו באותו ברקוד. כשהמוצר חסר, בוחרים מהרשימה מה צריך.</p>
@@ -209,7 +219,7 @@ V.hsW=()=>{const T='מעבר על המוצרים';if(!ok())return{t:T,h:'<div cl
  ${x||famOf(p)?`<div class="hs-tg" style="margin-top:8px">${famT(p)}${urTag(x)}${vrTg(x)}${x&&custT(x)?`<span class="tag">${esc(custT(x))}</span>`:''}</div>`:''}
  <div class="hs-acts" style="margin-top:12px">${needB(p,x,1)}</div>${x&&!x.od&&canTouch(x)?`<div class="hs-acts">${bt('hwUn',p.id,'הסרה מהחוסרים')}</div>`:''}</div>
  <form class="card" data-f="hwQF" data-id="${esc(p.id)}" autocomplete="off"><label class="f"><span>כמה נשאר במלאי${myBr().length>1?' ב'+esc(brNm(W.br)):''}</span><input name="q" data-i="hwQ" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(W.q[p.id]||'')}" placeholder="${n3(qty(p))}"></label><button class="btn g w">שמירת המלאי</button></form>
- <div class="hs-acts">${bt('hwEdit',p.id,'עריכת המוצר')}${bt('hwAlt',p.id,'אוסף ספקים'+(al?' ('+al+')':''))}${bt('hwCol',p.id,'צבעים וגדלים'+(C.vrOf(p.cols).length?' ('+C.vrOf(p.cols).length+')':''))}${bt('hwOff',p.id,'השבתה')}</div>
+ <div class="hs-acts">${bt('hwEdit',p.id,'עריכת המוצר')}${bt('hwAlt',p.id,'אוסף ספקים'+(al?' ('+al+')':''))}${bt('hwCol',p.id,'צבעים וגדלים'+(C.vrOf(p.cols).length?' ('+C.vrOf(p.cols).length+')':''))}${famOf(p)||p.sep?bt('hwFam',p.id,p.sep&&!famOf(p)?'הופרד מהקבוצה':'לא אותו מוצר?'):''}${bt('hwOff',p.id,'השבתה')}</div>
  <div class="row" style="margin-top:14px"><button type="button" class="btn g grow" style="min-height:52px" data-a="hwPrev"${i>0?'':' disabled'}>הקודם</button><button type="button" class="btn grow" style="min-height:52px" data-a="hwNext">${D.has(p.id)?'למוצר הבא':'דלג למוצר הבא'}</button></div>`}};
 ACT.hwBack=el=>{X.HS().tab=el.dataset.v==='sup'?'sup':'all';const i=NAV.map(x=>x.v).lastIndexOf('hs');if(i>=0){NAV.length=i+1;render(0)}else go('hs')};
 window.hsWalk={tab};

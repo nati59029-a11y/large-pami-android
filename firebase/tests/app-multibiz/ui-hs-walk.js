@@ -32,7 +32,7 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
     return route.fallback();
   });
   await ctx.route(/:5001\/.*/, async (route) => { const n = new URL(route.request().url()).pathname.split('/').pop(), d = (JSON.parse(route.request().postData() || '{}').data) || {}; calls.push({ n, d });
-    if (n === 'saveProduct' && P[d.id]) { P[d.id].on = B(d.on !== false); if (d.cols) P[d.id].cols = A(d.cols.map(S)); if (d.alts) P[d.id].alts = A(d.alts.map((a) => M(Object.fromEntries(Object.entries(a).map(([x, v]) => [x, S(v)]))))); }
+    if (n === 'saveProduct' && P[d.id]) { P[d.id].on = B(d.on !== false); if (d.sep !== undefined) P[d.id].sep = S(d.sep); if (d.cols) P[d.id].cols = A(d.cols.map(S)); if (d.alts) P[d.id].alts = A(d.alts.map((a) => M(Object.fromEntries(Object.entries(a).map(([x, v]) => [x, S(v)]))))); }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: n === 'getCosts' ? { cost: { pA: 5 } } : { ok: true } }) }); });
   await H.login(page, 'm@x.co');
   await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden) ACT.startBlank(); }); await H.settle(page, 500);
@@ -88,6 +88,13 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
   await clk('[data-a=hwVok]'); check('26א בלי בחירה – לא נשמר', !hf().length); await clk('[data-a=hwV][data-n="0"]'); await clk('[data-a=hwV][data-n="2"]'); await shot('walk-5-צבעים'); await clk('[data-a=hwVok]');
   const vs = () => hf()[0].vr.arrayValue.values.map((v) => v.stringValue).join(); check('27 נשמרו הצבעים שנבחרו', hf().length === 1 && vs() === 'אדום,לבן' && await wide()); await shot('walk-6-מוצר-צבעים');
   await clk('[data-a=hwNeed][data-k=shelf]'); await clk('[data-a=hwV][data-n="1"]'); await clk('[data-a=hwVok]'); check('28 שינוי הבחירה מעדכן את אותו חוסר', hf().length === 1 && vs() === 'אדום,כחול,לבן');
+  // הפרדה ידנית וחזרה
+  await card('f3'); await clk('[data-a=hwFam]'); await shot('walk-7-הפרדה'); await clk('[data-a=hwFamOk]');
+  check('28א הפרדה נשמרת במוצר המסומן בלבד', /^[a-z0-9]+$/.test(last('saveProduct').d.sep) && last('saveProduct').d.id === 'f3' && !/מתוך 3/.test(await T()) && /הופרד מהקבוצה/.test(await T()));
+  // שניים הופרדו יחד; ההחזרה נכשלת אחרי הראשון, ולחיצה שנייה משלימה
+  await page.evaluate(() => { const s = __ox.P.find((p) => p.id === 'f3').sep; __ox.P = __ox.P.map((p) => p.id === 'f4' ? Object.assign({}, p, { sep: s }) : p); rerender(); const f = window.fnCall; let n = 0; window.fnCall = function (a) { if (a === 'saveProduct' && ++n === 2) { window.fnCall = f; return Promise.reject(new Error('x')); } return f.apply(this, arguments); }; });
+  await clk('[data-a=hwFam]'); await clk('[data-a=hwFamBack]'); check('28ב0 החזרה שנקטעה – החלון נשאר', !!(await page.$('#dlg[open] [data-a=hwFamBack]')) && await page.evaluate(() => __ox.P.filter((p) => p.sep).length) === 1); await clk('[data-a=hwFamBack]');
+  check('28ב חזרה לסידור האוטומטי', last('saveProduct').d.sep === '' && /מתוך 3/.test(await T())); await card('f2');
   // שינוי ממכשיר אחר בזמן שהחלון פתוח; חוסר שנסגר במכשיר אחר
   const id1 = Object.keys(HR).find((k) => HR[k] === hf()[0]), av = (...a) => ({ arrayValue: { values: a.map(S) } });
   HR[id1].vr = av('אדום'); await clk('[data-a=hwNeed][data-k=shelf]'); await clk('[data-a=hwV][data-n="2"]'); HR[id1].vr = av('אדום', 'כחול'); await clk('[data-a=hwVok]');
