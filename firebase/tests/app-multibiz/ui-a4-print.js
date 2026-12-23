@@ -111,8 +111,10 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   const n0 = B.printed.length;
   await ph.evaluate(() => { A4P.S.F = []; shAdd('p2', { kind: 'A', title: "מבצע בלארג'!", n: 'צלחות פלסטיק גדולות', d: '50 יחידות', k: 2, tot: '19.90', unit: '12.5', reg: '12.5', vf: '2026-12-31' }, 0); shAdd('p2', { kind: 'B', n: 'כוסות', d: '', now: 9.9, reg: 14, vf: '' }, 1); ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph);
   check('5 דף מבצעים יצא לסמסונג', await until(() => B.printed.length === n0 + 1, 30000)); if (shots && B.printed[n0]) fs.writeFileSync(path.join(shots, 'promo.png'), B.printed[n0].buf);
-  const ink = await ph.evaluate(async () => { const f = async (bw) => { const im = new Image(); im.src = (await shJpegs('p2', 4, .9, 0, bw))[0]; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) k++; return k / (d.length / 4); }; return [await f(0), await f(1)]; });
-  check('5 העיצוב החדש חוסך טונר; העיצוב הרגיל לא השתנה בשאר המקומות', ink[1] < ink[0] * 0.75, ink);
+  // 23.12.2026: העיצוב המקורי (מסגרת וכותרת שחורות) – הדף המודפס זהה לתצוגה
+  const ink = async (b64) => ph.evaluate(async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = 400; c.height = 566; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 400, 566); const d = g.getImageData(0, 0, 400, 566).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) k++; return k / (d.length / 4); }, b64);
+  const ia = await ink('data:image/png;base64,' + B.printed[n0].buf.toString('base64')), ib = await ink(await ph.evaluate(async () => (await shJpegs('p2', 8))[0]));
+  check('5 הדף המודפס באותו עיצוב כמו בתצוגה', Math.abs(ia - ib) < 0.01, [ia, ib]);
   // חסר נייר → הודעה בשני הצדדים, ואז ממשיך
   await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000); auto = false; await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 2, 30000);
   const jid = B.printed[n0 + 1] && B.printed[n0 + 1].id; B.hj[jid] = { state: 'waiting', code: 'paper-out' };
