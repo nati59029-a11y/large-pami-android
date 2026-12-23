@@ -23,13 +23,13 @@ jobs:
           B="resource.type=\"cloud_run_revision\" AND timestamp>=\"$SINCE\""
           mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-200; }
           echo "now $(date -u)"
-          echo "== secWaHook requests: hour, method, status, size bucket (72h) =="
-          gcloud logging read "$B AND resource.labels.service_name=\"secwahook\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 3000 --format='value(timestamp.date("%m-%d %H"),httpRequest.requestMethod,httpRequest.status)' | sort | uniq -c
-          echo "== secWaHook warnings/info reasons (72h) =="
-          gcloud logging read "$B AND resource.labels.service_name=\"secwahook\" AND jsonPayload.message:\"secretary-wa\"" --project "$P" --limit 2000 --format='value(timestamp.date("%m-%d %H"),severity,jsonPayload.message,jsonPayload.reason,jsonPayload.code,jsonPayload.name)' | mask | sort | uniq -c
-          echo "== errors in secWaHook / mbx* / secWaEsPage (72h) =="
-          gcloud logging read "$B AND severity>=WARNING AND (resource.labels.service_name=\"secwahook\" OR resource.labels.service_name:\"mbx\" OR resource.labels.service_name:\"secwaes\")" --project "$P" --limit 80 --format='value(timestamp.date("%m-%d %H:%M"),resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.code,jsonPayload.op,jsonPayload.st,jsonPayload.status,textPayload)' | mask
-          echo "== mbx* requests by status (72h) =="
-          gcloud logging read "$B AND resource.labels.service_name:\"mbx\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 3000 --format='value(resource.labels.service_name,httpRequest.status)' | sort | uniq -c
-          echo "== live revision of secWaHook =="
-          gcloud logging read "$B AND resource.labels.service_name=\"secwahook\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 1 --format='value(timestamp,resource.labels.revision_name)'
+          S30=$(date -u -d '-30 days' +%Y-%m-%dT%H:%M:%SZ)
+          echo "== live functions: address, state, access =="
+          for r in us-central1 europe-west1; do gcloud functions list --v2 --regions "$r" --project "$P" --format='value(name.basename(),state,url,updateTime)' 2>&1 | grep -iE '^(secWaHook|secWaEsPage|secWaWork|spWaHook|mbx)' | sed "s/^/$r /" | cut -c1-220; done
+          gcloud run services get-iam-policy secwahook --region us-central1 --project "$P" --format='value(bindings.role,bindings.members)' 2>&1 | mask
+          echo "== any log at all from secwahook, 30 days: day, log, status =="
+          gcloud logging read "resource.labels.service_name=\"secwahook\" AND timestamp>=\"$S30\"" --project "$P" --limit 5000 --format='value(timestamp.date("%m-%d"),logName.basename(),httpRequest.requestMethod,httpRequest.status,severity,jsonPayload.message,jsonPayload.reason)' 2>&1 | mask | sort | uniq -c | tail -60
+          echo "== us-central1 services with requests (72h) =="
+          gcloud logging read "$B AND resource.labels.location=\"us-central1\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 3000 --format='value(resource.labels.service_name,httpRequest.status)' | sort | uniq -c | sort -rn | head -20
+          echo "== connect flow + secWaWork (30 days) =="
+          gcloud logging read "(resource.labels.service_name=\"secwaespage\" OR resource.labels.service_name=\"secwawork\") AND timestamp>=\"$S30\" AND (jsonPayload.message:* OR httpRequest.status>=200)" --project "$P" --limit 300 --format='value(timestamp.date("%m-%d %H:%M"),resource.labels.service_name,httpRequest.status,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.status,jsonPayload.code,jsonPayload.step)' 2>&1 | mask | tail -50
