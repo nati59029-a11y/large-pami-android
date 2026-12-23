@@ -45,15 +45,26 @@ try {
   foreach ($r in $run) { try { Stop-Process -Id $r.ProcessId -Force } catch { } }
   Start-Sleep 1
   $bat = Join-Path $dir 'edb-helper.bat'
-  $sh = New-Object -ComObject WScript.Shell; $st = [Environment]::GetFolderPath('Startup'); $has = $false
-  if ($st) {
-    foreach ($l in @(Get-ChildItem -LiteralPath $st -Filter *.lnk -ErrorAction SilentlyContinue)) { if ($sh.CreateShortcut($l.FullName).TargetPath -like '*edb-helper.bat') { $has = $true } }
-    if (-not $has) { $k = $sh.CreateShortcut((Join-Path $st 'edb-helper.lnk')); $k.TargetPath = $bat; $k.WorkingDirectory = $dir; $k.Save() }
-  }
   Start-Process -FilePath $bat -WindowStyle Hidden
   $v = 0; for ($i = 0; $i -lt 30 -and $v -lt [int]$m.v; $i++) { Start-Sleep 1; try { $v = [int](($w.DownloadString('http://127.0.0.1:17891/status')) | ConvertFrom-Json).v } catch { } }
   if ($v -lt [int]$m.v) { throw 'the print software did not start' }
+  # Start with Windows. WScript.Shell cannot handle a Hebrew user name in a path, so shortcuts are read and made in $dir and copied.
+  $auto = $false
+  try {
+    $sh = New-Object -ComObject WScript.Shell; $st = [Environment]::GetFolderPath('Startup'); $tmp = Join-Path $dir 'edb-helper-link.lnk'
+    if ($env:LP_SETUP_STARTUP) { $st = $env:LP_SETUP_STARTUP }   # automatic tests only
+    foreach ($l in @(Get-ChildItem -LiteralPath $st -Filter *.lnk -ErrorAction SilentlyContinue)) {
+      try { [IO.File]::Copy($l.FullName, $tmp, $true); if ($sh.CreateShortcut($tmp).TargetPath -like '*edb-helper.bat') { $auto = $true } } catch { }
+    }
+    if (-not $auto) {
+      if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+      $k = $sh.CreateShortcut($tmp); $k.TargetPath = $bat; $k.WorkingDirectory = $dir; $k.Save()
+      [IO.File]::Copy($tmp, (Join-Path $st 'edb-helper.lnk'), $true); $auto = $true
+    }
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+  } catch { }
   Write-Host ''
+  if (-not $auto) { Write-Host 'The print software works now, but will NOT start by itself with Windows. Take a photo of this window.' -ForegroundColor Yellow }
   if ($rst) { Write-Host 'OK - installed. Close this window and go back to the app.' -ForegroundColor Green; exit 0 }
   Write-Host 'Installed, but WITHOUT the printer reset (administrator approval was not given). Run this file again and press Yes.' -ForegroundColor Yellow; exit 2
 } catch { Write-Host "FAILED: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Take a photo of this window.'; exit 1 }
