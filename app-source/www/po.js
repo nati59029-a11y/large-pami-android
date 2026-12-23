@@ -127,9 +127,9 @@ V.poCard=id=>{const T='הזמנת רכש';if(!on())return deny(T);const c=Q.c[id
  const acts=[];
  if(st==='draft'){acts.push(b('poEdit','ערוך',1));acts.push(M?b('poDo','אשר',0,' data-act="approve"'):b('poDo','שלח לאישור מנהל',0,' data-act="submit"'))}
  if(st==='wait'){if(M){acts.push(b('poDo','אשר',0,' data-act="approve"'));acts.push(b('poBack','החזר לטיוטה',1))}acts.push(b('poEdit','ערוך',1))}
- if(st==='ok'){acts.push(b('poWa','שליחה לספק בווטסאפ',0));acts.push(b('poPdf','מסמך PDF / שיתוף',1));acts.push(b('poMark','סימנתי ששלחתי לספק',1));if(M)acts.push(b('poEdit','ערוך',1))}
+ if(st==='ok'){acts.push(b('poWa','שליחה לספק בווטסאפ',0));acts.push(b('poPdf','מסמך PDF / שיתוף',1));if(window.A4P)acts.push(b('a4As','הדפסה',1,' data-x="poPdf"'));acts.push(b('poMark','סימנתי ששלחתי לספק',1));if(M)acts.push(b('poEdit','ערוך',1))}
  if(['ok','sent','part'].includes(st))acts.push(b('poRcvGo','קליטת סחורה',st==='ok'));
- if(['sent','part','rcv'].includes(st))acts.push(b('poPdf','מסמך PDF',1));
+ if(['sent','part','rcv'].includes(st)){acts.push(b('poPdf','מסמך PDF',1));if(window.A4P)acts.push(b('a4As','הדפסה',1,' data-x="poPdf"'))}
  const canX=(st==='draft'||st==='wait')||(M&&['ok','sent','part'].includes(st));
  const ap=p.ap?`<p class="note" style="margin:4px 0 0">אושרה על ידי ${esc(p.ap.name||'')} · ${esc(tm(p.ap.at))}</p>`:'';
  const sn=p.sent?`<p class="note" style="margin:4px 0 0">סומנה "נשלחה לספק" על ידי ${esc(p.sent.name||'')} · ${esc(tm(p.sent.at))} (סימון ידני – אין אישור מסירה מווטסאפ)</p>`:'';
@@ -153,7 +153,7 @@ FRM.poBackF=f=>{const x=fd(f);closeDlg();guard(null,async()=>{try{await fnCall('
 ACT.poX=el=>{const id=el.dataset.id;dlg(`<h3>ביטול הזמנת רכש</h3><form data-f="poXF"><input type="hidden" name="id" value="${esc(id)}"><label class="f"><span>סיבה</span><input name="note" maxlength="200" required></label><div class="row"><button class="btn r grow">כן, בטל</button><button type="button" class="btn g grow" data-a="closeDlg">חזרה</button></div></form>`)};
 FRM.poXF=f=>{const x=fd(f);if(!String(x.note||'').trim())return toast('כתבו סיבה');closeDlg();guard(null,async()=>{try{await fnCall('poAct',{id:x.id,act:'cancel',note:x.note});await after(x.id,'הזמנת הרכש בוטלה')}catch(e){err(e)}})};
 ACT.poEdit=el=>{const c=Q.c[el.dataset.id];if(!c||!c.po)return;const p=c.po;edNew({id:c.po.id,no:p.no,ver:p.upd,sup:p.sup&&p.sup.id||'',supN:p.sup&&p.sup.name||'',br:p.br||NB,note:p.note||'',lines:(p.lines||[]).map(l=>({pid:l.pid,n:l.n,qty:l.qty,unit:l.unit,price:typeof l.price==='number'?l.price:''}))});needProds();go('poEd')};
-ACT.poPdf=el=>{if(el.dataset.busy)return;el.dataset.busy='1';(async()=>{try{const r=await fnCall('poPdf',{id:el.dataset.id});await dxShareDU('data:application/pdf;base64,'+r.b64,'הזמנת רכש '+r.no)}catch(e){err(e)}finally{delete el.dataset.busy}})()};
+ACT.poPdf=el=>{if(el.dataset.busy)return;el.dataset.busy='1';return(async()=>{try{const r=await fnCall('poPdf',{id:el.dataset.id});await dxShareDU('data:application/pdf;base64,'+r.b64,'הזמנת רכש '+r.no)}catch(e){err(e)}finally{delete el.dataset.busy}})()};
 const waText=p=>{const L=(p.lines||[]).map((l,i)=>`${i+1}. ${l.n} – ${n3(l.qty)} ${UN[l.unit]||''}`);const b=hasBr()&&p.br&&p.br!==NB?`\nלסניף: ${bn(p.br)}`:'';
  return `שלום, הזמנת רכש מס׳ ${p.no}${b}\n${L.join('\n')}${p.note?'\nהערה: '+p.note:''}\nתודה`};
 ACT.poWa=el=>{const c=Q.c[el.dataset.id];if(!c||!c.po)return;const p=c.po,s=supById(p.sup&&p.sup.id);

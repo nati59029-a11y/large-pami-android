@@ -263,8 +263,8 @@ V.pslList=id=>{const T='תלושים';if(!on())return{t:T,h:'<div class="empty">
   else{h+=L.map(p=>{const ec=(p.ec||[]).reduce((a,e)=>a+(+e.a||0),0),lk=pslLock(p);
     return `<div class="card" data-psl="${esc(p.id)}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:8px"><label class="cb" style="margin:0;min-width:0"><input type="checkbox" data-c="pslSel" value="${esc(p.id)}"${PS.sel.has(p.id)?' checked':''}> <b>${esc(mfmt(p.mon))}</b></label><b style="white-space:nowrap">נטו ${ag(p.net)}</b></div>
 <div class="note" style="margin:4px 0 8px">ברוטו ${ag(p.gross)}${ec?' · עלויות מעביד '+ils(ec):''}${lk?' · <span class="tag t2">משויך לחיוב</span>':''}</div>
-<div class="row" style="gap:6px"><button type="button" class="btn g grow" data-a="pslView" data-id="${esc(p.id)}">צפייה</button><button type="button" class="btn g grow" data-a="pslSh1" data-id="${esc(p.id)}">שיתוף</button><button type="button" class="btn r grow" data-a="pslDel" data-id="${esc(p.id)}">מחיקה</button></div></div>`}).join('');
-    h+=`<div class="sec"><h3>שיתוף</h3></div><div class="card"><button type="button" class="btn w" ${big} data-a="pslShSel"${PS.sel.size?'':' disabled'}>שיתוף החודשים שנבחרו (<span data-psln>${PS.sel.size}</span>)</button><button type="button" class="btn g w" style="min-height:48px;margin-top:8px" data-a="pslShAll">שיתוף כל התלושים (${L.length})</button><p class="note" style="margin:8px 0 0">הקבצים עצמם נשלחים בשיתוף אחד${L.length>PART?' (מעל '+PART+' – בחלקים)':''}.</p></div>`}
+<div class="row" style="gap:6px"><button type="button" class="btn g grow" data-a="pslView" data-id="${esc(p.id)}">צפייה</button><button type="button" class="btn g grow" data-a="pslSh1" data-id="${esc(p.id)}">שיתוף</button>${window.A4P?A4P.pb('pslSh1',`data-id="${esc(p.id)}"`):''}<button type="button" class="btn r grow" data-a="pslDel" data-id="${esc(p.id)}">מחיקה</button></div></div>`}).join('');
+    h+=`<div class="sec"><h3>שיתוף</h3></div><div class="card"><button type="button" class="btn w" ${big} data-a="pslShSel"${PS.sel.size?'':' disabled'}>שיתוף החודשים שנבחרו (<span data-psln>${PS.sel.size}</span>)</button><button type="button" class="btn g w" style="min-height:48px;margin-top:8px" data-a="pslShAll">שיתוף כל התלושים (${L.length})</button>${window.A4P?A4P.pb('pslShAll','style="min-height:48px;margin-top:8px"','btn g w','הדפסת כל התלושים ('+L.length+')'):''}<p class="note" style="margin:8px 0 0">הקבצים עצמם נשלחים בשיתוף אחד${L.length>PART?' (מעל '+PART+' – בחלקים)':''}.</p></div>`}
   h+=`<div class="sec"><h3>זיהוי בקובץ מרוכז</h3></div><form class="card" data-f="pslTzF" novalidate><label class="f"><span>ת״ז העובד (לא חובה)</span><input name="tz" value="${esc(String(s.pay&&s.pay.tz||''))}" inputmode="numeric" autocomplete="off" maxlength="9"></label><button type="submit" class="btn g w" style="min-height:48px">שמירת ת״ז</button><p class="note" style="margin:8px 0 0">בלי ת״ז העמוד מזוהה לפי השם המלא שבכרטיס.</p></form>`;
   h+='<p class="note">התלושים גלויים למנהל בלבד. העובד מקבל רק מה שמשתפים איתו.</p>';
   return{t:T,s:s.name,h}};
@@ -281,6 +281,7 @@ async function shareL(list){if(!on())return;const files=[];
   for(const p of list){let du=null;try{du=await fget(p.f)}catch(e){}if(typeof du!=='string')continue;const pdf=/^data:application\/pdf;base64,/.test(du),im=/^data:image\/(jpeg|png);base64,/.exec(du);if(!pdf&&!im)continue;
     files.push({name:fname(p)+(pdf?'.pdf':im[1]==='png'?'.png':'.jpg'),mime:pdf?'application/pdf':'image/'+im[1],data:new Uint8Array(await du2b(du).arrayBuffer())})}
   if(!files.length)return toast('הקבצים לא נמצאו במכשיר');const miss=list.length-files.length;
+  if(window.A4P&&A4P.take())return A4P.files(files); // 23.12.2026: הדפסה
   const parts=[];for(let i=0;i<files.length;i+=PART)parts.push(files.slice(i,i+PART));PS.sh={parts,i:0,n:files.length,miss};
   if(parts.length===1)return shPart();shDraw()}
 function shDraw(){const P=PS.sh;if(!P)return;dlg(`<h3>מוכן לשיתוף</h3><p>${P.n} תלושים ב-${P.parts.length} חלקים.${P.miss?' '+P.miss+' לא נמצאו במכשיר.':''}</p><button class="btn w" ${big} data-a="pslShPart">שיתוף חלק ${P.i+1} מתוך ${P.parts.length} (${P.parts[P.i].length} קבצים)</button><button class="btn g w" style="margin-top:8px" data-a="closeDlg">סגירה</button>`)}
@@ -294,9 +295,9 @@ async function shPart(){const P=PS.sh;if(!P)return;const part=P.parts[P.i];
     P.i++;if(P.i<P.parts.length)shDraw();else{PS.sh=null;if(P.parts.length>1)closeDlg();toast(P.n===1?'התלוש מוכן לשיתוף':P.n+' תלושים מוכנים לשיתוף'+(P.miss?' · '+P.miss+' לא נמצאו':''))}}
   catch(e){if(/cancel|abort/i.test(String(e&&(e.name||e.message||e))))return;toast('השיתוף נכשל')}}
 ACT.pslShPart=()=>shPart();
-ACT.pslSh1=el=>{const p=pslById(el.dataset.id);if(p)shareL([p])};
-ACT.pslShSel=()=>{const L=pslOf(PS.sub).filter(p=>PS.sel.has(p.id));if(!L.length)return toast('בחרו חודשים');shareL(L)};
-ACT.pslShAll=()=>{const L=pslOf(PS.sub);if(L.length)shareL(L)};
+ACT.pslSh1=el=>{const p=pslById(el.dataset.id);if(p)return shareL([p])};
+ACT.pslShSel=()=>{const L=pslOf(PS.sub).filter(p=>PS.sel.has(p.id));if(!L.length)return toast('בחרו חודשים');return shareL(L)};
+ACT.pslShAll=()=>{const L=pslOf(PS.sub);if(L.length)return shareL(L)};
 
 /* ---- חיוב אשראי ← עלויות מעביד (אותו מנגנון של "תשלום עבור חשבונית": החיוב מסומן x ולא נספר פעמיים) ---- */
 const KN=Object.fromEntries(EC.map(([k,n])=>[k,n]));
