@@ -381,3 +381,40 @@ describe('(4) חריגת זמן בתכנון ובטיוטה – ניסיון נ�
     assert.doesNotMatch(TH.noQuote(LONG), /ציטוט ישן|wrote/);
   });
 });
+
+// 23.12.2026: "תבדקי במיילים קודמים איזה סכום" – המיילים עם אותו שולח מגיעים למודל, וסכום ממייל קודם נכנס למסמך רק באישור
+describe('(9) מיילים קודמים עם השולח', () => {
+  const RC = (amt) => ({ acts: ['doc', 'send', 'done'], facts: { paid: true, amt, method: 'transfer', want: 'ir', lang: 'he' }, line: 'תשלום' });
+  const old = (o) => GO.addMail(BOX_A, Object.assign({ from: 'משה כהן <' + CUST + '>', date: Date.now() - 20 * 864e5, labels: ['INBOX'] }, o));
+  it('סכום ממייל קודם: המודל מקבל נכנס + נשלח, המנהל נשאל, "כן" → מסמך; שולח אחר / ספאם / חשוד לא נשלחים', async () => {
+    await cust('c1', { name: 'משה כהן', mail: CUST });
+    old({ subject: 'הודעת תשלום', text: 'העברנו לכם היום 2,340 ₪' });
+    GO.addMail(BOX_A, { from: 'x <' + BOX_A + '>', headers: [{ name: 'To', value: CUST }], labels: ['SENT'], date: Date.now() - 19 * 864e5, subject: 'קיבלנו', text: 'תודה, ההעברה התקבלה' });
+    old({ from: 'זר <zar@other.example>', text: 'סוד של לקוח אחר 9,999' });
+    old({ labels: ['SPAM'], text: 'דואר זבל 8,888' });
+    GO.box(BOX_A).history.length = 0; // מיילים ישנים – לא מגיעים בקליטה
+    const x = await mail({ subject: 'קבלה', text: 'נשמח לקבל קבלה על ההעברה' });
+    thQ = [RC(2340)]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תבדקי במיילים קודמים איזה סכום צריך' });
+    assert.ok(p.ok, p.msg);
+    const t = lastTxt(thReqs());
+    assert.match(t, /2,340/); assert.match(t, /אנחנו כתבנו/); assert.match(t, /ההעברה התקבלה/);
+    assert.doesNotMatch(t, /9,999|8,888/);
+    assert.equal(p.r.th.st, 'ask'); assert.match(JSON.stringify(p.r.th.q), /2,340.*במייל קודם/);
+    const r = await sm(M1, { op: 'thAns', id: x.id, ver: p.r.th.ver, a: 'כן' });
+    assert.ok(r.ok, r.msg);
+    assert.equal(r.r.th.st, 'plan', JSON.stringify(r.r.th.q));
+    assert.equal(r.r.th.steps.find((s) => s.k === 'doc').a.lines[0].p, 2340);
+  });
+  it('סכום שלא כתוב בשום מקום → שאלה; סכום שכתוב במייל עצמו → בלי שאלה; אין מיילים קודמים → המודל יודע שנבדק', async () => {
+    await cust('c1', { name: 'משה כהן', mail: CUST });
+    const a = await mail({ subject: 'קבלה', text: 'העברתי 1,170 ₪, אשמח לקבלה' });
+    thQ = [RC(1170)]; model();
+    const p = await sm(M1, { op: 'thPlan', id: a.id, note: 'לטפל' });
+    assert.equal(p.r.th.st, 'plan'); assert.match(lastTxt(thReqs()), /אין מיילים קודמים/);
+    const b = await mail({ subject: 'קבלה', text: 'אשמח לקבלה על ההעברה' });
+    thQ = [RC(777)]; model();
+    const q = await sm(M1, { op: 'thPlan', id: b.id, note: 'לטפל' });
+    assert.equal(q.r.th.st, 'ask'); assert.match(JSON.stringify(q.r.th.q), /ולא במיילים הקודמים/);
+  });
+});

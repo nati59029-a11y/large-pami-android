@@ -83,12 +83,17 @@ function who(req) {
   return a && !state.revoked.includes(a.rt) ? a : null;
 }
 function qmatch(m, q, now) {
+  // 23.12.2026: {a b} = או
+  const g = /\{([^}]*)\}/.exec(String(q || ''));
+  if (g) return g[1].split(/\s+/).filter(Boolean).some((t) => qmatch(m, t, now)) && qmatch(m, String(q).replace(g[0], ' '), now);
   for (const t of String(q || '').split(/\s+/).filter(Boolean)) {
     const neg = t.startsWith('-'), x = neg ? t.slice(1) : t;
     let ok = true;
     if (x === 'in:trash') ok = m.labelIds.includes('TRASH');
     else if (x === 'in:spam') ok = m.labelIds.includes('SPAM');
     else if (/^from:/.test(x)) { const h = ((m.payload && m.payload.headers) || []).find((y) => y.name === 'From'); ok = !!h && String(h.value).toLowerCase().includes(x.slice(5).toLowerCase()); } // 16.11: חסימת שולח
+    else if (/^to:/.test(x)) { const h = ((m.payload && m.payload.headers) || []).find((y) => y.name === 'To'); ok = !!h && String(h.value).toLowerCase().includes(x.slice(3).toLowerCase()); }
+    else if (/^newer_than:(\d+)d$/.test(x)) ok = Number(m.internalDate) >= now - Number(/^newer_than:(\d+)d$/.exec(x)[1]) * 864e5;
     else if (x === 'category:promotions') ok = m.labelIds.includes('CATEGORY_PROMOTIONS');
     else if (/^larger:(\d+)M$/.test(x)) ok = m.sizeEstimate >= Number(/^larger:(\d+)M$/.exec(x)[1]) * 1048576;
     else if (/^older_than:(\d+)y$/.test(x)) ok = Number(m.internalDate) < now - Number(/^older_than:(\d+)y$/.exec(x)[1]) * 365 * 864e5;

@@ -100,6 +100,26 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     check('שרת ישן: בלי שגיאות JS', errs.length === 0, errs);
     await ctx.close();
   }
+  // ---- 23.12.2026: תשובה שמקלידים למזכירה לא נמחקת כשהמסך מתרענן ברקע ----
+  {
+    const S = { th: mkTh({ st: 'ask', q: 'על איזה סכום?', steps: [], warn: [] }) };
+    const { ctx, page, errs } = await open(browser, www, S);
+    await page.evaluate(() => go('sec')); await H.settle(page, 700);
+    await page.click('#secTabs [data-v=mail]'); await H.settle(page, 600);
+    await page.click(`[data-a=secMlOpen][data-id=${MID}]`); await H.settle(page, 900);
+    await page.focus('#secThAns'); await page.keyboard.type('תבדקי במיילים');
+    const g = () => page.evaluate(() => { const e = document.getElementById('secThAns'); return e && [Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').get.call(e), document.activeElement === e]; });
+    await page.evaluate(() => rerender()); await H.settle(page, 200);
+    const a = await g();
+    check('מסך המייל: רענון ברקע לא מוחק את התשובה שמקלידים', !!a && a[0] === 'תבדקי במיילים' && a[1], a);
+    await page.evaluate(() => document.activeElement.blur()); await page.evaluate(() => rerender()); await H.settle(page, 200);
+    const b = await g();
+    check('מסך המייל: גם אחרי שהמקלדת נסגרה', !!b && b[0] === 'תבדקי במיילים', b);
+    await page.click('[data-a=secThAns]'); await H.settle(page, 500);
+    check('מסך המייל: התשובה נשלחה כמו שנכתבה', S.th.ver === 2 && S.th.qa[0].a === 'תבדקי במיילים');
+    check('מסך המייל: בלי שגיאות JS', !errs.length, errs);
+    await ctx.close();
+  }
   // ---- 23.12.2026: בקשת קבלה – "תטפלי בזה" הוא הכפתור הראשי, גם ליד תשובה מוכנה ----
   for (const dreq of ['rc', '']) {
     const S = { draft: { id: MID, to: 'dana@firm.example', text: 'פנייתכם התקבלה.', st: 'pend', flags: [], why: [], ask: dreq ? 'הפונה מבקש קבלה. להכין אותה לאישורך? לחצו "תטפלי בזה"' : '', dreq } };
