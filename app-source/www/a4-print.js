@@ -6,6 +6,8 @@
      ושולחת לעוזר ההדפסה שכבר מותקן במחשב (edb-helper, בלי שינוי בו) – עמוד = עבודה אחת ב-Windows. a4s/main = "דופק" (on, pr, hp, at).
      הלולאה נפרדת מזו של הדף האכיל: חסר נייר במדפסת אחת לא עוצר את השנייה.
    מי יכול: שליחה – כל עובד פעיל ומנהל. תחנה (תפיסה והורדה) – מנהל או עובד עם ההרשאה edb, כמו תחנת הדף האכיל (firestore.rules / storage.rules).
+   23.12.2026 (בקשת בעל העסק): לפני כל הדפסה – חלון "כמה עותקים" (askN: הקלדה או חצים); שיתוף מאפליקציה אחרת – גם "הדפסה" (shareIn);
+     ליד כל "שיתוף" של קובץ – כפתור הדפסה (pb): מריץ את אותה פעולת שיתוף, והקובץ שהיא מכינה הולך להדפסה במקום לחלון השיתוף (take / file).
    אין תחנה / אין אינטרנט – go() מחזיר false, והמסך ממשיך להדפסה הרגילה כמו קודם. */
 (function(root){
 'use strict';
@@ -156,34 +158,50 @@ async function send(u8,o){if(!inBiz())throw new Error('לא מחובר');if(!u8|
   await patch(id,{st:'new'});mineUp(id,{st:'new'});clearTimeout(MT);MT=setTimeout(tickM,2500);if(cfg().on)kick(0);return true}
  catch(e){if((mine().find(y=>y.id===id)||{}).code==='canceled')return true;const m=e&&e.offline||e instanceof TypeError?'אין חיבור לאינטרנט':em(e);mineUp(id,{st:'err',code:'',msg:m,up1:1});patch(id,{st:'err',msg:m.slice(0,200)}).catch(()=>{});throw new Error(m)}}
 // שאלה כשהמחשב של המדפסת לא מגיב: 'q' – לשלוח ולהמתין, 'o' – מדפסת אחרת, '' – ביטול
-let ASK=null;
-const ask=(v,oth)=>new Promise(r=>{if(ASK)ASK('');ASK=x=>{ASK=null;r(x)};dlg(`<h3>המחשב של המדפסת לא מגיב כרגע</h3><p>${v&&v.hp===false?'עוזר ההדפסה במחשב לא פועל, או שהמדפסת לא נמצאה.':'ייתכן שהמחשב כבוי או שהאפליקציה סגורה בו.'}</p><div style="display:grid;gap:8px"><button class="btn" data-a="a4Ask" data-v="q">לשלוח בכל זאת – יודפס כשהמחשב יחזור (עד 24 שעות)</button>${oth?'<button class="btn g" data-a="a4Ask" data-v="o">מדפסת אחרת</button>':''}<button class="btn g" data-a="a4Ask" data-v="">ביטול</button></div>`);
- const d=document.getElementById('dlg');if(d)d.addEventListener('close',()=>{if(ASK)ASK('')},{once:true})});
-ACT.a4Ask=el=>{const f=ASK;ASK=null;closeDlg();if(f)f(el.dataset.v)};
+const ask=(v,oth)=>new Promise(f=>{const d=nBox();if(d.open)nEnd(NR?NR.v:null);NR={f,v:''};d.innerHTML=`<h3>המחשב של המדפסת לא מגיב כרגע</h3><p>${v&&v.hp===false?'עוזר ההדפסה במחשב לא פועל, או שהמדפסת לא נמצאה.':'ייתכן שהמחשב כבוי או שהאפליקציה סגורה בו.'}</p><div style="display:grid;gap:8px"><button type="button" class="btn" data-a="a4Ask" data-v="q">לשלוח בכל זאת – יודפס כשהמחשב יחזור (עד 24 שעות)</button>${oth?'<button type="button" class="btn g" data-a="a4Ask" data-v="o">מדפסת אחרת</button>':''}<button type="button" class="btn g" data-a="a4Ask" data-v="">ביטול</button></div>`;d.showModal()});
+ACT.a4Ask=el=>nEnd(el.dataset.v);
+/* חלון "כמה עותקים" – <dialog> משלו, מעל כל חלון פתוח (גם מעל חלון של חשבונית, בלי לסגור אותו). מחזיר {n} | {o:1} – מדפסת אחרת | null – ביטול.
+   מעל 20 עותקים (המגבלה לעבודה אחת בחוקים) – נשלח בכמה עבודות (many) */
+const MAXC=100;let NR=null;
+const nBox=()=>{let d=document.getElementById('a4N');if(!d){d=document.createElement('dialog');d.id='a4N';d.setAttribute('aria-label','כמה עותקים להדפיס');document.body.append(d);d.addEventListener('cancel',e=>{e.preventDefault();nEnd(NR?NR.v:null)});
+  d.addEventListener('keydown',e=>{e.stopPropagation();if(e.target&&e.target.id==='a4Nn'&&e.key==='Enter'){e.preventDefault();nOk()}})}return d};
+const nVal=()=>{const e=document.getElementById('a4Nn');return Math.max(1,Math.min(MAXC,Math.floor(+(e&&e.value))||1))};
+const nEnd=v=>{const r=NR,d=document.getElementById('a4N');NR=null;if(d&&d.open)d.close();if(r)r.f(v)};
+const nOk=()=>nEnd({n:nVal()});
+const askN=(name,oth)=>new Promise(f=>{const d=nBox();if(d.open)nEnd(NR?NR.v:null);NR={f,v:null};const b='min-width:64px;min-height:56px;font-size:1.5rem';
+ d.innerHTML=`<h3>כמה עותקים להדפיס?</h3><p class="note" style="overflow-wrap:anywhere"><bdi>${esc(name||'')}</bdi></p><div style="display:flex;gap:10px;align-items:center;justify-content:center;margin:14px 0"><button type="button" class="btn g" data-a="a4Nd" data-d="1" aria-label="עוד עותק" style="${b}">▲</button><input id="a4Nn" type="number" min="1" max="${MAXC}" step="1" inputmode="numeric" value="1" aria-label="מספר עותקים" style="width:110px;min-height:56px;text-align:center;font-size:1.6rem;font-weight:800"><button type="button" class="btn g" data-a="a4Nd" data-d="-1" aria-label="פחות עותק" style="${b}">▼</button></div><div style="display:grid;gap:8px"><button type="button" class="btn w" data-a="a4Nok">הדפס</button>${oth?'<button type="button" class="btn g w" data-a="a4Noth">מדפסת אחרת</button>':''}<button type="button" class="btn g w" data-a="a4Nx">ביטול</button></div>`;
+ d.showModal();const i=document.getElementById('a4Nn');i.onfocus=()=>{try{i.select()}catch(e){}};d.querySelector('[data-a=a4Nok]').focus()});
+ACT.a4Nd=el=>{const i=document.getElementById('a4Nn');if(i)i.value=Math.max(1,Math.min(MAXC,nVal()+(+el.dataset.d||0)))};
+ACT.a4Nok=nOk;ACT.a4Noth=()=>nEnd({o:1});ACT.a4Nx=()=>nEnd(null);
+if(typeof root.goBack==='function'){const g0=root.goBack;root.goBack=function(){const d=document.getElementById('a4N');if(d&&d.open){nEnd(null);return true}return g0.apply(this,arguments)}}
+// שליחה של n עותקים: עד 20 בעבודה אחת
+async function many(u8,o,n){const k=Math.ceil(n/20);for(let i=0;i<k;i++)await send(u8,Object.assign({},o,{copies:Math.min(20,n-i*20),name:k>1?String(o.name||'מסמך').slice(0,60)+' ('+(i+1)+' מתוך '+k+')':o.name,other:k>1?null:o.other}));return true}
 /* הכניסה מכל כפתורי ההדפסה: o = {name, pdf: async()=>Uint8Array | base64, other: async()=> ההדפסה הרגילה}.
+   copies – הדפסה בלי לשאול (למשל אוטומטית בסוף מכירה בקופה).
    true – טופל (נשלח / המשתמש ביטל). false – אין תחנה, אין אינטרנט, או שנבחרה מדפסת אחרת: המסך ממשיך כמו קודם */
 async function go(o){if(!inBiz()||navigator.onLine===false)return false;const v=await stn(true);if(!v||v.on!==true)return false;
+ let n=+o.copies||0;if(!n){const r=await askN(o.name,!!o.other);if(!r)return true;if(r.o)return false;n=r.n}
  if(!stnLive(v)){const a=await ask(v,true);if(a==='o')return false;if(a!=='q')return true}
  let d=await o.pdf();if(typeof d==='string')d=Uint8Array.from(atob(d),c=>c.charCodeAt(0));else d=new Uint8Array(d);
- try{await send(d,{name:o.name,other:o.other,fit:!!o.fit,copies:o.copies})}catch(e){toast('ההדפסה לא נשלחה: '+em(e))}return true}
+ try{await many(d,{name:o.name,other:o.other,fit:!!o.fit},n)}catch(e){toast('ההדפסה לא נשלחה: '+em(e))}return true}
 const isOn=()=>!!(SN.v&&SN.v.on===true&&SN.b===String(SY&&SY.bizId||''));
 
 /* ---------- המסך: קבצים מהמכשיר + הגדרת המחשב ---------- */
-const S={F:[],n:1,busy:0,h:null};
+const S={F:[],busy:0,h:null};
 const ACC='.pdf,.docx,.doc,.xlsx,.xls,.xlsm,.csv,application/pdf,image/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv';
 async function add(L){for(const f of L){const x={k:rid(),name:String(f.name||'קובץ').slice(0,80),st:'load',th:[],n:0};S.F.push(x);redraw();
   try{if(f.size>60*1024*1024)throw new Error('הקובץ גדול מדי');x.u8=await toPdf(f);if(x.u8.length>MAXB)throw new Error('הקובץ גדול מדי (עד 30MB)');const d=await openPdf(x.u8);
    try{x.n=d.numPages;if(x.n>MAXP)throw new Error('יותר מ-'+MAXP+' עמודים בקובץ אחד');for(let i=1;i<=Math.min(4,x.n);i++){const p=await d.getPage(i),v0=p.getViewport({scale:1}),v=p.getViewport({scale:300/v0.width}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;x.th.push(c.toDataURL('image/jpeg',.8))}}finally{d.destroy()}x.st='ok';x.w=/^(docx|xls)$/.test(kind(f.name,f.type))}
   catch(e){x.st='bad';x.err=em(e);x.u8=null}redraw()}}
 CHG.a4F=el=>{const L=[...(el.files||[])];el.value='';if(L.length)add(L)};
-CHG.a4N=el=>{S.n=Math.max(1,Math.min(20,Math.floor(+el.value)||1));el.value=S.n};
 ACT.a4X=el=>{S.F=S.F.filter(x=>x.k!==el.dataset.v);redraw()};
 // ההדפסה הרגילה (חלון ההדפסה של המכשיר)
 const other=(u8,name)=>async()=>{const C=typeof shNat==='function'?shNat():null;if(C&&C.Plugins&&C.Plugins.PdfPrint)await C.Plugins.PdfPrint.print({name,data:shB64(u8)});else if(!root.open(URL.createObjectURL(new Blob([u8],{type:'application/pdf'})),'_blank'))toast('הדפדפן חסם את החלון. אפשרו חלונות קופצים ונסו שוב')};
 ACT.a4Go=async()=>{if(S.busy)return;const L=S.F.filter(x=>x.st==='ok');if(!L.length)return;S.busy=1;redraw();
  try{if(navigator.onLine===false)return toast('אין חיבור לאינטרנט');const v=await stn(true);if(!v||v.on!==true)return toast('עוד לא הוגדר מחשב עם מדפסת. אפשר להדפיס ב"מדפסת אחרת"');
+  const r=await askN(L.length===1?L[0].name:L.length+' קבצים (מספר העותקים – מכל קובץ)',false);if(!r)return;
   if(!stnLive(v)&&await ask(v,false)!=='q')return;
-  for(const x of L){try{await send(x.u8,{name:x.name,fit:true,copies:S.n,other:other(x.u8,x.name)});S.F=S.F.filter(y=>y!==x)}catch(e){toast(x.name+': '+em(e));break}}}
+  for(const x of L){try{await many(x.u8,{name:x.name,fit:true,other:other(x.u8,x.name)},r.n);S.F=S.F.filter(y=>y!==x)}catch(e){toast(x.name+': '+em(e));break}}}
  finally{S.busy=0;redraw()}};
 ACT.a4Go2=async()=>{const x=S.F.find(y=>y.st==='ok');if(!x)return;try{await other(x.u8,x.name)()}catch(e){toast('ההדפסה נכשלה: '+em(e))}};
 V.a4=()=>{if(!inBiz())return{t:T,h:'<div class="empty">צריך להתחבר</div>'};if(!SN.t||Date.now()-SN.t>60000)stn(true).then(redraw,()=>{});
@@ -196,9 +214,28 @@ V.a4=()=>{if(!inBiz())return{t:T,h:'<div class="empty">צריך להתחבר</di
 <label class="f"><span>המדפסת</span>${h&&h.ok&&h.L.length?`<select name="name" dir="ltr">${(pick=>h.L.map(p=>`<option value="${esc(p)}"${p===pick?' selected':''}>${esc(p)}</option>`).join(''))(h.L.find(p=>p.toLowerCase().includes(c.name.toLowerCase()))||h.L.find(p=>/samsung/i.test(p)))}</select>`:`<input name="name" dir="ltr" maxlength="80" value="${esc(c.name)}">`}</label>
 <button class="btn w" type="submit">שמירה</button></form>${c.on?`<button class="btn g w" data-a="a4Test" style="margin-top:8px">הדפסת דף ניסיון</button><p class="note">${esc(W.err||(W.hp?'פעיל: '+W.pr:'בודק…'))}</p>`:''}</details>`;
  return{t:T,h:`${st}<label class="btn w" style="display:flex;align-items:center;justify-content:center;cursor:pointer;margin-bottom:10px">בחירת קבצים מהמכשיר<input type="file" multiple accept="${ACC}" data-c="a4F" hidden></label><p class="note">PDF, תמונות, Word (docx) ו-Excel. ההדפסה בשחור-לבן.</p>${fl}
-${okN?`<div class="card"><label class="f"><span>כמה עותקים מכל קובץ</span><input type="number" min="1" max="20" inputmode="numeric" data-c="a4N" value="${S.n}"></label><button class="btn w" data-a="a4Go"${S.busy||ld?' disabled':''}>${S.busy?'שולח…':'הדפסה'}</button>${okN===1?'<button class="btn g w" data-a="a4Go2" style="margin-top:8px">מדפסת אחרת</button>':''}</div>`:''}${set}`}};
+${okN?`<div class="card"><button class="btn w" data-a="a4Go"${S.busy||ld?' disabled':''}>${S.busy?'שולח…':'הדפסה'}</button>${okN===1?'<button class="btn g w" data-a="a4Go2" style="margin-top:8px">מדפסת אחרת</button>':''}</div>`:''}${set}`}};
 root.a4Tile=k=>{if(!inBiz())return'';if(!SN.t||SN.b!==String(SY.bizId||'')){const b=isOn();stn().then(()=>{if(isOn()!==b)try{rerender()}catch(e){}},()=>{})}if(!isOn()&&!stOk())return'';
  return `<button class="tile" data-a="${k==='add'?'addGo':'go'}" data-v="a4" style="font-size:${k==='add'?'1rem':'1.15rem;text-align:center;border-color:var(--acc);color:var(--acc)'}">${ico('doc')}${T}</button>`};
+
+/* ---------- הדפסה מכל כפתור שיתוף ---------- */
+let CAP=0;
+// הקובץ ששיתוף הכין הולך להדפסה (פעם אחת). נקרא מ-outSave / shareFile / shareL וכו'
+const take=()=>{if(!CAP)return false;CAP=0;return true};
+ACT.a4As=async el=>{const f=ACT[el.dataset.x];if(!f||el.dataset.p)return;el.dataset.p='1';const c=CAP=Date.now()+Math.random();try{await f(el)}catch(e){toast('ההדפסה נכשלה: '+em(e))}finally{if(CAP===c)CAP=0;delete el.dataset.p}};
+const canP=(name,type)=>/^(pdf|img|docx|xls)$/.test(kind(name,type));
+// קובץ אחד: המרה ל-PDF → כמה עותקים → מדפסת הדפים; בלי תחנה – ההדפסה הרגילה של המכשיר
+async function file(name,data,mime){try{const b=new Blob([data],{type:mime||''});b.name=name;const nm=String(name||'מסמך').replace(/\.[a-z0-9]{2,5}$/i,''),k=kind(name,mime);if(k!=='pdf')toast('מכין להדפסה…');const u8=await toPdf(b),oth=other(u8,nm);if(!await go({name:nm,pdf:async()=>u8,other:oth,fit:true}))await oth()}catch(e){toast('ההדפסה נכשלה: '+em(e))}return true}
+// כמה קבצים: נפתחים במסך "הדפסת קבצים ודפים" עם תצוגה מקדימה, ומשם "הדפסה"
+function files(L){const ok=L.filter(o=>canP(o.name,o.mime));if(!ok.length){toast('אין כאן קבצים שאפשר להדפיס');return true}if(ok.length<L.length)toast(L.length-ok.length+' קבצים לא ניתנים להדפסה');
+ if(ok.length===1)return file(ok[0].name,ok[0].data||ok[0].b,ok[0].mime);try{closeDlg()}catch(e){}go2();add(ok.map(o=>{const b=new Blob([o.data||o.b],{type:o.mime||''});b.name=o.name;return b}));return true}
+const go2=()=>{if(cur().v!=='a4')root.go('a4')};
+/* pb(פעולת השיתוף, מאפיינים, class, תוכן) – כפתור "הדפסה" */
+const pb=(act,attrs,cls,txt)=>`<button type="button" class="${cls||'btn g grow'}" data-a="a4As" data-x="${act}" ${attrs||''}${txt?' aria-label="הדפסה"':''}>${txt||'הדפסה'}</button>`;
+/* ---------- שיתוף מאפליקציה אחרת ---------- */
+const shOk=L=>inBiz()&&L.length>0&&L.every(x=>!!x&&x.kind!=='text'&&canP(x.name,x.mime));
+async function shareIn(L,P){toast('פותח להדפסה…');const F=[];let bad=0;for(const x of L){try{const d=await P.read({id:x.id});if(!d||typeof d.dataURL!=='string')throw 0;const b=du2b(d.dataURL);b.name=String(x.name||'קובץ');F.push(b)}catch(e){bad++}}
+ if(bad)toast(bad===1&&L.length===1?'הקובץ לא נקרא':bad+' קבצים לא נקראו');if(!F.length)return;S.F=[];go2();await add(F)}
 
 /* ---------- התחנה ---------- */
 const W={t:0,lk:0,hp:null,pr:'',err:'',hb:0,sig:''},CUR='lp-a4-cur';
@@ -249,5 +286,5 @@ async function tick0(){let w=8000,lk=0;try{if(!cfg().on||!stOk()){w=20000;return
  catch(e){w=20000}finally{if(lk)W.lk=0;clearTimeout(W.t);W.t=setTimeout(tick,w)}}
 setTimeout(tick,9000);
 
-root.A4P={go,on:isOn,stn,send,add,toPdf,imgsPdf,cfg,W,S,A4Q};
+root.A4P={take,file,files,pb,shOk,shareIn,canP,askN,go,on:isOn,stn,send,add,toPdf,imgsPdf,cfg,W,S,A4Q};
 })(typeof window!=='undefined'?window:globalThis);

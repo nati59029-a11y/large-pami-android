@@ -60,8 +60,8 @@ function vzInit(v){const box=v.querySelector('.vimg');if(!box)return;const imgs=
 ACT.vwZoom=el=>{const v=document.getElementById('viewer'),Z=v&&v._vz;if(!Z)return;const C=Z.box.getBoundingClientRect();vzTo(Z,+el.dataset.d>0?Z.s*1.5:Z.s/1.5,C.left+C.width/2,C.top+C.height/2)};
 
 /* ---- כפתורי מסך הצפייה ---- */
-// 22.12.2026: "הדפסה" – ישר למדפסת הדפים (a4-print.js). מופיע רק כשהוגדר מחשב עם מדפסת
-const prB=()=>window.A4P&&A4P.on()?'<button class="btn g" data-a="vwPrint">הדפסה</button>':'';
+// 22.12.2026: "הדפסה" – ישר למדפסת הדפים (a4-print.js). בלי מחשב מוגדר – ההדפסה הרגילה של המכשיר
+const prB=()=>window.A4P?'<button class="btn g" data-a="vwPrint">הדפסה</button>':'';
 function vwEnh(){const v=document.getElementById('viewer');if(!v||v.dataset.enh||!VW)return;v.dataset.enh='1';const bar=v.querySelector('.vbar');if(!bar)return;
  if(VW.pdf){const sh=bar.querySelector('[data-a="vwShare"]'),r=document.createElement('div');r.className='vbar vact';
   r.innerHTML='<button class="btn g" data-a="vwSave">שמירה במכשיר</button>'+prB();if(sh)r.append(sh);bar.after(r);return}
