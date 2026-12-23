@@ -23,7 +23,8 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
           trap 'rm -f "$RUNNER_TEMP/chk/sa.json"' EXIT
           npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
-          cat > chk.js <<'EOF'          const admin = require('firebase-admin');
+          cat > chk.js <<'EOF'
+          const admin = require('firebase-admin');
           admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
           const db = admin.firestore();
           // קריאה בלבד, מספרים בלבד (המאגר ציבורי): בלי שמות, קודי פריט, ברקודים או מחירים
