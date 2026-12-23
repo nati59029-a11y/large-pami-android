@@ -226,7 +226,7 @@ describe('(ג) גרסה ועריכה', () => {
     const inv = steps.map((s) => (s.k === 'doc' ? { k: 'doc', a: { t: 'inv', vm: 'inc', lines: s.a.lines } } : s));
     assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: inv })).reason, 'paid');
     const rc = steps.map((s) => (s.k === 'doc' ? { k: 'doc', a: { t: 'rc', vm: 'inc', amt: 1170, pay: { method: 'transfer' } } } : s));
-    assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: rc.filter((s) => s.k !== 'cust') })).reason, 'need-cust');
+    assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: rc.filter((s) => !['cust', 'send'].includes(s.k)) })).reason, 'need-cust');
     assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: steps.concat([{ k: 'pay', a: {} }]) })).reason, 'bad-plan');
     const r = await sm(M1, { op: 'thGo', id: x.id, ver: 2, sid: sid() });
     assert.equal(r.r.th.st, 'done', JSON.stringify(r.r.th.steps));
