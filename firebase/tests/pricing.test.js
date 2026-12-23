@@ -370,7 +370,7 @@ describe('תמחור חשבונית ספק – שרת', () => {
     const L = [
       { n: 'צלחות עמוקות ירוקות', qty: 2, cost: 5, pid: 'pR', price: 12, nm: 'מגשים עמוקים' },
       { n: 'קערות ירוקות 20', qty: 3, cost: 2, price: 6, nm: 'קערות ירוקות' },
-      { n: 'במבה 80 גרם', bc: '729001', qty: 1, cost: 3, pid: 'pA', nm: '' }, // nm ריק – השם לא משתנה ואין כינוי
+      { n: 'במבה 80 גרם', bc: '729001', qty: 1, cost: 3, pid: 'pA', nm: '' }, // nm ריק – השם לא משתנה; השם בחשבונית נשמר ככינוי (22.12.2026)
     ];
     const id = await mk(MGR, L);
     assert.equal((await call('piClaim', P1, { id })).status, 'OK');
@@ -382,7 +382,7 @@ describe('תמחור חשבונית ספק – שרת', () => {
     const r = await get(PFX() + 'prod/pR');
     assert.equal(r.name, 'מגשים עמוקים'); assert.deepEqual(r.al, ['צלחת ירוקה', 'צלחות עמוקות ירוקות'], 'השם הישן נשמר פעם אחת (גם בחשבונית)');
     assert.equal(r.price, 12); assert.deepEqual(r.q, { br1: 3 });
-    const a = await get(PFX() + 'prod/pA'); assert.equal(a.name, 'במבה'); assert.equal(a.al, undefined);
+    const a = await get(PFX() + 'prod/pA'); assert.equal(a.name, 'במבה'); assert.deepEqual(a.al, ['במבה 80 גרם'], 'קישור למוצר בשם אחר – השם בחשבונית נשמר ככינוי');
     const log = (await coll(PFX() + 'stockLog')).find((x) => x.prod === 'pR' && x.why === 'prod');
     assert.match(log.note, /שם: צלחות עמוקות ירוקות → מגשים עמוקים/);
     const nid = (await get(PFX() + 'pinv/' + id)).lines[1].pid;
