@@ -57,6 +57,7 @@ function build(x, PM) {
   if (o && typeof o.id === 'string' && ID.test(o.id)) d.ord = { id: o.id, no: Number.isInteger(+o.no) ? +o.no : 0 };
   const pr = prOf(x.pr); if (pr) d.pr = pr;
   if (UR.includes(x.ur)) d.ur = x.ur;
+  const vr = vrOf(x.vr); if (vr.length) d.vr = vr;
   if (!gen && x.sx && typeof x.sx === 'object') { const sx = {}; ids.forEach((id) => { const t = clean(x.sx[id], 150); if (t) sx[id] = t; }); if (Object.keys(sx).length) d.sx = sx; }
   return { ok: true, d };
 }
@@ -83,7 +84,19 @@ function forSup(items, supId) {
 }
 // השם של הפריט אצל ספק מסוים (sx), ושורה להזמנה: שם + כמות + "לא דחוף"
 const nameAt = (it, sid) => { const t = it && it.sx && typeof it.sx === 'object' && Object.prototype.hasOwnProperty.call(it.sx, sid) ? clean(it.sx[sid], 150) : ''; return t || (it && it.n) || ''; };
-const lineAt = (it, sid) => nameAt(it, sid) + (it.q ? ' – כמות ' + fmtQ(it.q) : '') + (it.ur === 'week' ? ' (לשבוע הקרוב, לא דחוף)' : '');
+// vr (רשות) – הצבעים / הגדלים שחסרים, למוצר עם ברקוד אחד (prod.cols)
+const vrOf = (a) => [...new Set((Array.isArray(a) ? a : []).filter((v) => typeof v === 'string').map((v) => clean(v, 30)).filter(Boolean))].slice(0, 40);
+const vrT = (it) => { const v = vrOf(it && it.vr); return v.length ? ': ' + v.join(', ') : ''; };
+// famKey(שם) → השם בלי צבע, גודל ומספרים – כדי שמוצר שיש לו הרבה צבעים וגדלים יופיע ברצף. ריק = אין משפחה
+const COLW = 'אדום|אדומ|כחול|ירוק|צהוב|שחור|לבנ|ורוד|סגול|כתומ|אפור|חומ|זהוב|תכלת|טורקיז|בורדו|בז|קרמ|זהב|כספ|כסופ|שקופ|לילכ|מנטה|נחושת|רוזגולד|רוז|גולד|סילבר|אפרסק|חרדל|פוקסיה|שמנת|צבעוני|קטנ|גדול|בינוני|ענק|בהיר|כהה|נייבי|פודרה|מוקה|פסטל|מטאלי';
+const COL1 = new RegExp('^ה?(' + COLW + ')(ה|ת|ימ|ות|ית|יות|יימ)?$'), SZ1 = /^(red|blue|green|yellow|black|white|pink|purple|orange|grey|gray|brown|gold|silver|beige|big|mini|מיני|xs|s|m|l|xl|xxl|xxxl|[2-5]xl|small|medium|large|מידה|מידות|צבע|צבעימ|גודל|קוטר|מס|מספר|אינצ|אינטש|סמ|ממ|מ|מטר|ליטר|מל|ל|גרמ|גר|קג|יח|יחידות|x|\*)$/;
+const fin = (w) => w.replace(/ך/g, 'כ').replace(/ם/g, 'מ').replace(/ן/g, 'נ').replace(/ף/g, 'פ').replace(/ץ/g, 'צ');
+function famKey(n) {
+  const W = clean(n, 200).toLowerCase().replace(/(\d)[.,](\d)/g, '$1$2').replace(/["'׳״`’]/g, '').replace(/[^0-9a-zא-ת]+/g, ' ').trim().split(' ');
+  return W.map(fin).filter((w) => w && !/^\d+([x*]\d+)*[a-zא-ת]{0,4}$/.test(w) && !SZ1.test(w)).filter((w, i) => !i || !COL1.test(w)) // המילה הראשונה היא שם המוצר (לבנה, שמנת, קרם)
+    .map((w) => w.replace(/^([א-ת]{3,}?)(ימ|ות|ת|ה)$/, (m, a, b) => a + (b === 'ימ' ? '' : '~'))).join(' '); // צלחת = צלחות, אבל מגב ≠ מגבת
+}
+const lineAt = (it, sid) => nameAt(it, sid) + vrT(it) + (it.q ? ' – כמות ' + fmtQ(it.q) : '') + (it.ur === 'week' ? ' (לשבוע הקרוב, לא דחוף)' : '');
 // bundle(מוצר, idOf) → { sups:[{id,name}], sx }: ספק המוצר (sup) וכל הספקים באוסף (alts [{ sup, n?, bc? }]). idOf(שם) → מזהה ספק. עד 10 ספקים
 function bundle(p, idOf) {
   const G = new Map(), put = (nm, t) => { nm = clean(nm, 60); const id = nm && idOf(nm); if (!id || !ID.test(id)) return; if (!G.has(id)) { if (G.size >= MAXS) return; G.set(id, { id, name: nm, t: [] }); } const g = G.get(id); if (!g.t.includes(t)) g.t.push(t); };
@@ -334,6 +347,6 @@ function orDiff(x) {
   return out;
 }
 
-const api = { UR, UR_L, nameAt, lineAt, bundle, ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
+const api = { vrOf, vrT, famKey, UR, UR_L, nameAt, lineAt, bundle, ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.HsCore = api;
 })(typeof self !== 'undefined' ? self : this);

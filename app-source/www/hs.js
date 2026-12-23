@@ -125,6 +125,7 @@ const WHYT=w=>C.WHY_L[w]||'';
 const supTags=x=>x.gen?'<span class="tag t1">כללי – מופיע לכל הספקים</span>':(x.supN||[]).map((n,i)=>`<span class="tag">${esc(n||supName((x.sups||[])[i])||'ספק')}</span>`).join('');
 const urT=x=>C.UR_L[x.ur]?`<span class="tag${x.ur==='shelf'?' t1':''}">${C.UR_L[x.ur]}</span>`:'';
 /* אוסף ספקים: שם המוצר אצל ספק שהוא שונה אצלו */
+const vrL=x=>{const v=C.vrOf(x.vr);return v.length?`<small>צבעים / גדלים: <b style="display:inline">${esc(v.join(', '))}</b></small>`:''};
 const sxL=x=>x.gen||!x.sx?'':(x.sups||[]).filter(id=>C.nameAt(x,id)!==x.n).map(id=>`<small>אצל ${esc(supName(id)||(x.supN||[])[(x.sups||[]).indexOf(id)]||'ספק')}: ${esc(C.nameAt(x,id))}</small>`).join('');
 const orOf=(o,d)=>C.orOf(o,d);
 /* "נרשם ← תוקן" (27.11.2026): מה שהעובד רשם מול מה שהמאשר תיקן, לכולם ובכל הלשוניות */
@@ -148,7 +149,7 @@ function itemH(x,mode){
  if(x.ord&&x.ord.id&&ordOn())acts+=`<button type="button" class="btn g s" data-a="go" data-v="oxOrd" data-arg="${esc(x.ord.id)}">להזמנה #${esc(x.ord.no||'')}</button>`;
  return `<div class="card hs-it" data-hs="${esc(x.id)}" style="padding:10px 12px"><div class="m"><b>${esc(x.n)}</b>
  <div class="hs-tg">${supTags(x)}${urT(x)}<span class="tag">${esc(WHYT(x.why))}</span>${x.ord&&x.ord.id?`<span class="tag">הזמנה #${esc(x.ord.no||'')}</span>`:''}${odTag(x,mode)}${mode==='pend'?'<span class="tag t1">ממתין לאישור</span>':mode==='rej'?'<span class="tag">נדחה</span>':''}</div>
- ${det?`<small>${esc(det)}</small>`:''}${sxL(x)}<small>${esc(meta)}</small>${orH(x)}${odLine(x)}${hA?`<small>${hA.k==='inv'?(hA.au?'ירד אוטומטית (התאמה בטוחה) מחשבונית':'עודכן שהגיע מחשבונית')+(hA.inv?' #'+esc(hA.inv):'')+(hA.sup?' של '+esc(hA.sup):'')+' · '+esc(tm(hA.t))+' · '+esc(nmOf(hA.byN)):`הגיע · ${esc(tm(hA.t))} · ${esc(nmOf(hA.byN))}`}</small>`:''}${hP?`<small>הגיע חלקית בחשבונית${hP.inv?' #'+esc(hP.inv):''} · ${esc(tm(hP.t))} · ${esc(nmOf(hP.byN))} · נשארו ${esc(C.fmtQ(hP.q))} מתוך ${esc(C.fmtQ(hP.q0))} (לפי יחידות החשבונית)</small>`:''}${hD?`<small>נמחק · ${esc(tm(hD.t))} · ${esc(nmOf(hD.byN))}</small>`:''}${mode==='rej'?`<small>נדחה${hR?' ע"י '+esc(nmOf(hR.byN))+' · '+esc(tm(hR.t)):''}${x.rj?' · סיבה: '+esc(x.rj):''}</small>`:''}</div>
+ ${det?`<small>${esc(det)}</small>`:''}${vrL(x)}${sxL(x)}<small>${esc(meta)}</small>${orH(x)}${odLine(x)}${hA?`<small>${hA.k==='inv'?(hA.au?'ירד אוטומטית (התאמה בטוחה) מחשבונית':'עודכן שהגיע מחשבונית')+(hA.inv?' #'+esc(hA.inv):'')+(hA.sup?' של '+esc(hA.sup):'')+' · '+esc(tm(hA.t))+' · '+esc(nmOf(hA.byN)):`הגיע · ${esc(tm(hA.t))} · ${esc(nmOf(hA.byN))}`}</small>`:''}${hP?`<small>הגיע חלקית בחשבונית${hP.inv?' #'+esc(hP.inv):''} · ${esc(tm(hP.t))} · ${esc(nmOf(hP.byN))} · נשארו ${esc(C.fmtQ(hP.q))} מתוך ${esc(C.fmtQ(hP.q0))} (לפי יחידות החשבונית)</small>`:''}${hD?`<small>נמחק · ${esc(tm(hD.t))} · ${esc(nmOf(hD.byN))}</small>`:''}${mode==='rej'?`<small>נדחה${hR?' ע"י '+esc(nmOf(hR.byN))+' · '+esc(tm(hR.t)):''}${x.rj?' · סיבה: '+esc(x.rj):''}</small>`:''}</div>
  <div class="hs-acts">${acts}</div></div>`}
 /* ---------- הוזמן (19.11.2026) ----------
    od = { u, byN, t, sup, eta }: מי סימן "הוזמן" (u / byN – בשם המבצע, נאכף בכללים), מתי (t = ut), מאיזה ספק (sup, עד 60), צפי הגעה (eta, YYYY-MM-DD או ריק).
@@ -191,7 +192,7 @@ function supTab(){
  const pick=`<div class="hs-tg" role="group" aria-label="הצג ספק">${cb('','הכל',!HS.sel)}${CH.map(g=>cb(g.id,esc(g.name)+' ('+cnt(g)+')',HS.sel===g.id)).join('')}</div>`;
  const genN=gen.length?`<p class="note">${gen.length} פריטים כלליים מופיעים אצל כל ספק${G.length?'':' – בחרו ספק כדי לשלוח אותם'}.</p>`:'';
  const odT=x=>{const o=x.od;if(!o||typeof o!=='object')return '';const l=odLate(x);return `<span class="tag${l?' t1':''}">הוזמן${o.sup?' מ'+esc(o.sup):''}${l?' – באיחור':''}</span>`};
- const row=(r,g)=>`<div class="hs-sr"><b>${esc(C.nameAt(r.it,g.id))}</b>${r.it.q?` · כמות ${esc(C.fmtQ(r.it.q))}`:''} ${r.all?'<span class="tag t1">מופיע לכל הספקים</span>':''}${urT(r.it)}${odT(r.it)}${r.it.od?`<div>${odLine(r.it)}</div>`:''}</div>`;
+ const row=(r,g)=>`<div class="hs-sr"><b>${esc(C.nameAt(r.it,g.id)+C.vrT(r.it))}</b>${r.it.q?` · כמות ${esc(C.fmtQ(r.it.q))}`:''} ${r.all?'<span class="tag t1">מופיע לכל הספקים</span>':''}${urT(r.it)}${odT(r.it)}${r.it.od?`<div>${odLine(r.it)}</div>`:''}</div>`;
  const card=g=>{const ph=HS.ph[g.id];return `<div class="card" data-hsg="${esc(g.id)}"><div class="row" style="align-items:center"><h3 class="grow" style="margin:0">${esc(g.name)} (${cnt(g)})</h3>${ph?`<button type="button" class="chip" data-a="hsPhEd" data-id="${esc(g.id)}" style="min-height:32px">☎ ${esc(ph)}</button>`:''}</div>
  ${g.L.map(r=>row(r,g)).join('')}${g.L.length?'':'<p class="note">אין פריטים לספק הזה.</p>'}
  <div class="hs-acts"><button type="button" class="btn s" data-a="hsWa" data-id="${esc(g.id)}">וואטסאפ לספק</button><button type="button" class="btn g s" data-a="hsPdf" data-k="share" data-id="${esc(g.id)}">קובץ לשיתוף</button><button type="button" class="btn g s" data-a="hsPdf" data-k="print" data-id="${esc(g.id)}">הדפסה</button>${tkOk()&&C.split(g.L).need.length?`<button type="button" class="btn g s" style="min-height:44px" data-a="hsTk" data-id="${esc(g.id)}">צור משימת הזמנה</button>`:''}</div></div>`};
@@ -264,7 +265,7 @@ ACT.hsImgShare=()=>{if(HS.big)return dxShareDU(HS.big,'LargePami_item')};
 const blank=()=>({id:'',n:'',sups:[],gen:false,why:'store',q:'',custOn:false,cust:{nm:'',ph:''},ord:null,img:null,imgDel:false,np:0,busy:0,touched:false,auto:false});
 ACT.hsNew=()=>{if(!on())return;HS.f=blank();xLoad();catLoad();go('hsEd','')};
 ACT.hsEdit=el=>{const x=find(el.dataset.id);if(!x||x.st==='rej'||(x.st==='pend'&&!apr()&&x.by!==SY.uid))return;
- HS.f=Object.assign(blank(),{id:x.id,n:x.n,sups:(Array.isArray(x.sups)?x.sups:[]).map((id,i)=>({id,name:String((x.supN||[])[i]||supName(id)||id)})).filter(s=>typeof s.id==='string'&&idOk(s.id)),gen:!!x.gen,why:x.why||'store',q:x.q?String(x.q):'',
+ HS.f=Object.assign(blank(),{id:x.id,n:x.n,vr:C.vrOf(x.vr),sups:(Array.isArray(x.sups)?x.sups:[]).map((id,i)=>({id,name:String((x.supN||[])[i]||supName(id)||id)})).filter(s=>typeof s.id==='string'&&idOk(s.id)),gen:!!x.gen,why:x.why||'store',q:x.q?String(x.q):'',
   custOn:!!(x.cust&&(x.cust.nm||x.cust.ph)),cust:Object.assign({nm:'',ph:''},x.cust||{}),ord:x.ord&&x.ord.id?{id:x.ord.id,no:x.ord.no||0}:null,np:x.np?1:0,touched:true,pend:x.st==='pend',pr:x.pr||null,prN:x.n});
  xLoad();catLoad();if(x.np)imgGet(x.id).then(imgPaint);go('hsEd',x.id)};
 /* זיהוי המוצר מהמלאי (19.11.2026): חיפוש בכל מוצרי הקטלוג (שם, כינוי, ברקוד, קוד פריט). הספק של המוצר (prod.sup) מוצע ראשון ונבחר אוטומטית בחוסר חדש */
@@ -320,6 +321,7 @@ V.hsEd=id=>{const T=id?'עריכת חוסר':'חוסר חדש';const f=HS.f;if(!
  return{t:T,h:`<form class="card" data-f="hsSave" autocomplete="off">
  <label class="f"><span>שם המוצר</span><input data-i="hsN" maxlength="80" value="${esc(f.n)}" placeholder="למשל: חלב 3% ליטר" required></label>
  <div id="hsSug">${sugH(sugList())}</div>
+ ${f.vr&&f.vr.length&&!f.vrDel?`<p class="note">צבעים / גדלים: ${esc(f.vr.join(', '))} <button type="button" class="btn g s" data-a="hsVrRm">הסרת הצבעים</button></p>`:''}
  <div class="sec" style="margin-top:6px"><b>ספקים</b></div><div id="hsSups">${supsH()}</div>
  <div class="sec" style="margin-top:8px"><b>בשביל מה?</b></div><div class="hs-tg">${w('store','לחנות')}${w('order','להזמנה')}${w('both','שניהם')}</div>
  <label class="f" style="margin-top:8px"><span>כמות (רשות)</span><input data-i="hsQ" inputmode="decimal" maxlength="9" value="${esc(f.q)}" placeholder="למשל 6"></label>
@@ -339,6 +341,7 @@ CHG.hsSupPick=el=>{const f=HS.f,id=el.value;if(!f||!idOk(id))return;if(f.sups.le
 CHG.hsGen=el=>{const f=HS.f;if(!f)return;f.gen=el.checked;f.touched=true;supsRe()};
 ACT.hsWhy=el=>{const f=HS.f;if(!f||!C.WHY.includes(el.dataset.v))return;f.why=el.dataset.v;rerender()};
 CHG.hsCustOn=el=>{const f=HS.f;if(!f)return;f.custOn=el.checked;rerender()};
+ACT.hsVrRm=()=>{if(HS.f){HS.f.vrDel=1;rerender()}};
 ACT.hsOrdRm=()=>{if(HS.f){HS.f.ord=null;rerender()}};
 ACT.hsImgRm=()=>{const f=HS.f;if(!f)return;f.img=null;if(f.np)f.imgDel=true;imgPaint()};
 CHG.hsFile=async el=>{const fl=el.files&&el.files[0];el.value='';const f=HS.f;if(!fl||!f)return;if(fl.type&&!/^image\//.test(fl.type))return toast('אפשר לצרף תמונה בלבד');
@@ -377,13 +380,13 @@ FRM.hsSave=async()=>{const f=HS.f;if(!f||f.busy||!on())return;
   else{if(!old)throw new Error('הפריט לא נמצא. רעננו את הרשימה.');const d=Object.assign({},r.d,{np,ub:me,ut:nextUt(old)});
    /* 23.12.2026: שם שהשתנה – השמות אצל הספקים (sx) כבר לא נכונים ונמחקים; ספק שהוסר – השם שלו יורד */
    if(old.sx&&r.d.n===old.n&&!r.d.gen){const e=Object.entries(old.sx).filter(([k])=>r.d.sups.includes(k));if(e.length)d.sx=Object.fromEntries(e)}
-   const M=['n','nk','gen','sups','supN','why','q','cust','ord','pr','np','ub','ut'].concat(old.sx?['sx']:[]);
+   const M=['n','nk','gen','sups','supN','why','q','cust','ord','pr','np','ub','ut'].concat(old.sx?['sx']:[],f.vrDel?['vr']:[]);/* vr (צבעים) לא נשלח בעריכה רגילה – כדי לא לדרוס בחירה ממכשיר אחר */
    /* 27.11.2026: מאשר ששומר פריט ממתין = אישור. הכללים: or רק בכתיבת אישור שמשנה st/h/ub/ut/or בלבד – לכן שתי כתיבות:
       (1) התיקון כשהפריט עדיין ממתין (כמו עריכה רגילה; בלי שינוי – מדלגים); (2) st 'open' + רשומת 'ok' + or (מה שהעובד רשם, אם השם/ספקים/כמות/מטרה השתנו) */
    const ap=old.st==='pend'&&apr(),pre=ap?JSON.parse(JSON.stringify(old)):null,J=v=>JSON.stringify(v===undefined?null:v);
    if(!ap||M.some(k=>k!=='ub'&&k!=='ut'&&J(d[k])!==J(old[k]))){
     await fsx('/hsr/'+id+'?'+mask(M),{method:'PATCH',body:JSON.stringify({fields:flds(d)})});
-    ['q','cust','ord','pr','sx'].forEach(k=>{if(!(k in d))delete old[k]});Object.assign(old,d)}
+    ['q','cust','ord','pr','sx'].concat(f.vrDel?['vr']:[]).forEach(k=>{if(!(k in d))delete old[k]});Object.assign(old,d)}
    x=old;
    if(ap){const o=orOf(pre,r.d),ut=nextUt(x),h=C.hAdd(x.h,{k:'ok',t:ut,byN:me,u:SY.uid}),F={st:'open',h,ub:me,ut};if(o)F.or=o;
     try{await fsx('/hsr/'+id+'?'+mask(Object.keys(F)),{method:'PATCH',body:JSON.stringify({fields:flds(F)})});Object.assign(x,F);ok=1}catch(e2){ok=2}
@@ -408,7 +411,7 @@ ACT.hsWa=async el=>{const g=HS.G[el.dataset.id];if(!g||!idOk(g.id))return;const 
  const ph=await phGet(g.id);if(ph&&C.phOk(ph))return waSend(g,ph);phDlg(g,true)};
 /* 22.11.2026: "צור משימת הזמנה" – טופס "משימה חדשה" ממולא מראש (tasks-wc.js: TKW.prefill), יעד מוצע היום. מנהל בלבד, כשתוספת המשימות פעילה. בלי כתיבה מכאן */
 const tkOk=()=>{try{return !!(window.TKW&&typeof TKW.pfOk==='function'&&TKW.pfOk())}catch(e){return false}};
-ACT.hsTk=el=>{const g=HS.G[el.dataset.id];if(!g||!tkOk())return;const N=C.split(g.L).need.map(r=>C.nameAt(r.it,g.id)+(r.it.q?' ×'+C.fmtQ(r.it.q):'')+(r.it.ur==='week'?' (לא דחוף)':''));if(!N.length)return toast('כל הפריטים לספק הזה כבר הוזמנו');
+ACT.hsTk=el=>{const g=HS.G[el.dataset.id];if(!g||!tkOk())return;const N=C.split(g.L).need.map(r=>C.nameAt(r.it,g.id)+C.vrT(r.it)+(r.it.q?' ×'+C.fmtQ(r.it.q):'')+(r.it.ur==='week'?' (לא דחוף)':''));if(!N.length)return toast('כל הפריטים לספק הזה כבר הוזמנו');
  TKW.prefill('להזמין מ'+g.name+': '+N.slice(0,6).join(', ')+(N.length>6?' ועוד '+(N.length-6):''),{dk:'td'})};
 ACT.hsPhEd=el=>{const g=HS.G[el.dataset.id];if(g&&idOk(g.id))phDlg(g,false)};
 ACT.hsPhSave=async el=>{const g=HS.G[el.dataset.id],i=document.getElementById('hsPh');if(!g||!i||!idOk(g.id))return;/* המזהה נכנס לנתיב – רק תבנית מותרת */const v=i.value;if(!C.phOk(v))return toast('מספר טלפון לא תקין');
@@ -523,5 +526,5 @@ ACT.hsSoAdd=async el=>{const a=HS.ask;if(!a||el.disabled)return;
  closeDlg();tilePaint();toast(pd&&n===P.length?'נשלח לאישור המנהל':n===P.length?(n===1?'נוסף לחוסרים':'נוספו '+n+' פריטים לחוסרים'):n?'נוספו '+n+' מתוך '+P.length+' לחוסרים':'לא נוסף לחוסרים (ההזמנה עצמה נשמרה)');paint()};
 /* חוסרים פתוחים / ממתינים של מוצר, ישר מהשרת (לפני יצירה – גם מה שעובד אחר הוסיף הרגע) */
 const byPid=async id=>(await qrun({from:[{collectionId:'hsr'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'pr.id'},op:'EQUAL',value:{stringValue:id}}},{fieldFilter:{field:{fieldPath:'st'},op:'IN',value:{arrayValue:{values:[{stringValue:'open'},{stringValue:'pend'}]}}}}]}},limit:50})).filter(x=>valid(x)&&x.pr&&x.pr.id===id&&(x.st==='open'||x.st==='pend'));
-window.__hs={byPid,HS:()=>{chk();return HS},on,ordOn,dir,apr,mk,upLocal,setSt,supList,supK,nextUt,flds,mask,load:hsLoad,tilePaint,err:stErr};/* 23.12.2026: ל-hs-walk.js */
+window.__hs={byPid,DEC,valid,HS:()=>{chk();return HS},on,ordOn,dir,apr,mk,upLocal,setSt,supList,supK,nextUt,flds,mask,load:hsLoad,tilePaint,err:stErr};/* 23.12.2026: ל-hs-walk.js */
 })();

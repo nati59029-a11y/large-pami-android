@@ -117,15 +117,16 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly(['id', 'bc', 'sku']) && p.get('id', '') is string && p.get('id', '').size() <= 80
         && p.get('bc', '') is string && p.get('bc', '').size() <= 80 && p.get('sku', '') is string && p.get('sku', '').size() <= 80;
     }
-    // 23.12.2026 (מעבר על המוצרים): ur – דחיפות (shelf חסר במדף / week צריך לשבוע הקרוב); sx – { מזהה ספק: שם המוצר אצלו }
+    // 23.12.2026 (מעבר על המוצרים): ur – דחיפות (shelf חסר במדף / week צריך לשבוע הקרוב); sx – { מזהה ספק: שם המוצר אצלו }; vr – הצבעים / הגדלים שחסרים
     function urOk(d) {
-      return d.get('ur', 'week') in ['shelf', 'week'] && d.get('sx', {}) is map && d.get('sx', {}).size() <= 10 && d.get('sx', {}).values().join('').size() <= 2000;
+      return d.get('ur', 'week') in ['shelf', 'week'] && d.get('sx', {}) is map && d.get('sx', {}).size() <= 10 && d.get('sx', {}).values().join('').size() <= 2000
+        && d.get('vr', []) is list && d.get('vr', []).size() <= 40 && d.get('vr', []).join('').size() <= 1200;
     }
     function itOk(d) {
       let k = d.keys();
       return k.hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
-        && k.hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr', 'ur', 'sx'])
-        && (!k.hasAny(['ur', 'sx']) || urOk(d))
+        && k.hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr', 'ur', 'sx', 'vr'])
+        && (!k.hasAny(['ur', 'sx', 'vr']) || urOk(d))
         && d.n is string && d.n.size() > 0 && d.n.size() <= 80
         && d.nk is string && d.nk.size() <= 200
         && d.gen is bool

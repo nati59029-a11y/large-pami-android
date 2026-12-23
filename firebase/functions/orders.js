@@ -251,6 +251,12 @@ function prodExt(w, input) {
     });
     o.alts = a.length ? a : FV().delete();
   }
+  if (input.cols !== undefined) { // 23.12.2026: צבעים / גדלים של מוצר עם ברקוד אחד – רשימת טקסטים. ריק = מחיקה
+    const L = input.cols === null ? [] : input.cols;
+    if (!Array.isArray(L) || L.length > 40) throw bad('bad-cols', 'אפשר עד 40 צבעים או גדלים למוצר');
+    const a = [...new Set(L.map((x) => txt(x, 30, 'bad-cols', 'צבע או גודל', true)))];
+    o.cols = a.length ? a : FV().delete();
+  }
   if (input.cto !== undefined) { // 12.11.2026 (תמחור חשבונית, החלטה 3): רק קרטונים סגורים ללקוח סיטונאי. false / null = מחיקה
     if (input.cto !== null && typeof input.cto !== 'boolean') throw bad('bad-field', 'קרטונים סגורים חייב להיות כן/לא');
     o.cto = input.cto === true ? true : FV().delete();
@@ -288,6 +294,7 @@ function prodPut(tx, db, w, id, o, c, now, extra) {
     if ((o.on !== false) !== c.on) ch.push(c.on ? 'זמין' : 'לא זמין');
     if (c.ext.bp && JSON.stringify(c.ext.bp) !== JSON.stringify(o.bp || {})) ch.push('מחיר לסניף');
     if (c.ext.alts !== undefined && JSON.stringify(Array.isArray(c.ext.alts) ? c.ext.alts : []) !== JSON.stringify(o.alts || [])) ch.push('ספקים נוספים');
+    if (c.ext.cols !== undefined && JSON.stringify(Array.isArray(c.ext.cols) ? c.ext.cols : []) !== JSON.stringify(o.cols || [])) ch.push('צבעים וגדלים');
     if (c.noteIn && (o.note || '') !== (typeof c.ext.note === 'string' ? c.ext.note : '')) ch.push('הערות');
     tx.update(ref, Object.assign({ name: c.name, price: c.price, barcode: c.barcode, on: c.on, upd: now }, c.ext, extra || {}));
     if (ch.length) tx.set(stockRef(db), { prod: id, name: c.name, br: NB, delta: 0, why: 'prod', note: ch.join('; ').slice(0, 300), by: w.uid, at: now });
@@ -326,7 +333,7 @@ const NO_CAT = 'קטגוריה – חובה. בחרו קטגוריה למוצר'
 async function saveProduct(request) {
   const w = await who(request);
   const input = inputObject(request);
-  onlyKeys(input, ['id', 'name', 'price', 'barcode', 'on', 'cost', 'br', 'qty', 'reqId', 'cat', 'sub', 'bp', 'wp', 'pk', 'ct', 'cto', 'home', 'note', 'sku', 'sup', 'alts']);
+  onlyKeys(input, ['id', 'name', 'price', 'barcode', 'on', 'cost', 'br', 'qty', 'reqId', 'cat', 'sub', 'bp', 'wp', 'pk', 'ct', 'cto', 'home', 'note', 'sku', 'sup', 'alts', 'cols']);
   const c = prodClean(w, input);
   const db = T.tdb();
   const now = Date.now();

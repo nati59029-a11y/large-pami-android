@@ -32,7 +32,7 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
     return route.fallback();
   });
   await ctx.route(/:5001\/.*/, async (route) => { const n = new URL(route.request().url()).pathname.split('/').pop(), d = (JSON.parse(route.request().postData() || '{}').data) || {}; calls.push({ n, d });
-    if (n === 'saveProduct' && P[d.id]) { P[d.id].on = B(d.on !== false); if (d.alts) P[d.id].alts = A(d.alts.map((a) => M(Object.fromEntries(Object.entries(a).map(([x, v]) => [x, S(v)]))))); }
+    if (n === 'saveProduct' && P[d.id]) { P[d.id].on = B(d.on !== false); if (d.cols) P[d.id].cols = A(d.cols.map(S)); if (d.alts) P[d.id].alts = A(d.alts.map((a) => M(Object.fromEntries(Object.entries(a).map(([x, v]) => [x, S(v)]))))); }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: n === 'getCosts' ? { cost: { pA: 5 } } : { ok: true } }) }); });
   await H.login(page, 'm@x.co');
   await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden) ACT.startBlank(); }); await H.settle(page, 500);
@@ -79,6 +79,21 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('סניף 1'), o
   await card('pA'); P.pA.price = N(99); await clk('[data-a=hwEdit]'); check('22 עריכה נפתחת עם המחיר העדכני מהשרת', await page.evaluate(() => document.querySelector('#dlg form[data-f=oxPF]').price.value === '99')); await page.evaluate(() => closeDlg());
   P.pE = { name: S('טונה'), price: N(5), cat: S('c2'), on: B(true), q: M({}), sup: S('סוגת') }; await page.evaluate(() => { __ox.P = __ox.P.concat([{ id: 'pE', name: 'טונה', price: 5, cat: 'c2', q: {} }]); }); await card('pE'); await clk('[data-a=hwNeed][data-k=shelf]');
   check('23 "חסר" לוקח את הספק שנוסף בינתיים במכשיר אחר', Object.values(HR).some((x) => x.n.stringValue === 'טונה' && x.supN.arrayValue.values.length === 1 && x.supN.arrayValue.values[0].stringValue === 'סוגת'));
+  // צבעים וגדלים
+  for (const [k, n] of [['f1', 'צלחות אדום 20'], ['f2', 'אגרטל'], ['f3', 'צלחות כחולות 10'], ['f4', 'צלחות לבן']]) P[k] = { name: S(n), price: N(5), cat: S(k === 'f4' ? '' : 'c2'), barcode: S('72900000000' + k[1]), on: B(true), q: M({}), sup: S('סוגת') };
+  await page.evaluate((L) => { __ox.P = __ox.P.concat(L); __hs.HS().tab = 'all'; NAV = [{ v: 'home' }]; go('hs'); }, [['f1', 'צלחות אדום 20'], ['f2', 'אגרטל'], ['f3', 'צלחות כחולות 10'], ['f4', 'צלחות לבן']].map(([id, name]) => ({ id, name, price: 5, cat: id === 'f4' ? '' : 'c2', barcode: '72900000000' + id[1], q: {}, sup: 'סוגת' }))); await H.settle(page, 400);
+  check('24 צבעים של אותו מוצר ברצף', /f1,f3,f4|f3,f1,f4|f1,f4,f3|f4,f1,f3|f3,f4,f1|f4,f3,f1/.test(await rows()) && /צבע \/ גודל 1 מתוך 3/.test(await T()), await rows());
+  await card('f2'); await clk('[data-a=hwCol]'); await page.fill('form[data-f=hwCoF] textarea', 'אדום\nכחול, לבן'); await clk('form[data-f=hwCoF] button'); check('25 רשימת צבעים נשמרת במוצר', J(last('saveProduct').d.cols) === J(['אדום', 'כחול', 'לבן']));
+  const hf = () => Object.values(HR).filter((x) => x.n.stringValue === 'אגרטל'); await clk('[data-a=hwNeed][data-k=shelf]'); check('26 "חסר" שואל קודם איזה צבע', !hf().length && !!(await page.$('#dlg[open] [data-a=hwV]')));
+  await clk('[data-a=hwVok]'); check('26א בלי בחירה – לא נשמר', !hf().length); await clk('[data-a=hwV][data-n="0"]'); await clk('[data-a=hwV][data-n="2"]'); await shot('walk-5-צבעים'); await clk('[data-a=hwVok]');
+  const vs = () => hf()[0].vr.arrayValue.values.map((v) => v.stringValue).join(); check('27 נשמרו הצבעים שנבחרו', hf().length === 1 && vs() === 'אדום,לבן' && await wide()); await shot('walk-6-מוצר-צבעים');
+  await clk('[data-a=hwNeed][data-k=shelf]'); await clk('[data-a=hwV][data-n="1"]'); await clk('[data-a=hwVok]'); check('28 שינוי הבחירה מעדכן את אותו חוסר', hf().length === 1 && vs() === 'אדום,כחול,לבן');
+  // שינוי ממכשיר אחר בזמן שהחלון פתוח; חוסר שנסגר במכשיר אחר
+  const id1 = Object.keys(HR).find((k) => HR[k] === hf()[0]), av = (...a) => ({ arrayValue: { values: a.map(S) } });
+  HR[id1].vr = av('אדום'); await clk('[data-a=hwNeed][data-k=shelf]'); await clk('[data-a=hwV][data-n="2"]'); HR[id1].vr = av('אדום', 'כחול'); await clk('[data-a=hwVok]');
+  check('29 צבע שנוסף במכשיר אחר לא נדרס – מוצג שוב', vs() === 'אדום,כחול' && !!(await page.$('#dlg[open] [data-a=hwVok]'))); await clk('[data-a=hwVok]'); check('29א אחרי אישור – שלושתם', vs() === 'אדום,כחול,לבן');
+  HR[id1].st = S('arr'); await clk('[data-a=hwNeed][data-k=shelf]'); await clk('[data-a=hwV][data-n="1"]'); await clk('[data-a=hwVok]');
+  check('30 חוסר שכבר הגיע – נפתח חדש, הישן לא משתנה', hf().length === 2 && vs() === 'אדום,כחול,לבן' && hf()[1].vr.arrayValue.values.length === 1);
   await card('pA'); await clk('[data-a=hwAlt]'); P.pA.alts.arrayValue.values.push(M({ sup: S('טרה') })); await clk('[data-a=hwAlAdd]'); const nS = calls.filter((c) => c.n === 'saveProduct').length;
   await page.evaluate(() => { const i = [...document.querySelectorAll('[data-i=hwAl][data-k=sup]')].pop(); i.value = 'יוטבתה'; INP.hwAl(i); }); await clk('[data-a=hwAlSave]');
   check('20 אוסף שהשתנה במכשיר אחר – לא נדרס, ומוצג המעודכן', calls.filter((c) => c.n === 'saveProduct').length === nS && await page.evaluate(() => [...document.querySelectorAll('[data-i=hwAl][data-k=sup]')].some((i) => i.value === 'טרה'))); await page.evaluate(() => closeDlg());

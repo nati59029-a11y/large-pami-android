@@ -101,7 +101,7 @@ async function one(it,s){const go=async f=>base(pathOf(it,s),s.m==='DELETE'?{met
  if(hx){/* חוסר: השתנה אצל מישהו אחר מאז שנראה – לא דורסים. ההיסטוריה (h) נבנית על מה שבשרת */
   d=await cur1(it);if(DC.stale&&off())throw offE();if(!d)throw Object.assign(new Error('הפריט כבר לא קיים'),{conf:1});if(same(s,d)&&(s.f.st||s.f.n))return;
   const u0=it.b&&it.b.fields&&it.b.fields.ut,u1=d.fields&&d.fields.ut;if(it.b&&!it.sent&&!eqv(u0,u1)&&!eqv(it.b.fields.st,d.fields.st))throw Object.assign(new Error('הפריט עודכן בינתיים על ידי מישהו אחר'),{conf:1});
-  if(it.b&&!it.sent&&!eqv(u0,u1)&&s.f.n)throw Object.assign(new Error('הפריט נערך בינתיים על ידי מישהו אחר'),{conf:1});
+  if(it.b&&!it.sent&&!eqv(u0,u1)&&(s.f.n||s.f.vr&&!eqv(it.b.fields.vr,d.fields.vr)&&!eqv(s.f.vr,d.fields.vr)))throw Object.assign(new Error('הפריט נערך בינתיים על ידי מישהו אחר'),{conf:1});
   if(f.h){const H=(d.fields.h&&d.fields.h.arrayValue&&d.fields.h.arrayValue.values)||[],L=f.h.arrayValue.values;f.h={arrayValue:{values:H.concat(L[L.length-1]).slice(-Math.max(L.length,H.length+1))}}}}
  try{seen(it.c,it.id,s.s,await go(f))}catch(e){if(e.offline||!e.code||e.code>=500||e.code===429||e.code===401)throw e;if(e.code===409)return;if(s.m==='DELETE'&&e.code===404)return;
   if(s.s){let x=null;try{x=await base('/'+it.c+'/'+it.id+'/'+s.s)}catch(z){if(z.offline)throw z}if(x&&s.m!=='DELETE'&&val(x.fields&&x.fields.uid)===SY.uid)return}
