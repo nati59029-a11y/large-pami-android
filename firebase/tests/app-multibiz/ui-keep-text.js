@@ -67,6 +67,22 @@ const BIZ = 'biz-o', FEAT = { scan: true, tasks: true, orders: true, suppliers: 
   check('שדה שהמסך שומר בעצמו – ההקלדה נשארת ברענון', (await v('#mf')) === '5');
   await page.evaluate(() => { T.m = '7'; rerender(); }); await page.fill('#mf', '5'); await page.evaluate(() => { T.m = '7'; rerender(); }); await page.waitForTimeout(50);
   check('המסך טען בכוונה ערך של עובד אחר – ההקלדה הישנה לא מוצגת במקומו', (await v('#mf')) === '7', await v('#mf'));
+  // 23.12.2026 (סבב 2): data-i שהוא רק מספר שורה (בלי מטפל) – שדה רגיל, מוגן
+  await page.evaluate(() => { V.kt3 = () => ({ t: 'בדיקה', h: '<div class="card"><input id="nf" data-i="0" data-f="phone"></div>' }); go('kt3'); });
+  await type('#nf', '0501234567'); await re();
+  check('שדה עם מספר שורה (טופס עריכה) – הטקסט נשאר ברענון', (await v('#nf')) === '0501234567', await v('#nf'));
+  // data-keep: נשאר גם אחרי לחיצה על כפתור אחר, אחרי פעולה שנכשלה ואחרי יציאה וחזרה; נמחק רק כשהפעולה הצליחה; לא עובר לרשומה אחרת
+  await page.evaluate(() => { T.k = 'a'; V.kt4 = () => ({ t: 'בדיקה', h: `<div class="card"><input id="kf" data-keep="kt|${T.k}|x"><select id="ks" data-keep="kt|${T.k}|s"><option value="1">1</option><option value="2">2</option></select><button data-a="kkOther">אחר</button><button data-a="kkFail">שליחה</button><button data-a="kkOk">שליחה</button></div>` });
+    ACT.kkOther = () => setTimeout(rerender, 20); ACT.kkFail = () => { T.kv = document.getElementById('kf').value; setTimeout(rerender, 20); }; ACT.kkOk = () => { T.kv = document.getElementById('kf').value; window.__keepT.del('kt|' + T.k); setTimeout(rerender, 20); }; go('kt4'); });
+  await type('#kf', 'טקסט'); await page.selectOption('#ks', '2');
+  const kk = async () => [await v('#kf'), await page.evaluate(() => document.getElementById('ks').value)];
+  await re(); check('data-keep – רענון: הטקסט והבחירה נשארו', (await kk()).join() === 'טקסט,2', await kk());
+  await page.click('[data-a=kkOther]'); await page.waitForTimeout(80); check('data-keep – כפתור אחר', (await kk()).join() === 'טקסט,2', await kk());
+  await page.click('[data-a=kkFail]'); await page.waitForTimeout(80); check('data-keep – הפעולה נכשלה', (await kk()).join() === 'טקסט,2', await kk());
+  await page.evaluate(() => go('home')); await page.waitForTimeout(50); await page.evaluate(() => go('kt4')); await page.waitForTimeout(80); check('data-keep – יציאה מהמסך וחזרה', (await kk()).join() === 'טקסט,2', await kk());
+  await page.evaluate(() => { T.k = 'b'; rerender(); }); await page.waitForTimeout(50); check('data-keep – רשומה אחרת: ריק', (await kk()).join() === ',1', await kk());
+  await page.evaluate(() => { T.k = 'a'; rerender(); }); await page.waitForTimeout(50); check('data-keep – חזרה לרשומה', (await kk()).join() === 'טקסט,2', await kk());
+  await page.click('[data-a=kkOk]'); await page.waitForTimeout(80); check('data-keep – נשלח בהצלחה: מתנקה', (await kk()).join() === ',1', await kk());
   // חלון
   const D = (t) => page.evaluate((x) => { dlg(`<h3>${x}</h3><textarea id="dt"></textarea>`); }, t);
   await D('חלון א'); await type('#dt', 'בחלון'); await D('חלון א'); await page.waitForTimeout(50);

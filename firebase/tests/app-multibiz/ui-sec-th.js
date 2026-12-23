@@ -231,6 +231,13 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     await page.click('#secThBox [data-a=secThEd]'); await H.settle(page, 300);
     check('עריכה: בחירת לקוח וחיפוש גם בלי מועמדים', !!(await page.$('#secThBox [data-f=cust]')) && !!(await page.$('#secThCq')) && !!(await page.$('#secThBox [data-a=secThCs]')));
     check('עריכה: שדות "על שם" בצעד המסמך', !!(await page.$('#secThBox [data-i="1"][data-f=btn]')) && !!(await page.$('#secThBox [data-i="1"][data-f=btb]')));
+    // 23.12.2026: מה שהוקלד / נבחר בעריכה נשאר אחרי חיפוש לקוח ורענון; "ביטול" מתחיל מחדש
+    const ph = '#secThBox [data-i="0"][data-f=phone]', dt = '#secThBox [data-i="1"][data-f=t]', ph0 = await page.inputValue(ph);
+    await page.fill(ph, '0527654321'); await page.selectOption(dt, 'rc');
+    await page.fill('#secThCq', 'אמש'); await page.click('#secThBox [data-a=secThCs]'); await H.settle(page, 600);
+    check('עריכה: טלפון וסוג מסמך לא נמחקו אחרי חיפוש לקוח', (await page.inputValue(ph)) === '0527654321' && (await page.inputValue(dt)) === 'rc', [await page.inputValue(ph), await page.inputValue(dt)]);
+    await page.click('#secThBox [data-a=secThEx]'); await H.settle(page, 200); await page.click('#secThBox [data-a=secThEd]'); await H.settle(page, 200);
+    check('עריכה: "ביטול" ופתיחה מחדש – הערכים המקוריים', (await page.inputValue(ph)) === ph0 && (await page.inputValue(dt)) === 'ir', [await page.inputValue(ph), await page.inputValue(dt)]);
     await page.fill('#secThCq', 'אמש'); await page.click('#secThBox [data-a=secThCs]'); await H.settle(page, 600);
     const cs = all(bodies, (b) => b.op === 'thCust').pop();
     check('חיפוש: thCust עם המחרוזת', !!cs && cs[1].q === 'אמש' && cs[1].id === MID, cs && cs[1]);

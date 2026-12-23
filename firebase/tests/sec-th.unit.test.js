@@ -10,6 +10,31 @@ const S = require('../functions/lib/sec-th');
 const OPEN1 = [{ id: 'invD7', no: 7, open: 117000 }];
 const pick = (f, st) => S.docPick(Object.assign({ lang: 'he' }, f), Object.assign({ bt: 'osek', rate: 18, open: [] }, st || {}));
 
+describe('docWant – מה שהמנהל כתב קובע (23.12.2026)', () => {
+  const cases = [
+    ['לטפל במייל לפי הבקשה של הלקוח\nהקבלה צריכה להיות על שם טובה וברכה', 'rc'],
+    ['1 לקוח חדש על שם טובה וברכה 2 להוציא קבלה', 'rc'],
+    ['להפיק קבלה ולא חשבונית מס', 'rc'],
+    ['לא חשבונית מס, אלא רק קבלה', 'rc'],
+    ['לא חשבונית מס קבלה, רק קבלה', 'rc'],
+    ['קבלה בלי חשבונית', 'rc'],
+    ['לא להפיק חשבונית מס, להוציא קבלה', 'rc'],
+    ['להפיק קבלה\nבעצם חשבונית מס קבלה', 'ir'],
+    ['לא קבלה, אלא חשבונית מס קבלה', 'ir'],
+    ['חשבונית מס/קבלה', 'ir'],
+    ['להפיק קבלה\nהלקוח הוא אמשינאוו', 'rc'],
+    ['להפיק קבלה\nלא קבלה, חשבונית מס', 'inv'],
+    ['הלקוח מבקש קבלה. להכין אותה ולשלוח לו', ''],
+    ['לא להפיק קבלה', ''],
+    ['לפי הבקשה של הלקוח', ''], ['', ''],
+  ];
+  for (const [t, w] of cases) it(JSON.stringify(t) + ' → ' + (w || 'לא נקבע'), () => assert.equal(S.docWant(t), w));
+  it('קבלה במפורש, שולם, בלי חשבונית פתוחה → קבלה בלבד', () => assert.deepEqual(pick({ paid: true, amt: 304.28, method: 'transfer', want: 'ir' }, { force: 'rc' }), { t: 'rc', amt: 30428, vm: 'inc', method: 'transfer', only: true }));
+  it('קבלה במפורש – יש חוב בסכום אחר → עדיין שאלה', () => assert.equal(pick({ paid: true, amt: 1000 }, { force: 'rc', open: OPEN1 }).ask, 'amt-mismatch'));
+  it('קבלה במפורש – הלקוח לא כתב ששילם → שאלה', () => assert.equal(pick({ paid: false, amt: 100, want: 'rc' }, { force: 'rc' }).ask, 'unclear'));
+  it('עוסק פטור שביקש קבלה → קבלה', () => assert.equal(pick({ paid: true, amt: 100 }, { force: 'rc', bt: 'patur' }).t, 'rc'));
+});
+
 describe('docPick – איזה מסמך (טבלת מקרים)', () => {
   const cases = [
     // [שם, עובדות, מצב, צפוי: t או ask]

@@ -222,15 +222,39 @@ describe('(ג) גרסה ועריכה', () => {
     assert.equal(e.r.th.ver, 2); assert.deepEqual(e.r.th.miss, []); assert.deepEqual(e.r.th.warn, []);
     assert.equal((await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() })).reason, 'plan-stale');
     assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 1, steps })).reason, 'plan-stale');
-    // inv כשהלקוח כתב ששילם – נדחה; rc בלי לקוח קיים – נדחה; צעד לא מוכר – נדחה
+    // inv כשהלקוח כתב ששילם – נדחה; rc בלי לקוח ובלי פתיחת לקוח – נדחה; צעד לא מוכר – נדחה
     const inv = steps.map((s) => (s.k === 'doc' ? { k: 'doc', a: { t: 'inv', vm: 'inc', lines: s.a.lines } } : s));
     assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: inv })).reason, 'paid');
     const rc = steps.map((s) => (s.k === 'doc' ? { k: 'doc', a: { t: 'rc', vm: 'inc', amt: 1170, pay: { method: 'transfer' } } } : s));
-    assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: rc })).reason, 'need-cust');
+    assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: rc.filter((s) => s.k !== 'cust') })).reason, 'need-cust');
     assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 2, steps: steps.concat([{ k: 'pay', a: {} }]) })).reason, 'bad-plan');
     const r = await sm(M1, { op: 'thGo', id: x.id, ver: 2, sid: sid() });
     assert.equal(r.r.th.st, 'done', JSON.stringify(r.r.th.steps));
     assert.equal((await coll(`b/${A}/ardoc`)).length, 1);
+  });
+
+  // 23.12.2026: "למה המזכירה לא מבינה שכתבתי לה לא חשבונית מס, אלא רק קבלה" – לקוח חדש, שולם, אין חשבונית פתוחה
+  it('"להפיק קבלה ולא חשבונית מס" (לדייק) → קבלה בלבד, גם ללקוח חדש; נשמר בדיוק הבא ובעריכה; הביצוע מפיק קבלה אחת', async () => {
+    const x = await mail({ text: 'העברתי 304.28 ₪ בהעברה בנקאית, אשמח לקבלה. 050-1234567' });
+    plan(Object.assign({}, PAID, { facts: { paid: true, amt: 304.28, method: 'transfer', want: 'rc', lang: 'he' } }));
+    let p = await sm(M1, { op: 'thPlan', id: x.id, note: 'הלקוח מבקש קבלה. להכין אותה ולשלוח לו' });
+    const doc = () => p.r.th.steps.find((s) => s.k === 'doc').a;
+    assert.equal(doc().t, 'ir', 'הנוסח האוטומטי של הכפתור – בלי החלטה של המנהל');
+    p = await sm(M1, { op: 'thRef', id: x.id, ver: p.r.th.ver, a: 'להפיק קבלה ולא חשבונית מס' });
+    assert.ok(p.ok, p.msg);
+    assert.deepEqual(doc(), { t: 'rc', vm: 'inc', amt: 304.28, pay: { method: 'transfer' } });
+    assert.ok(p.r.th.warn.includes('rc-only'));
+    assert.match(JSON.stringify(p.r.chg), /קבלה על ₪304.28/);
+    p = await sm(M1, { op: 'thRef', id: x.id, ver: p.r.th.ver, a: 'העיר היא ירושלים' });
+    assert.equal(doc().t, 'rc', 'הדיוק הקודם נשמר');
+    p = await sm(M1, { op: 'thEdit', id: x.id, ver: p.r.th.ver, steps: p.r.th.steps.map((s) => ({ k: s.k, a: s.a })) });
+    assert.ok(p.ok, p.msg);
+    assert.ok(p.r.th.warn.includes('rc-only'));
+    const g = await sm(M1, { op: 'thGo', id: x.id, ver: p.r.th.ver, sid: sid() });
+    assert.equal(g.r.th.st, 'done', JSON.stringify(g.r.th.steps));
+    const D = await coll(`b/${A}/ardoc`);
+    assert.deepEqual(D.map((d) => [d.t, d.gross]), [['rc', 30428]]);
+    assert.equal((await coll(`b/${A}/cust`)).length, 1);
   });
 
   it('thNo: ביטול – שום דבר לא מבוצע; אחרי ביטול אפשר לתכנן מחדש', async () => {
