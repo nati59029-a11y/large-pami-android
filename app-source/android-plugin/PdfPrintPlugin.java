@@ -75,4 +75,50 @@ public class PdfPrintPlugin extends Plugin {
             }
         });
     }
+
+    /** Prints an HTML document (mail / WhatsApp conversation). JavaScript and network stay off in this WebView. */
+    private android.webkit.WebView printView; // kept until the print job took its content
+
+    @PluginMethod
+    public void printHtml(final PluginCall call) {
+        final String html = call.getString("html");
+        final String name = call.getString("name", "document");
+        if (html == null || html.length() == 0) {
+            call.reject("no data");
+            return;
+        }
+        getActivity().runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final android.webkit.WebView w = new android.webkit.WebView(getActivity());
+                    w.getSettings().setJavaScriptEnabled(false);
+                    w.getSettings().setBlockNetworkLoads(true);
+                    w.getSettings().setAllowFileAccess(false);
+                    w.getSettings().setAllowContentAccess(false);
+                    w.setWebViewClient(new android.webkit.WebViewClient() {
+                        private boolean done = false;
+
+                        @Override
+                        public void onPageFinished(android.webkit.WebView view, String url) {
+                            if (done) return;
+                            done = true;
+                            try {
+                                PrintManager pm = (PrintManager) getActivity().getSystemService(Context.PRINT_SERVICE);
+                                pm.print(name, view.createPrintDocumentAdapter(name), new PrintAttributes.Builder()
+                                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+                                call.resolve();
+                            } catch (Exception e) {
+                                call.reject(String.valueOf(e.getMessage()));
+                            }
+                        }
+                    });
+                    printView = w;
+                    w.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+                } catch (Exception e) {
+                    call.reject(String.valueOf(e.getMessage()));
+                }
+            }
+        });
+    }
 }
