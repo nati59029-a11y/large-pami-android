@@ -133,6 +133,11 @@ describe('sec-google / sec-know: מייל מאדם, "אף פעם", תבנית ע
       assert.ok(G.NEVER_RE.test(t), t);
     for (const t of ['מה שעות הפתיחה?', 'איפה אתם נמצאים', 'When are you open?', 'Where is the shop']) assert.ok(!G.NEVER_RE.test(t), t);
   });
+  it('docPromise: טיוטה שמבטיחה מסמך שעוד לא הופק (23.12.2026)', () => {
+    for (const t of ['אנו מכינים את הקבלה המבוקשת ונשלח אותה בהקדם.', 'החשבונית תישלח מחר', 'מצ"ב קבלה', 'נשלח לך חשבונית היום']) assert.equal(G.docPromise(t), true, t);
+    for (const t of ['פנייתכם התקבלה. נבדוק ונחזור אליכם.', 'פנייתך התקבלה ונשלח תשובה בהקדם', 'בקשתכם לקבלה הועברה לטיפול', 'נבדוק את עניין הקבלה. נשלח עדכון.', '', null]) assert.equal(G.docPromise(t), false, String(t));
+    assert.match(G.docAsk('rc'), /קבלה.*לאישורך/);
+  });
   it('autoBlock: כל תנאי "אף פעם" לבד מחזיר את הסיבה שלו; מקרה תקין – ריק', () => {
     const now = 10 * 3600e3;
     const base = () => ({ stop: false, on: true, held: false, rule: { on: true, auto: true, cls: 'hours' }, x: { hum: true, st: 'done', flags: [], files: [], subj: 'שעות פתיחה', text: 'מתי פתוחים?', t: now - 1000, auth: true, from: 'dana@cust.example', rto: '' }, r: { cls: 'hours', risk: false, unsure: false, why: [] }, neverCls: W.NEVER_AUTO, now });

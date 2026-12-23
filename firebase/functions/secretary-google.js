@@ -981,11 +981,12 @@ const MAIL_SYS = ['SEC-CHAT-V1 MAIL-IN', 'את המזכירה העסקית. צר
   'בנוסף החזירי: cls – סוג הפנייה; qk – השאלה בתמצית, כללית, בלי שמות, מספרים או פרטים אישיים (עד 12 מילים); facts – המזהים (שבסוגריים המרובעים) של פריטי המידע שהתשובה מבוססת עליהם;',
   'risk:true אם יש תלונה, בקשת הנחה / מחיר מיוחד / החזר / התחייבות, עניין משפטי או כל דבר רגיש; task – רק אם המייל דורש פעולה פנימית של העסק מעבר לתשובה: title קצר (עד 8 מילים) ו-why קצר.',
   'order – רק כשהמייל הוא הזמנה מפורשת (cls:order): lines – שורה לכל פריט (txt – שם הפריט כמו שכתוב, qty – רק כמות שכתובה במפורש, אחרת השמיטי; unit), cust – פרטי המזמין רק אם כתובים. אל תמציאי כמויות ואל תעתיקי מחירים מהמייל.',
+  'issue – רק כשהשולח מבקש שהעסק שלנו יפיק וישלח לו מסמך חדש: rc – קבלה, inv – חשבונית לתשלום, ir – חשבונית מס קבלה. לא כשהשולח שולח לנו מסמך, ולא כשהוא מבקש עותק של מסמך שכבר הופק. המסמך מוכן בנפרד, באישור המנהל – לכן אל תכתבי בטיוטה שהמסמך בהכנה, מצורף או יישלח, ואל תכתבי למנהל שאין לך גישה למסמכים.',
   'הנחיות מהמנהל לניסוח מחדש (אם יש) מצטברות – קיימי את כולן יחד, לא רק את האחרונה. פרטים שהמנהל עצמו מסר בהנחיות (למשל פרטי חשבון בנק להעברה, טלפון, כתובת) מותר לכתוב בטיוטה – העתיקי אותם בדיוק כמו שהמנהל כתב.',
   'אם מופיעות "הנחיות קבועות של המנהלים" – הן מהמנהלים (לא מהמייל) וגוברות על ברירת המחדל בניסוח. החזירי mr ו-mrc רק לפי ההוראות שם. הנחיה לא מתירה להבטיח תשלום, החזר כספי, מחיקה או מסירת סיסמאות ופרטים רגישים.'].join('\n');
 const MAIL_DECL = [{ name: 'prepareReplyDraft', description: 'מכינה טיוטת תשובה למייל (לא שולחת). המנהל מאשר את השליחה.', parameters: { type: 'object', properties: {
   text: { type: 'string' }, unsure: { type: 'boolean' }, ask: { type: 'string', description: 'כש-unsure: שאלה קצרה למנהל – מה לא ברור או מה חסר' }, cls: { type: 'string', enum: Object.keys(W.CLS) }, qk: { type: 'string' }, facts: { type: 'array', items: { type: 'string' } }, risk: { type: 'boolean' },
-  task: { type: 'object', properties: { title: { type: 'string' }, why: { type: 'string' } } }, reply: { type: 'string', enum: ['ok', 'change', 'cancel', 'other'] },
+  task: { type: 'object', properties: { title: { type: 'string' }, why: { type: 'string' } } }, reply: { type: 'string', enum: ['ok', 'change', 'cancel', 'other'] }, issue: { type: 'string', enum: ['rc', 'inv', 'ir'], description: 'רק כשהשולח מבקש שנפיק לו מסמך חדש' },
   order: { type: 'object', properties: { lines: { type: 'array', items: { type: 'object', properties: { txt: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string' } } } },
     cust: { type: 'object', properties: { bn: { type: 'string' }, vat: { type: 'string' }, ct: { type: 'string' }, phone: { type: 'string' }, city: { type: 'string' }, st: { type: 'string' } } } } },
   mr: { type: 'string', description: 'מזהה ההנחיה הקבועה שלפיה נכתבה הטיוטה, או ריק' }, mrc: { type: 'number', description: 'עד כמה ההנחיה מתאימה למייל הזה, 0–1' } }, required: ['text'] } }];
@@ -999,7 +1000,7 @@ function mailOut(id, x, dr) {
 function draftOut(id, x) {
   return { id, to: x.to || '', subj: x.subj || '', text: x.text || x.sum || '', src: x.src || '', st: x.st || 'pend', flags: x.flags || [], why: x.why || [], t: x.t || 0,
     cls: x.cls || '', clsL: W.CLS[x.cls] || '', qk: x.qk || '', facts: x.facts || [], risk: x.risk === true, ad: x.ad === true, am: x.am === true, rule: x.rule || '', an: x.an || [], anL: G.autoWhyL(x.an), task: x.task || '', oRe: x.oRe || '', sentAt: x.sentAt || 0, stuck: maybeSent(x, Date.now()),
-    mr: x.mr || '', mrBy: x.mrBy || '', mrI: x.mrI || '', mrAsk: x.mrAsk === true && !!x.mr && ['pend', 'fail'].includes(x.st), mrNoL: ML().noL(x.mrNo), ask: typeof x.ask === 'string' && ['pend', 'fail'].includes(x.st) ? x.ask : '',
+    mr: x.mr || '', mrBy: x.mrBy || '', mrI: x.mrI || '', mrAsk: x.mrAsk === true && !!x.mr && ['pend', 'fail'].includes(x.st), mrNoL: ML().noL(x.mrNo), ask: typeof x.ask === 'string' && ['pend', 'fail'].includes(x.st) ? x.ask : '', dreq: ['pend', 'fail'].includes(x.st) && x.dreq || '',
     notes: Array.isArray(x.notes) ? x.notes.filter((n) => typeof n === 'string') : [], fsug: typeof x.fsug === 'string' && ['pend', 'fail'].includes(x.st) ? x.fsug : '' }; // 1.12.2026: ההנחיות שנאספו, והצעה לשמור פרטי בנק במידע על העסק // 15.11.2026: כלל אישי שלפיו נכתבה הטיוטה
 }
 const ML = () => require('./lib/sec-learn');
@@ -1080,6 +1081,7 @@ async function aiDraft(db, x, o) {
     out.qk = K.cleanQk(a.qk);
     out.facts = Array.isArray(a.facts) ? [...new Set(a.facts.filter((k) => typeof k === 'string' && Object.hasOwn(pub.fm, k)))].slice(0, 10) : [];
     out.risk = a.risk === true;
+    out.dreq = !o.so && Object.hasOwn(G.DOC_REQ, String(a.issue)) ? a.issue : ''; // 23.12.2026: בקשה להפקת מסמך → הכפתור "תטפלי בזה"
     const tt = a.task && typeof a.task === 'object' ? G.taskLine(a.task.title, 80) : '';
     if (tt) out.task = { title: tt, why: G.taskLine(a.task.why, 120) };
     out.mrRaw = { mr: a.mr, mrc: a.mrc };
@@ -1092,7 +1094,10 @@ async function aiDraft(db, x, o) {
   delete out.mrRaw;
   if (pm) { out.mr = pm.rule.id; out.mrBy = pm.rule.uid; out.mrI = String(pm.rule.instr || '').slice(0, 120); out.mrc = Math.round(pm.conf * 100) / 100; out.mrRule = pm.rule; out.mrPick = pm; out.mrAsk = pm.auto && ML().askOk(pm.rule, now); }
   if (!out.text) { out.unsure = true; out.ask = ''; out.text = 'תודה על פנייתך, נחזור אליך בהקדם.'; out.cls = out.cls || 'other'; }
+  // 23.12.2026 (בעל העסק): בקשת קבלה / חשבונית – המזכירה מציעה להכין אותה לאישור, במקום "אין לי גישה". כלל אישי של מנהל, או ניסוח לפי הנחיה בלי שאלה – נשארים כמו שהם
+  if (out.dreq && !out.mr && (out.ask || !(o.note || (o.notes || []).length))) { out.unsure = true; out.ask = G.docAsk(out.dreq); }
   out.why = W.draftCheck(out.text, (x.text || '') + '\n' + (x.subj || '') + '\n' + Object.values(pub.fm).join('\n') + '\n' + pub.ptxt + '\n' + stock + (Array.isArray(o.notes) ? '\n' + o.notes.join('\n') : o.note ? '\n' + o.note : ''), await WA.staffNames(db)); // מספרים שהמנהל עצמו מסר בהנחיות – מותרים
+  if (out.dreq && G.docPromise(out.text)) out.why.push('בטיוטה כתוב שהמסמך בהכנה או נשלח – הוא עוד לא הופק');
   out.flags = []; if (out.why.length) out.flags.push('chk'); if (out.unsure) out.flags.push('unsure');
   if (hasFile(x)) out.flags.push('file'); // התווית "יש קובץ מצורף" (G.AUTO_WHY.file)
   return out;
@@ -1113,7 +1118,7 @@ const edbMail = (x) => !!x && (EDB_TAKEN.includes(x.edb) || !!x.edbR || (hasFile
 const hasFile = (x) => !!x && ((Array.isArray(x.files) && x.files.length > 0) || (Array.isArray(x.flags) && x.flags.includes('file')));
 // 16.11.2026: שאלת הבהרה למנהל (רק כשהמזכירה לא בטוחה). טקסט נקי, שורה אחת, עד 200 תווים. '' = אין שאלה (גם מוחק שאלה קודמת בדיוק)
 const askOf = (v) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-const aiDoc = (r) => ({ ask: r.unsure && r.ask ? r.ask : '', text: r.text, flags: r.flags, why: r.why, cls: r.cls, qk: r.qk, facts: r.facts, risk: r.risk, mr: r.mr || '', mrBy: r.mrBy || '', mrI: r.mrI || '', mrAsk: r.mrAsk === true });
+const aiDoc = (r) => ({ dreq: r.dreq || '', ask: r.unsure && r.ask ? r.ask : '', text: r.text, flags: r.flags, why: r.why, cls: r.cls, qk: r.qk, facts: r.facts, risk: r.risk, mr: r.mr || '', mrBy: r.mrBy || '', mrI: r.mrI || '', mrAsk: r.mrAsk === true });
 // משימה מהמייל (תוספת 14.11): המודל זיהה שהמייל דורש פעולה פנימית, ובעסק יש תוספת משימות → משימה אחת למייל (מזהה קבוע m-<מזהה המייל>, create – בלי כפילות),
 // למנהלים שמשתמשים במזכירה, עם קישור למייל (ml). בלי שום שליחה החוצה. הכותרת – טקסט מנוקה ומוגבל (G.taskLine); תוכן המייל הוא מידע, לא הוראה
 async function mailTask(db, id, x, task, now) {

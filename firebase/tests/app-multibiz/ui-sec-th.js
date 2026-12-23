@@ -58,6 +58,7 @@ async function open(browser, www, S) {
         if (op === 'cruleOff') { if (S.rule) S.rule.on = false; return ok({ ok: true, rule: S.rule || {} }); }
         if (op === 'cruleList') return ok({ ok: true, rules: S.rule ? [S.rule] : [] });
       }
+      if (op === 'refine') return ok({ ok: true, draft: S.draft });
       if (/^th/.test(op)) {
         if (S.old || S.badOp) return bad(route, 'bad-op');
         if (op === 'thPlan') { S.th = S.askFirst ? mkTh({ st: 'ask', q: 'מצאתי שני לקוחות בשם דנה. לאיזה להפיק?', steps: [{ k: 'askMgr', a: { text: 'x' }, st: 'new' }], cands: [{ id: 'c1', name: 'דנה כהן', bn: '' }], warn: [], miss: [] }) : mkTh(); return ok({ ok: true, th: S.th }); }
@@ -97,6 +98,27 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     await page.click(`[data-a=secMlOpen][data-id=${MID}]`); await H.settle(page, 600);
     check('שרת ישן: במסך המייל אין כרטיס "תטפלי בזה"', !(await page.$('#secThBox')) && !!(await page.$('[data-a=secMlDraft]')));
     check('שרת ישן: בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- 23.12.2026: בקשת קבלה – "תטפלי בזה" הוא הכפתור הראשי, גם ליד תשובה מוכנה ----
+  for (const dreq of ['rc', '']) {
+    const S = { draft: { id: MID, to: 'dana@firm.example', text: 'פנייתכם התקבלה.', st: 'pend', flags: [], why: [], ask: dreq ? 'הפונה מבקש קבלה. להכין אותה לאישורך? לחצו "תטפלי בזה"' : '', dreq } };
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    const n = dreq ? 'בקשת קבלה: ' : 'מייל רגיל: ';
+    const look = () => page.evaluate(() => { const g = (a) => { const e = document.querySelector('#secNMl [data-a=' + a + ']'); return e ? { t: e.innerText, sec: e.classList.contains('g'), y: e.getBoundingClientRect().top } : null; }; return { th: g('secThAsk'), go: g('secNMlGo'), send: g('secNMlSend') }; });
+    const okBtn = (v, o) => !!(v && o) && (dreq ? !v.sec && o.sec && v.y < o.y && /קבלה/.test(v.t) : v.sec && !o.sec && v.t === 'תטפלי בזה');
+    await goNotes(page); await openNote(page);
+    let v = await look(); check(n + 'הכפתור בחלון הפתיחה', okBtn(v.th, v.go), v);
+    await page.fill('#secNMlT', 'תעני בנימוס'); await page.click('[data-a=secNMlGo]'); await H.settle(page, 700);
+    v = await look(); check(n + 'הכפתור ליד התשובה המוכנה', okBtn(v.th, v.send), v);
+    check(n + 'בלי גלילה לרוחב, כפתורים 44px', (await noHs(page)) && (await small(page, '#secNMl button')).length === 0);
+    if (dreq && shots) await page.screenshot({ path: path.join(shots, 'draft-receipt.png') });
+    await page.click('[data-a=secNMlRe]'); v = await look(); check(n + 'אחרי "לנסח אחרת"', okBtn(v.th, v.go), v);
+    await page.fill('#secNMlT', 'x'); await page.click('[data-a=secNMlGo]'); await H.settle(page, 700);
+    await page.click('[data-a=secThAsk]'); await H.settle(page, 700);
+    const pl = all(bodies, (b) => b.op === 'thPlan');
+    check(n + 'לחיצה – תוכנית אחת, בלי ביצוע ובלי שליחה', pl.length === 1 && (dreq ? /מבקש קבלה/ : /^לטפל במייל/).test(pl[0][1].note) && !all(bodies, (b) => b.op === 'thGo').length && !bodies.some((b) => b[0] === 'secMailSend') && !!(await page.$('#secThBox')), pl);
+    check(n + 'בלי שגיאות JS', errs.length === 0, errs);
     await ctx.close();
   }
   // ---- חלון ההתראה ----

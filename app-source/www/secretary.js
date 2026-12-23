@@ -755,13 +755,15 @@ const nmlH=n=>`<p class="note" id="secNMlWho" style="margin:8px 0 0;overflow-wra
 async function nmlId(b){if(b.dataset.m)return b.dataset.m;const ad=b.dataset.ad,t0=+b.dataset.t||Date.now();if(!ad)return '';
  const r=await fnCall('secMail',{op:'list'}),L=(r&&r.mails||[]).filter(m=>String(m.from||'').toLowerCase()===ad&&m.draft&&['pend','fail'].includes(m.draft.st)&&(m.t||0)<=t0+60e3).sort((a,b)=>(b.t||0)-(a.t||0));
  const id=L[0]&&L[0].id||'';if(id)b.dataset.m=id;return id}
-const nmlAskH=v=>`<b>לטפל במייל מכאן</b><p class="note" style="margin:4px 0 6px">כתבו למזכירה מה לענות. היא תכין תשובה, ותראו אותה לפני שהיא נשלחת.</p>
- <textarea class="secin" id="secNMlT" maxlength="500" dir="auto" aria-label="מה לענות" placeholder="למשל: ${esc(NMEX[0])}">${esc(v||'')}</textarea>
+/* dq (23.12.2026): השולח מבקש מסמך (rc / inv / ir, מהשרת) – "תטפלי בזה" הוא הכפתור הראשי */
+const nmlThH=dq=>window.__secTh?window.__secTh.btnH(dq):'';
+const nmlAskH=(v,dq)=>{const th=nmlThH(dq),top=dq&&th;return `<b>לטפל במייל מכאן</b><p class="note" style="margin:4px 0 6px">כתבו למזכירה מה לענות. היא תכין תשובה, ותראו אותה לפני שהיא נשלחת.</p>
+ <textarea class="secin" id="secNMlT" maxlength="500" dir="auto" aria-label="מה לענות" placeholder="למשל: ${esc(NMEX[0])}">${esc(v||'')}</textarea>${top?th:''}
  <div class="chips" style="margin:6px 0">${NMEX.map(x=>`<button type="button" class="chip" data-a="secNMlEx" data-v="${esc(x)}" style="min-height:44px">${esc(x)}</button>`).join('')}</div>
- <div class="row"><button type="button" class="btn grow" data-a="secNMlGo" style="min-height:44px">הכנת תשובה</button><button type="button" class="btn g grow" data-a="secNMlNo" style="min-height:44px">לא לענות</button></div>
- ${window.__secTh?window.__secTh.btnH():''}
+ <div class="row"><button type="button" class="btn${top?' g':''} grow" data-a="secNMlGo" style="min-height:44px">הכנת תשובה</button><button type="button" class="btn g grow" data-a="secNMlNo" style="min-height:44px">לא לענות</button></div>
+ ${top?'':th}
  ${NMR!==false?`<button type="button" class="btn g w" data-a="secNMlReq" id="secNMlReqB" style="margin-top:6px;min-height:44px">העבר לבקשות לעדכון האפליקציה</button>`:''}
- <button type="button" class="chip" data-a="secNMlOpen" style="margin-top:6px;min-height:44px">פתיחת המייל המלא</button>`;
+ <button type="button" class="chip" data-a="secNMlOpen" style="margin-top:6px;min-height:44px">פתיחת המייל המלא</button>`};
 const nmlBox=()=>document.getElementById('secNMl');
 /* 29.11.2026 (בקשות מנהלים, שלבים 0-1): שורת "השולח זוהה כ: מנהל / עובד / לא מזוהה (הסיבה)" (secMail get עם who:true; שרת ישן – בלי השורה),
    והכפתור "העבר לבקשות לעדכון האפליקציה" (secMail toReq; רק כשהשולח מזוהה כמנהל – השרת בודק). שרת ישן (bad-op) – הכפתור נעלם.
@@ -781,13 +783,13 @@ ACT.secNMlEx=el=>{const t=document.getElementById('secNMlT');if(t){t.value=el.da
 ACT.secNMlGo=async el=>{const b=nmlBox(),t=document.getElementById('secNMlT'),note=t?t.value.trim():'';if(!b)return;if(!note)return toast('כתבו מה לענות');if(note.length>500)return toast(MERR['bad-note']||'עד 500 תווים');
  el.disabled=true;el.textContent='מכינה תשובה…';
  try{const id=await nmlId(b);if(!id)throw new Error('לא מצאתי את המייל. אפשר לפתוח אותו בתיבת המייל.');let r;try{r=await fnCall('secMail',{op:'refine',id,note})}catch(e){if(!(e&&e.reason==='no-draft'))throw e;await fnCall('secMail',{op:'draft',id});r=await fnCall('secMail',{op:'refine',id,note})}
-  const d=r&&r.draft;if(!d)throw new Error('התשובה לא הוכנה');X.nml={nid:b.dataset.id,id,d,note};if(nmlBox()===b)b.innerHTML=nmlDrH(d)}
+  const d=r&&r.draft;if(!d)throw new Error('התשובה לא הוכנה');X.nml={nid:b.dataset.id,id,d,note};b.dataset.dq=d.dreq||'';if(nmlBox()===b)b.innerHTML=nmlDrH(d)}
  catch(e){el.disabled=false;el.textContent='הכנת תשובה';if(e&&e.reason==='not-pending'){nmlEnd(b.dataset.id,'המייל כבר טופל');return}merr(e)}};
-const nmlDrH=d=>`<b>התשובה שהמזכירה הכינה</b><p class="note" style="margin:4px 0">אל <bdi dir="ltr" class="secaddr">${esc(d.to||'')}</bdi> · אפשר לערוך לפני השליחה</p>${(d.why||[]).length?`<p class="note" style="margin:4px 0">${d.why.map(esc).join(' · ')}</p>`:''}${d.ask?`<div class="secin1" style="margin:6px 0" role="note"><b>❓ המזכירה שואלת:</b> <span dir="auto">${esc(d.ask)}</span></div>`:''}
+const nmlDrH=d=>{const th=nmlThH(d.dreq),top=d.dreq&&th;return `<b>התשובה שהמזכירה הכינה</b><p class="note" style="margin:4px 0">אל <bdi dir="ltr" class="secaddr">${esc(d.to||'')}</bdi> · אפשר לערוך לפני השליחה</p>${(d.why||[]).length?`<p class="note" style="margin:4px 0">${d.why.map(esc).join(' · ')}</p>`:''}${d.ask?`<div class="secin1" style="margin:6px 0" role="note"><b>❓ המזכירה שואלת:</b> <span dir="auto">${esc(d.ask)}</span></div>`:''}${top?th:''}
  <textarea class="secin" id="secNMlDr" maxlength="5000" dir="auto" aria-label="התשובה" style="min-height:120px">${esc(d.text||'')}</textarea>
- <div class="row"><button type="button" class="btn grow" data-a="secNMlSend" style="min-height:44px">שליחה מה-Gmail של העסק</button><button type="button" class="btn g grow" data-a="secNMlRe" style="min-height:44px">לנסח אחרת</button></div>
- <button type="button" class="chip" data-a="secNMlNo" style="margin-top:6px;min-height:44px">לא לענות</button>`;
-ACT.secNMlRe=()=>{const b=nmlBox();if(b)b.innerHTML=nmlAskH(X.nml&&X.nml.note)};
+ <div class="row"><button type="button" class="btn${top?' g':''} grow" data-a="secNMlSend" style="min-height:44px">שליחה מה-Gmail של העסק</button><button type="button" class="btn g grow" data-a="secNMlRe" style="min-height:44px">לנסח אחרת</button></div>
+ ${top?'':th}<button type="button" class="chip" data-a="secNMlNo" style="margin-top:6px;min-height:44px">לא לענות</button>`};
+ACT.secNMlRe=()=>{const b=nmlBox();if(b)b.innerHTML=nmlAskH(X.nml&&X.nml.note,b.dataset.dq)};
 /* סוף הטיפול: ההתראה מסומנת כטופלה (אם זה נכשל – רק נשארת פתוחה; המייל עצמו כבר טופל) */
 async function nmlEnd(nid,msg){closeDlg();X.nml=null;toast(msg);try{await fnCall('secNotes',{op:'done',id:nid})}catch(e){}X.nl=null;if(X.ml){X.ml.list=null;X.ml.card=null}try{eyStale()}catch(e){}rerender()}
 ACT.secNMlSend=()=>{const p=X.nml,b=nmlBox();if(!p||!b)return;const t=document.getElementById('secNMlDr'),v=t?t.value.trim():p.d.text;if(!v)return toast('התשובה ריקה');

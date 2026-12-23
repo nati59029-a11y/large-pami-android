@@ -5,6 +5,8 @@
 (function(){
 'use strict';
 const DEF='לטפל במייל לפי הבקשה של הלקוח';
+/* 23.12.2026: השולח מבקש מסמך (sec_draft.dreq) – שם המסמך בכפתור, והוראה ברורה כשלא נכתבה הנחיה */
+const DQ={rc:'קבלה',inv:'חשבונית',ir:'חשבונית מס קבלה'},thL=q=>DQ[q]?'תטפלי בזה – הכנת '+DQ[q]+' לאישור':'תטפלי בזה';
 const DT={inv:'חשבונית מס',ir:'חשבונית מס קבלה',rc:'קבלה'},PM={cash:'מזומן',transfer:'העברה בנקאית',chq:'צ\'ק',card:'כרטיס אשראי',other:'אחר'};
 const IDB={mail:'לפי כתובת המייל בכרטיס',vat:'לפי ח"פ מהמייל',mgr:'נבחר על ידך',name:'לפי השם שציינת',hist:'לפי טיפול קודם במייל מאותו שולח',rule:'לפי כלל קבוע'};
 const ER={'branch-limited':'הפעולה אינה זמינה למנהל עם הגבלת סניפים','not-manager':'הפעולה למנהלים בלבד','plan-stale':'התוכנית השתנתה בינתיים – נטענה מחדש','plan-miss':'חסרים פרטים בתוכנית – אפשר להשלים בעריכה','th-ask':'המזכירה מחכה לתשובה שלך לפני ביצוע','th-done':'המייל כבר טופל לפי התוכנית','th-started':'חלק מהתוכנית כבר בוצע. אפשר להמשיך או לבטל','in-progress':'הביצוע כבר בדרך – נסו שוב בעוד רגע','sus':'המייל מסומן כחשוד – המזכירה לא מטפלת בו','saving':'מצב חיסכון – אפשר לטפל במייל בעצמך','bad-to':'כתובת היעד חייבת להיות מכרטיס הלקוח או מהשולח','not-paid':'הלקוח לא כתב ששילם – אפשר חשבונית מס בלבד','paid':'הלקוח כתב ששילם – חשבונית מס קבלה או קבלה','need-cust':'קבלה – רק ללקוח קיים','bad-plan':'התוכנית לא תקינה','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','bad-answer':'התשובה חייבת להיות באורך 1 עד 500 תווים','no-ask':'אין שאלה פתוחה','no-th':'אין תוכנית טיפול למייל הזה','no-from':'אין כתובת שולח תקינה'};
@@ -108,11 +110,11 @@ function collect(id){const th=st(id).th,b=box(),v=(i,f)=>{const e=b.querySelecto
 const MAXN=500;
 async function act(id,fn,done){const o=st(id);if(o.busy)return;o.busy=1;paint(id);try{const r=await fn();if(r&&r.th){o.th=r.th;o.edit=0}if(done)await done(r)}catch(e){fail(id,e)}finally{o.busy=0;paint(id)}}
 function mailId(){const b=box();return b&&b.dataset.id||''}
-ACT.secThAsk=async el=>{const nb=document.getElementById('secNMl');if(!nb||!window.__secNml)return;const t=document.getElementById('secNMlT'),note=(t&&t.value.trim()||DEF).slice(0,MAXN);el.disabled=true;el.textContent='המזכירה בודקת…';
+ACT.secThAsk=async el=>{const nb=document.getElementById('secNMl');if(!nb||!window.__secNml)return;const t=document.getElementById('secNMlT'),dq=DQ[nb.dataset.dq],note=(t&&t.value.trim()||(dq?'הלקוח מבקש '+dq+'. להכין אותה ולשלוח לו':DEF)).slice(0,MAXN);el.disabled=true;el.textContent='המזכירה בודקת…';
  try{const id=await window.__secNml.id(nb);if(!id)throw new Error('לא מצאתי את המייל. אפשר לפתוח אותו בתיבת המייל.');
   const r=await fnCall('secMail',{op:'thPlan',id,note});if(!r||!r.th)throw new Error('התוכנית לא הוכנה');
   const o=st(id);o.th=r.th;o.edit=0;o.ctx='dlg';o.nid=nb.dataset.id;if(document.getElementById('secNMl')===nb)nb.innerHTML=`<div id="secThBox" data-id="${E(id)}">${viewH(id)}</div>`}
- catch(e){el.disabled=false;el.textContent='תטפלי בזה';if(e&&e.reason==='bad-op'){SUP=false;if(document.getElementById('secNMl')===nb)nb.innerHTML=window.__secNml.ask(note);return}toast(err(e))}};
+ catch(e){el.disabled=false;el.textContent=thL(nb.dataset.dq);if(e&&e.reason==='bad-op'){SUP=false;if(document.getElementById('secNMl')===nb)nb.innerHTML=window.__secNml.ask(note);return}toast(err(e))}};
 ACT.secThCard=async el=>{const id=el.dataset.id,t=document.getElementById('secThNote'),note=(t&&t.value.trim()||DEF).slice(0,MAXN);el.disabled=true;el.textContent='המזכירה בודקת…';
  try{const r=await fnCall('secMail',{op:'thPlan',id,note});if(!r||!r.th)throw new Error('התוכנית לא הוכנה');const o=st(id);o.th=r.th;o.edit=0;o.ctx='card';rerr()}
  catch(e){el.disabled=false;el.textContent='תטפלי בזה';if(e&&e.reason==='bad-op'){SUP=false;rerr();return}toast(err(e))}};
@@ -152,9 +154,9 @@ ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||
 /* בדיקת תמיכה בשרת בלי תופעות לוואי: op get מחזיר th (null או תוכנית) רק בשרת שמכיר את "תטפלי בזה" */
 async function probe(){if(SUP===false)return;const nb=document.getElementById('secNMl');if(!nb||!window.__secNml||!can())return;
  try{const id=await window.__secNml.id(nb);if(!id)return;const r=await fnCall('secMail',{op:'get',id});if(!r||r.th===undefined){SUP=false;return}SUP=true;
-  const o=st(id);if(r.th&&r.th.st&&r.th.st!=='no')o.th=r.th;o.ctx='dlg';o.nid=nb.dataset.id;
+  nb.dataset.dq=r.draft&&DQ[r.draft.dreq]?r.draft.dreq:'';const o=st(id);if(r.th&&r.th.st&&r.th.st!=='no')o.th=r.th;o.ctx='dlg';o.nid=nb.dataset.id;
   if(document.getElementById('secNMl')!==nb||!document.getElementById('secNMlT'))return;
-  if(o.th)nb.innerHTML=`<div id="secThBox" data-id="${E(id)}">${viewH(id)}</div>`;else nb.innerHTML=window.__secNml.ask(document.getElementById('secNMlT').value)}catch(e){}}
+  if(o.th)nb.innerHTML=`<div id="secThBox" data-id="${E(id)}">${viewH(id)}</div>`;else nb.innerHTML=window.__secNml.ask(document.getElementById('secNMlT').value,nb.dataset.dq)}catch(e){}}
 const o0=ACT.secNOpen;if(typeof o0==='function')ACT.secNOpen=function(el){const r=o0.apply(this,arguments);if(SUP!==false)setTimeout(probe,0);return r};
 
 /* ---------- כללי לקוח (שלב 6): הצעת כלל אחרי ביצוע מוצלח, רשימה בכרטיס הלקוח, ביטול (גם מההתראה) ----------
@@ -208,7 +210,7 @@ function rulesH(cid){if(RLOFF||!cid)return '';const c=RL[cid];if(!c){rlLoad(cid)
  return `<div class="sec"><h3>כללים של המזכירה ללקוח הזה</h3></div><div class="card" id="secThRules">${c.rules.map(ruleRowH).join('')}</div>`}
 window.__secTh={
  /* כפתור בחלון ההתראה (רק כשידוע שהשרת תומך) */
- btnH:()=>SUP===true&&can()?'<button type="button" class="btn g w" id="secThB" data-a="secThAsk" style="margin-top:6px;min-height:44px">תטפלי בזה</button>':'',
+ btnH:q=>SUP===true&&can()?`<button type="button" class="btn${DQ[q]?'':' g'} w" id="secThB" data-a="secThAsk" style="margin:6px 0;min-height:44px">${thL(q)}</button>`:'',
  /* בלוק במסך המייל: R = תשובת op get */
  cardH:(R,id)=>{if(SUP===false||!R||!R.mail||!id||!can()||R.mail.st==='sus')return '';if(R.th===undefined){if(SUP!==true)return ''}else SUP=true;
   const o=st(id);if(R.th&&R.th.st!=='no'&&(!o.th||o.th.ver<R.th.ver))o.th=R.th;o.ctx='card';

@@ -252,6 +252,12 @@ function humanOf(p, o) {
 // התאמה רחבה בכוונה: טעות כאן רק משאירה טיוטה לאישור המנהל
 const NEVER_RE = /(תלונ|מתלונ|לא מרוצ|החזר|זיכוי|הנח[הת]|מחיר מיוחד|הצעת מחיר|תחייב|אחריות|עו"ד|עו״ד|עורך דין|עורכת דין|תביע|משפט|ביטול|לבטל|פיצוי|נזק|חוב|תשלום|לשלם|שילמתי|חשבונית|זעם|מאוכזב|refund|complain|discount|special price|quote|quotation|commit|lawyer|attorney|legal|lawsuit|\bsue\b|cancel|compensat|damage|guarantee|warrant|invoice|payment|debt|chargeback|disappoint)/i;
 // מטריצת "אף פעם" שאפשר לבדוק בלי מסד נתונים. מחזירה את כל הסיבות (ריק = מותר לעבור לבדיקות הבאות: מקור הנתונים, שרשור, לולאה, מכסה)
+// 23.12.2026: בקשה מהעסק להפיק מסמך. docAsk – השאלה למנהל; docPromise – האם הטיוטה מבטיחה מסמך שעוד לא הופק (פועל + שם המסמך באותו משפט; "התקבלה" לא נחשב "קבלה")
+const DOC_REQ = Object.freeze({ rc: 'קבלה', inv: 'חשבונית', ir: 'חשבונית מס קבלה' });
+const docAsk = (k) => 'הפונה מבקש ' + DOC_REQ[k] + '. להכין אותה לאישורך? לחצו "תטפלי בזה"';
+const DOC_N = /(?:^|[^א-ת])[ושהלב]{0,3}(?:קבלה|חשבונית)(?![א-ת])/;
+const DOC_V = /(?:^|[^א-ת])[ושה]{0,2}(?:מכינ(?:ים|ה|ות)|מפיק(?:ים|ה|ות)?|שולח(?:ים|ת|ות)|נכין|נפיק|נשלחה?|נעביר|תישלח|תשלח|תופק|הופקה|בהכנה|מצורפת|מצ"ב)(?![א-ת])/;
+const docPromise = (t) => String(t || '').split(/[.!?\n]+/).some((s) => DOC_N.test(s) && DOC_V.test(s));
 function autoBlock(o) {
   const why = [];
   const x = o.x || {}, r = o.r || {}, rule = o.rule || {}, fl = Array.isArray(x.flags) ? x.flags : [];
@@ -583,7 +589,7 @@ function client(u, at) {
 module.exports = { ents, attAll,
   SC, FORBIDDEN, gReason, ATT_RESP_MAX, scopesFor, grantedOk, STATE_TTL, CONNECT_HOUR, MAX_BOX_DEFAULT, MAX_BOX_LIMIT, HOOK_DATA_MAX, RUN_MAX, DAY_IN_MAX, FULL_MAX, TEXT_MAX, SUBJ_MAX, OUT_DAY, CLEAN_MAX,
   COUNT_PAGES, SCAN_TTL, CAL_PAGES, CAL_PUSH_MAX, BIG_OLD, RANGES, AI_PER_MAIL, STATE_RE,
-  newState, pkce, authUrl, sha, b64u, seal, open, tokPath, boxIdOf, addrOf, nameOf, clean, parseMsg, authOf, bodyOf, attOf, decodeWords, kindOf, isInstr, humanOf, NEVER_RE, autoBlock, AUTO_WHY, autoWhyL, sentAfter, fileList, greetFix, domOf, taskLine, OLD_MS, mime, attFn, ATT_MAX, reSubj, rangeQ, costEstimate,
+  newState, pkce, authUrl, sha, b64u, seal, open, tokPath, boxIdOf, addrOf, nameOf, clean, parseMsg, authOf, bodyOf, attOf, decodeWords, kindOf, isInstr, humanOf, NEVER_RE, autoBlock, DOC_REQ, docAsk, docPromise, AUTO_WHY, autoWhyL, sentAfter, fileList, greetFix, domOf, taskLine, OLD_MS, mime, attFn, ATT_MAX, reSubj, rangeQ, costEstimate,
   gToCal, calToG, sameEv, localOf, dayIL, urls, oauthCfg, topicName, TOPIC, exchange, refresh, revoke, client, SEC_GOOGLE_KEY, GOOGLE_CLIENT_SECRET, sv, EMAIL_RE,
   SP_SCOPES, grantedSp, userEmail, hdr, encWord, // ספיישל פרינט (29.11.2026)
 };
