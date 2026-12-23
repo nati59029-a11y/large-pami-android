@@ -161,5 +161,21 @@ async function accReport(mon,fmt){
       blocks:[{title:'סה״כ',lines:[['תוספות',money(sum(L,x=>sum(x.m.adds,a=>a.amt)))],['בונוסים',money(sum(L,x=>x.m.bonus)),1]]}]})
   }catch(e){say('יצירת הדוח נכשלה: '+(e&&e.message||e));return{ok:false}}}
 
-window.PayOut={empReport,accReport,_model:empModel};
+/* ---------- דוח מלא להנהלת החשבונות (24.12.2026): סיכום + כל המשמרות של כל עובד בתלוש. נשלח במייל (payroll-cx.js → payAcc) או בשיתוף ---------- */
+function accPages(mon){
+  const S=g('S')||{},PC=window.PayCore,catf=g('cat');if(!mgrOk()||!PC)return null;
+  const L=(S.subs||[]).filter(s=>s&&!s.off&&s.pay&&s.pay.slip&&!(s.pay.from&&mon<s.pay.from)&&(typeof catf!=='function'||(catf(s.cat)||{}).beh==='emp')).map(s=>({s,m:PC.monthSum(s,mon,dataOf())})).filter(x=>x.m);if(!L.length)return null;
+  const gross=m=>m.calc+m.bonus,sum=(a,f)=>a.reduce((t,x)=>t+f(x),0),lst=a=>a.length?a.map(x=>(x.n||'ללא שם')+': '+money(x.amt===undefined?x.a:x.amt)).join('\n'):'—';
+  let P=drawPdf({title:'שעות ושכר להנהלת החשבונות',meta:[['עסק',(typeof bzNm==='function'?bzNm():'')||'—'],['חודש',monName(mon)],['עובדים בתלוש',L.length]],
+    cols:[{h:'עובד',w:2},{h:'ת״ז',w:1.2},{h:'ימים',w:.7},{h:'שעות',w:.9},{h:'בסיס',w:1.3},{h:'תוספות',w:2.6},{h:'בונוסים',w:2.6},{h:'ברוטו משוער',w:1.4}],
+    rows:L.map(({s,m})=>[s.name||'',s.pay.tz||'—',m.days,hmm(m.minutes),money(m.base),lst(m.adds),lst(m.bons.filter(b=>b.a)),money(gross(m))])});
+  L.forEach(({s,m})=>{const W=(Array.isArray(S.wh)?S.wh:[]).filter(w=>w&&w.sub===s.id&&typeof w.d==='string'&&w.d.slice(0,7)===mon).sort((a,b)=>(a.d+a.in<b.d+b.in?-1:1));
+    P=P.concat(drawPdf({title:'פירוט שעות – '+(s.name||''),meta:[['חודש',monName(mon)],['ת״ז',s.pay.tz||'—'],['סה״כ',hmm(m.minutes)+' שעות, '+m.days+' ימי עבודה'],m.mode==='mo'?['שכר חודשי',money(m.base)]:['תעריף לשעה',money(PC.toAg(s.pay.rate))+((s.pay.rules||[]).length?' (ויש תעריף שונה לשעות מסוימות)':'')]],
+      cols:[{h:'תאריך',w:1.3},{h:'יום',w:1},{h:'כניסה',w:1},{h:'יציאה',w:1},{h:'הפסקה (דק׳)',w:1.1},{h:'סה״כ שעות',w:1.1}],
+      rows:W.map(w=>{const k=PC.shiftMin(w);return[dfm(w.d),PC.ymdOk(w.d)?DN[PC.wdOf(w.d)]:'',w.in||'',(w.out||'')+(k.x?' (למחרת)':''),+w.brk||0,hmm(k.min)]}),
+      blocks:[{title:'שכר',lines:[['בסיס',money(m.base)]].concat(m.adds.map(a=>['תוספת: '+(a.n||'')+(a.k==='day'?' ('+a.cnt+' ימים)':''),money(a.amt)]),m.bons.filter(b=>b.a).map(b=>['בונוס: '+(b.n||''),money(b.a)]),[['ברוטו משוער',money(gross(m)),1]])}]}))});
+  return{P,n:L.length,name:'Accountant_'+mon+'.pdf'}}
+function accFile(mon){const a=accPages(mon),mk=g('mkPdf');return a&&typeof mk==='function'?{data:mk(a.P),n:a.n,name:a.name}:null}
+async function accShare(mon){const f=accFile(mon),sf=g('saveFile');if(!f||typeof sf!=='function')return{ok:false};await sf(f.name,f.data,'application/pdf');return{ok:true,file:f.name}}
+window.PayOut={empReport,accReport,accFile,accShare,_model:empModel};
 })();
