@@ -169,7 +169,7 @@ Check 'setup again: exit 0, own start file and quality settings kept' ($LASTEXIT
 Check 'setup again: one copy runs' (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*edb-helper.ps1*' }).Count -eq 1) ''
 $none = New-Object byte[] 0
 function Restart-With([string]$u) {
-  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*edb-helper*.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'edb-helper(-restart)?\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   & cmd /c "`"$sb`"" 2>&1 | Out-Null
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*edb-helper.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$inst\edb-helper.ps1`" -Printer `"NO SUCH`" -UpdUrl http://127.0.0.1:18099/$u" -WindowStyle Hidden
@@ -182,7 +182,7 @@ Check 'update: new version runs' ($r.j.ok -eq $true -and (Ver) -eq 99) ($r | Con
 Restart-With 'crash.json'; $r = Post '/update' $none; Start-Sleep 5; for ($i = 0; $i -lt 60 -and (Ver) -ne 4; $i++) { Start-Sleep 1 }
 Check 'update: new version that does not start -> previous version is back' ($r.j.ok -eq $true -and (Ver) -eq 4) ($r | ConvertTo-Json -Compress)
 Get-Content (Join-Path $inst 'edb-helper.log') -Tail 30
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*edb-helper*.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'edb-helper(-restart)?\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 try { Stop-Process -Id $ws.Id -Force } catch { }
 
 if ($fail) { Write-Host "RESULT: $fail failed"; exit 1 }
