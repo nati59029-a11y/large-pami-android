@@ -49,6 +49,7 @@ const TH_SYS = ['SEC-CHAT-V1 MAIL-TH', 'את המזכירה העסקית. המנ
   'הכלי היחיד: planMailActions. קראי לו פעם אחת.',
   'acts – הפעולות הנדרשות: reply (תשובה ללקוח), askCust (שאלה ללקוח – למשל ח"פ חסר), askMgr (שאלה למנהל – כשלא ברור מה לעשות), cust (לפתוח לקוח חדש), doc (להפיק מסמך – חשבונית / קבלה), send (לשלוח את המסמך ללקוח), done (לסמן כטופל), form (למלא טופס שמצורף למייל או שבקישור במייל), fsend (לשלוח את הטופס הממולא בתשובה).',
   'facts – רק מה שכתוב במייל: paid (הלקוח כותב ששילם), amt (סכום בשקלים כולל מע"מ, רק אם כתוב), method (transfer / card / cash / chq / other), ref (מספר חשבונית שהלקוח מזכיר), want (inv – חשבונית לתשלום בהמשך, rc – קבלה, ir – חשבונית מס קבלה, ? – לא ברור), lang (שפת המייל: he / en / ...). אל תמציאי סכומים.',
+  'כשהמנהל כותב איזה מסמך הוא רוצה ("קבלה ולא חשבונית מס") – זו הוראה ברורה; הקוד מקיים אותה. אל תשאלי על כך ב-ask.',
   'אל תבחרי סוג מסמך ואל תכתבי כתובת יעד – הקוד מחליט לפי הנתונים בעסק. line – תיאור קצר לשורת החשבונית (עד 80 תווים, בלי מספרים ארוכים).',
   'card – פרטי הלקוח רק אם כתובים במייל: bn (שם העסק), vat (ח"פ / ע.מ), ct (איש קשר), phone, city, st (רחוב ומספר).',
   'reply – טקסט תשובה ללקוח בשפת המייל, אם צריך. askCust – { text, need } כשחסר מידע מהלקוח. ask – שאלה אחת קצרה למנהל (בעברית, אליו) כשלא ברור מה לעשות.',
@@ -266,7 +267,7 @@ async function build(db, th, args, own, pv) {
   if (!q && wantDoc && out.cands.length) q = 'מצאתי כמה לקוחות שמתאימים למייל. לאיזה מהם להפיק את המסמך?';
   if (!q && wantDoc) {
     const [off, oc] = await Promise.all([db.doc('arcfg/off').get(), db.doc('ordcfg/main').get()]);
-    const st = { open: out.cust ? await openOf(db, out.cust) : [], bt: off.exists ? off.get('bt') : '', ws: !!(cd && cd.wholesale === true), amin: off.exists ? off.get('amin') : null, rate: oc.exists ? oc.get('vat') : null };
+    const st = { open: out.cust ? await openOf(db, out.cust) : [], bt: off.exists ? off.get('bt') : '', ws: !!(cd && cd.wholesale === true), amin: off.exists ? off.get('amin') : null, rate: oc.exists ? oc.get('vat') : null, force: S.docWant(own) };
     const p = S.docPick(facts, st);
     if (p.ask) q = p.q; else out.pick = p;
     if (!q && pv && !hasAmt(pv.seen, facts.amt)) {
@@ -352,7 +353,7 @@ async function plan(db, id, x, base, o) {
   const ask = b.steps[0].k === 'askMgr';
   const doc = { in: id, cur: o.cur || id, thr: th.thr, from: th.from, name: String(th.name).slice(0, 100), auth: th.auth, st: ask ? 'ask' : 'plan', ver, note: o.note, by: o.by, at: base.at || now, upd: now,
     qa: (o.qa || []).slice(-QA_MAX), steps: b.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), facts: b.facts, pick: b.pick || null, cust: b.cust, custN: b.custN, idBy: b.idBy, cands: b.cands, to: b.to,
-    warn: warnOf(b.steps).concat(b.unv ? ['to-unverified'] : [], b.mgrKeep ? ['cust-mgr'] : []), mgrKeep: b.mgrKeep || '', unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
+    warn: warnOf(b.steps).concat(b.pick && b.pick.only ? ['rc-only'] : [], b.unv ? ['to-unverified'] : [], b.mgrKeep ? ['cust-mgr'] : []), mgrKeep: b.mgrKeep || '', unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
   if (b.urls) doc.urls = b.urls; // טופס באתר: הקישור שנבחר מהמייל (thEdit לא יכול להחליף אותו בכתובת אחרת)
   if (o.rule) doc.rule = o.rule; // נוצר מכלל לקוח (sec_crule) – לבד או לאישור
   const ref = db.doc('sec_th/' + id);
@@ -485,11 +486,11 @@ async function thOp(who, db, input, op, now) {
   if (steps.some((s) => s.k === 'askMgr')) throw bad('bad-plan', 'התוכנית לא תקינה: askMgr');
   if (cust && steps.some((s) => s.k === 'cust')) throw bad('bad-plan', 'כבר נבחר לקוח – בלי פתיחת לקוח חדש');
   const d = steps.find((s) => s.k === 'doc');
-  // אותם כללים כמו arIssue: מסמך שכולל קבלה – רק כשהלקוח כתב ששילם; חשבונית מס (לתשלום בהמשך) – רק כשלא שילם; קבלה – רק ללקוח קיים
+  // אותם כללים כמו arIssue: מסמך שכולל קבלה – רק כשהלקוח כתב ששילם; חשבונית מס (לתשלום בהמשך) – רק כשלא שילם; קבלה – ללקוח קיים, או ללקוח חדש שנפתח בצעד שלפניה
   if (d && d.a.t !== 'inv' && (v.facts || {}).paid !== true) throw pre('not-paid', 'הלקוח לא כתב ששילם – אפשר להפיק חשבונית מס בלבד');
   if (d && d.a.t === 'inv' && (v.facts || {}).paid === true) throw pre('paid', 'הלקוח כתב ששילם – מפיקים חשבונית מס קבלה או קבלה');
-  if (d && d.a.t === 'rc' && !cust) throw pre('need-cust', 'קבלה – רק ללקוח קיים');
-  const doc = { ver: v.ver + 1, st: 'plan', steps: steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), cust, custN, idBy, to, warn: warnOf(steps), miss: missOf(steps, { cust }), q: null, upd: now, edBy: who.uid };
+  if (d && d.a.t === 'rc' && !cust && !steps.some((s) => s.k === 'cust')) throw pre('need-cust', 'קבלה – צריך לבחור לקוח או לפתוח לקוח חדש');
+  const doc = { ver: v.ver + 1, st: 'plan', steps: steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), cust, custN, idBy, to, warn: warnOf(steps).concat(d && d.a.t === 'rc' && (!cust || (v.warn || []).includes('rc-only')) ? ['rc-only'] : []), miss: missOf(steps, { cust }), q: null, upd: now, edBy: who.uid };
   if (d && v.pick && v.pick.t !== d.a.t) doc.pick = null; // המנהל שינה את סוג המסמך – ההקצאה של docPick כבר לא חלה
   const ref = db.doc('sec_th/' + id);
   await db.runTransaction(async (tx) => {

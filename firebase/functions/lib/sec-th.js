@@ -3,6 +3,7 @@
 //   cleanPlan(steps, ctx) – אימות תוכנית הצעדים מרשימה סגורה (STEPS). כל צעד לא מוכר / ארגומנט לא מוכר / כתובת יעד שלא מהכרטיס או מהשולח המאומת
 //                           → התוכנית כולה נדחית (ok:false + errs). תוכן המייל הוא מידע בלבד – לא קובע צעדים, נמען או סוג מסמך.
 //   docPick(facts, st)    – איזה מסמך: inv / ir / rc נקבע כאן בקוד (לא במודל), לפי העובדות שהמודל חילץ ולפי החשבוניות הפתוחות של הלקוח.
+//                           st.force='rc' – המנהל כתב במפורש "קבלה" (docWant): שולם בלי חשבונית פתוחה → קבלה בלבד (only) ולא חשבונית מס קבלה.
 //                           כל ספק → { ask } – שאלה למנהל. מסמך מעל סף מספר הקצאה – תמיד למנהל (alq), גם בלחיצה.
 //   autoNo(x)             – למה לא לבצע לבד לפי כלל לקוח (רשימת סיבות; ריקה = מותר). החלטות סבב 2: בלי תקרת סכום; לבד רק במצב רשמי;
 //                           מסמך שדורש מספר הקצאה – לא לבד.
@@ -208,12 +209,30 @@ function allocNeed(st, a) {
   const net = Math.round(a * 100 / (100 + r)); // הסכום מהמייל = כולל מע"מ
   return net > Math.round(st.amin * 100);
 }
+// 23.12.2026 (בקשת בעל העסק: "כתבתי לה לא חשבונית מס, רק קבלה"): סוג המסמך שהמנהל כתב במפורש, מהטקסטים שלו בלבד (הוראה, תשובות, דיוקים) – האחרון קובע.
+// הנוסח האוטומטי של הכפתור ("הלקוח מבקש קבלה. להכין אותה…") הוא מה שהלקוח ביקש, לא החלטה של המנהל – לא נספר. לא ברור → ''
+const BTN_NOTE = /הלקוח מבקש (?:חשבונית מס קבלה|חשבונית|קבלה)\. להכין אותה ולשלוח לו/g;
+const INV_W = 'חשבונית(?:\\s+מס)?';
+const IR_W = INV_W + '\\s*(?:[/+־–-]\\s*|ו)?קבלה';
+const NEG_RE = new RegExp('(?:^|[^א-ת])(?:ולא|לא|ללא|בלי|במקום)\\s+(?:(?:את|עם|על|רק|להפיק|להוציא|לעשות|לשלוח|צריך|רוצה)\\s+)*ה?(?:' + IR_W + '|' + INV_W + '|קבלה)(?![א-ת])', 'g');
+const IR_RE = new RegExp(IR_W + '(?![א-ת])');
+const RC_RE = /(?:^|[^א-ת])[ולבה]{0,2}קבלה(?![א-ת])/;
+function docWant(own) {
+  let w = '';
+  for (const l of String(own || '').replace(BTN_NOTE, ' ').split('\n')) {
+    const t = l.replace(NEG_RE, ' ');
+    const inv = /חשבונית/.test(t), rc = RC_RE.test(t);
+    if (IR_RE.test(t)) w = 'ir'; else if (inv && !rc) w = 'inv'; else if (rc && !inv) w = 'rc';
+  }
+  return w;
+}
 function docPick(facts, st) {
   const f = facts && typeof facts === 'object' ? facts : {};
   st = st && typeof st === 'object' ? st : {};
   if (!facts || typeof facts !== 'object') return ask('unclear');
   if (f.lang !== 'he') return ask('lang'); // ניסוח בשפה אחרת – לא מחליטים לבד
-  if (st.bt === 'patur') return ask('patur');
+  const onlyRc = st.force === 'rc' && f.paid === true; // המנהל ביקש קבלה בלבד
+  if (st.bt === 'patur' && !onlyRc) return ask('patur');
   const a = agOf(f.amt);
   const want = ['inv', 'rc', 'ir'].includes(f.want) ? f.want : '?';
   const method = PAYM.includes(f.method) ? f.method : 'other';
@@ -232,6 +251,7 @@ function docPick(facts, st) {
     if (exact.length > 1) return ask('multi-match');
     if (invs.length > 1 && invs.reduce((s, x) => s + x.open, 0) === a) return ask('multi-sum');
     if (invs.length) return ask('amt-mismatch'); // יש חוב פתוח בסכום אחר – תשלום חלקי או קנייה חדשה? לא מנחשים
+    if (onlyRc) return { t: 'rc', amt: a, vm: 'inc', method, only: true }; // בלי חשבונית לשייך – הסכום נרשם כזכות בכרטיס
     // שילם ומבקש "חשבונית" / "קבלה" / לא ציין – חשבונית מס קבלה (היא גם חשבונית מס וגם קבלה)
     if (allocNeed(st, a)) return ask('alloc');
     return { t: 'ir', amt: a, vm: 'inc', method };
@@ -321,4 +341,4 @@ function ruleFor(from, rules, cards) {
   return hit.length === 1 ? hit[0] : null;
 }
 
-module.exports = { billToOf, custMails, nameNorm, STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };
+module.exports = { billToOf, custMails, nameNorm, STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docWant, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };
