@@ -6,12 +6,14 @@
    - מחיר שלא הוקלד ביד בהזמנה/הוספה בלי חיבור לא נשלח – השרת קובע (מחיר קבוע ללקוח, סיטונאי, מבצע), ובמסך מוצג "משוער".
    - 22.12.2026: גם ביטול הזמנה, הפקת חשבונית (המספר והתאריך נקבעים בשרת ברגע השליחה), "טופל" ללקוח עסקי (orderFin: תצוגה מקדימה והפקה, רק אם הסכום כמו שהעובד ראה)
      והסתרת מוצר (prodOn).
-   - לא נכנסים לתור: תשלום, אשראי, קבלה וזיכוי – רק עם חיבור. פרטי כרטיס אשראי לעולם לא נשמרים כאן. */
+   - 23.12.2026: גם "סמן שולם" ידני (מזומן, העברה, טלפון, אחר) – השרת מפיק את הקבלה / חשבונית מס קבלה בשליחה; עם אסמכתא (OXQ.paid) הצילום נשמר ב-IndexedDB (op.pf).
+     קבלה מכרטיס הלקוח וזיכוי – rc-q.js.
+   - לא נכנסים לתור: תשלום בקישור (method link) וחיוב מול מסגרת (amt) – רק עם חיבור. פרטי כרטיס אשראי לעולם לא נשמרים כאן. */
 (function(){
 'use strict';
 if(typeof ACT==='undefined'||typeof V==='undefined'||typeof window.fnCall!=='function')return;
 const base=window.fnCall;
-const QN={createOrder:1,updateOrder:1,setOrderStatus:1,orderPick:1,orderPickOk:1,saveCust:1,cancelOrder:1,arIssue:1,orderFin:1,prodOn:1};
+const QN={createOrder:1,updateOrder:1,setOrderStatus:1,orderPick:1,orderPickOk:1,saveCust:1,cancelOrder:1,arIssue:1,orderFin:1,prodOn:1,markOrderPaid:1};
 const TMO=25000,TICK=15000;
 const O=()=>window.__ox||{};
 const n3=x=>Math.round(x*1000)/1000,r2=x=>Math.round((x+Number.EPSILON)*100)/100;
@@ -51,6 +53,7 @@ function apply(o,op){const d=op.d;
  else if(op.n==='setOrderStatus')x.status=d.status;
  else if(op.n==='orderPick'){const chg=d.l.some(m=>['rm','rep','part'].includes(m.act));x.pk={st:chg?'chg':'ok',rq:d.reqId,at:op.t,sum:{it:cl(o.items||[]),t:o.total,g:o.gross},l:d.l.map(m=>m.act==='rep'?Object.assign({},m,{rep:{pid:m.pid,n:(prod(m.pid)||{}).name||''}}):m)}}
  else if(op.n==='cancelOrder'){x.status='cancel';x.cancel={at:op.t,reason:d.reason}}
+ else if(op.n==='markOrderPaid'){x.status=o.shp?'done':'paid';x.paid={method:d.method,last4:d.last4,conf:d.conf,at:op.t,amt:o.gross!=null&&o.vm?o.gross:o.total}}
  else if(op.n==='orderPickOk')x.pk=Object.assign({},o.pk,{st:'ok',okAt:op.t});
  return x}
 function ovl(L){ld();if(!Array.isArray(L)||!Q.L.some(x=>x.o))return L;const M=new Map(L.map(o=>[o.id,o])),nw=[];
@@ -74,18 +77,21 @@ function enq(n,d0){ld();const d=cl(d0||{});
   const op={n,d,o:'',t:Date.now()};if(!d.id)op.tmp='tmpq'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);Q.L.push(op);if(!sv()){Q.L.pop();throw full()}custs();return{id:d.id||op.tmp,q:1}}
  const id=oidOf(n,d),P=ofO(id),last=P[P.length-1];
  if(n==='prodOn'&&last&&last!==Q.cur){last.d.on=d.on;delete last.fail;if(!sv())throw full();show();return{ok:true,q:1}}
- if((n==='arIssue'||n==='orderFin'||n==='cancelOrder')&&last&&last.n===n)return{ok:true,q:1};/* כבר ממתין */
- /* ביטול הזמנה שעוד לא נשלחה – פשוט נמחקת מהמכשיר */if(n==='cancelOrder'&&P[0]&&P[0].n==='createOrder'&&P[0]!==Q.cur&&!P[0].tr){Q.L=Q.L.filter(x=>x.o!==id);sv();show();return{ok:true,q:1,del:1}}
+ if((n==='arIssue'||n==='orderFin'||n==='cancelOrder'||n==='markOrderPaid')&&last&&last.n===n)return{ok:true,q:1};/* כבר ממתין */
+ /* ביטול הזמנה שעוד לא נשלחה – פשוט נמחקת מהמכשיר */if(n==='cancelOrder'&&P[0]&&P[0].n==='createOrder'&&P[0]!==Q.cur&&!P[0].tr){pfDel(P);Q.L=Q.L.filter(x=>x.o!==id);sv();show();return{ok:true,q:1,del:1}}
 const op={n,d,o:id,t:Date.now()};delete d.ver;delete d.upd;prices(n,d,op);
  if(n==='updateOrder'&&last&&last!==Q.cur&&(last.n==='updateOrder'||last.n==='createOrder')){/* עריכה נוספת לפני שנשלח – אותה פעולה מתעדכנת */
   const bk=cl(last);if(d.items){last.d.items=d.items;last.est=op.est}if(d.note!==undefined)last.d.note=d.note;if(d.cust)last.d.cust=Object.assign({},last.d.cust,d.cust);delete last.fail;last.tr=0;if(!sv()){Object.assign(last,bk);throw full()}}
- else{const s=srv(id);if(n==='orderFin'||n==='arIssue'){const w=(O().L||[]).find(x=>x.id===id);if(w)op.tot=w.gross!=null?w.gross:w.total}if(s&&!P.length){op.b=snap(s.items);op.st=s.status}else if(s&&P.length){op.b=snap(s.items);op.st=s.status}Q.L.push(op);if(!sv()){Q.L.pop();throw full()}}
+ else{const s=srv(id);if(n==='orderFin'||n==='arIssue'||n==='markOrderPaid'){const w=(O().L||[]).find(x=>x.id===id);if(w)op.tot=w.gross!=null?w.gross:w.total}if(s&&!P.length){op.b=snap(s.items);op.st=s.status}else if(s&&P.length){op.b=snap(s.items);op.st=s.status}Q.L.push(op);if(!sv()){Q.L.pop();throw full()}}
  show();const o=(O().L||[]).find(x=>x.id===id)||{};
  if(!off())setTimeout(()=>flush(),50);
- return n==='setOrderStatus'?{ok:true,status:d.status,q:1}:n==='orderPick'?{ok:true,st:o.pk&&o.pk.st,q:1}:n==='arIssue'||n==='orderFin'||n==='cancelOrder'||n==='prodOn'?{ok:true,q:1}:{ok:true,id,no:'',total:o.total,gross:o.gross,warn:[],q:1}}
+ return n==='setOrderStatus'?{ok:true,status:d.status,q:1}:n==='orderPick'?{ok:true,st:o.pk&&o.pk.st,q:1}:n==='arIssue'||n==='orderFin'||n==='cancelOrder'||n==='prodOn'||n==='markOrderPaid'?{ok:true,q:1}:{ok:true,id,no:'',total:o.total,gross:o.gross,warn:[],q:1}}
+/* צילומי אסמכתא של "סמן שולם" */
+const pfDel=L=>{L.forEach(x=>{if(x.pf)idb().then(d=>{d.transaction('f','readwrite').objectStore('f').delete(x.pf)}).catch(()=>{})})};
+async function paid(d,du){const k='oxpf:'+d.id+':'+Date.now().toString(36);if(ofO(d.id).some(x=>x.n==='markOrderPaid'))return{ok:true,q:1};await fput(k,du);const r=enq('markOrderPaid',d),op=ofO(d.id).find(x=>x.n==='markOrderPaid');op.pf=k;if(!sv()){Q.L=Q.L.filter(x=>x!==op);sv();show();pfDel([op]);throw full()}return r}
 const full=()=>new Error('אין מקום לשמור במכשיר – הפעולה לא נשמרה. פנו מקום או נסו כשיש חיבור');
 const reId=d=>{ld();if(d&&d.custId&&Q.m[d.custId])d=Object.assign({},d,{custId:Q.m[d.custId]});if(d&&d.id&&Q.m[d.id])d=Object.assign({},d,{id:Q.m[d.id]});return d};
-const canQ=(n,d)=>{if(n==='arIssue'&&!(d&&d.ord&&d.reqId))return false;if(!Object.prototype.hasOwnProperty.call(QN,n)||!d)return false;if(n==='saveCust'){if(isTmp(d.id)||d.fill===true||d.asNew===true)return true;const D=O().draft;return !!(D&&d.id&&D.custId===d.id)}return true};
+const canQ=(n,d)=>{if(n==='markOrderPaid'&&!(d&&d.method&&d.method!=='link'&&d.amt===undefined))return false;if(n==='arIssue'&&!(d&&d.ord&&d.reqId))return false;if(!Object.prototype.hasOwnProperty.call(QN,n)||!d)return false;if(n==='saveCust'){if(isTmp(d.id)||d.fill===true||d.asNew===true)return true;const D=O().draft;return !!(D&&d.id&&D.custId===d.id)}return true};
 const race=p=>new Promise((ok,no)=>{const t=setTimeout(()=>no(offE()),TMO);p.then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);no(e)})});
 window.fnCall=async function(n,d){const a=[].slice.call(arguments);d=a[1]=reId(d);
  if(!canQ(n,d)){/* פעולה אחרת על הזמנה שיש לה שינויים שלא נשלחו (תשלום, חשבונית, ביטול…) – קודם השינויים */
@@ -108,6 +114,10 @@ async function send(op){const d=reId(op.d);
  if(op.n==='setOrderStatus'){if(o.status===d.status||(d.status==='out'&&o.status==='wait_pay'&&o.shp))return{ok:true};if(!op.ok&&op.st&&o.status!==op.st)throw conf();return race(base(op.n,d))}
  if(op.n==='cancelOrder'){if(o.status==='cancel')return{ok:true};if(!op.ok&&op.st&&o.status!==op.st)throw conf();return race(base(op.n,d))}
  if(op.n==='arIssue'){if(o.inv&&o.inv.id)return{ok:true};if(!op.ok&&op.b&&!same(op.b,snap(o.items)))throw conf();return base(op.n,d)}
+ if(op.n==='markOrderPaid'){if(['paid','out','done'].includes(o.status))return{ok:true};if(!op.ok&&op.b&&!same(op.b,snap(o.items)))throw conf();
+  const g=o.vm&&typeof o.gross==='number'?o.gross:o.total;if(!op.go&&typeof op.tot==='number'&&Math.abs(g-op.tot)>=0.02){const e=new Error('סכום ההזמנה הוא '+ils(g)+', ובמכשיר היה '+ils(op.tot)+'. התשלום עוד לא נרשם');e.conf=1;throw e}
+  if(op.pf&&!op.d.proofId){const v=await fget(op.pf);if(!v)throw perm('צילום האסמכתא לא נמצא במכשיר. בטלו כאן וסמנו שוב');op.d.proofId=d.proofId=await window.__arInv.proofSend(v);sv()}
+  return base(op.n,d)}
  if(op.n==='orderFin'){if(o.inv&&o.inv.id)return{ok:true};if(!op.ok&&op.b&&!same(op.b,snap(o.items)))throw conf();
   const pv=await base('orderInvPv',{id:op.o}),g=pv&&typeof pv.gross==='number'?pv.gross/100:null;/* הסכום שונה ממה שהעובד ראה – לא מפיקים בלי אישור */
   if(!op.go&&g!=null&&typeof op.tot==='number'&&Math.abs(g-op.tot)>=0.02){const e=new Error('סכום החשבונית יוצא '+ils(g)+', ובמכשיר היה '+ils(op.tot)+'. החשבונית עוד לא הופקה');e.conf=1;throw e}
@@ -121,7 +131,7 @@ async function run(){const key=Q.k,stop=new Set();let done=0;const made=[];
   if(op.fail||op.conf){if(op.o)Q.L.forEach(x=>{if(x.o===op.o)stop.add(x)});continue}
   if(op.n==='createOrder'&&isTmp(op.d.custId)&&!Q.m[op.d.custId]&&Q.L.some(x=>x.tmp===op.d.custId)){Q.L.forEach(x=>{if(x.o===op.o)stop.add(x)});continue}/* הלקוח שלה עוד לא נשמר */
   Q.cur=op;
-  try{const r=await send(op);if(QK()!==key)return;const i=Q.L.indexOf(op);if(i>=0)Q.L.splice(i,1);const nx=op.o&&Q.L.find(x=>x.o===op.o);if(nx)nx.ok=1;done++;if(op.n==='createOrder')made.push(r);sv()}
+  try{const r=await send(op);if(QK()!==key)return;const i=Q.L.indexOf(op);if(i>=0)Q.L.splice(i,1);pfDel([op]);if(op.n==='markOrderPaid'&&window.__arInv)window.__arInv.fresh();const nx=op.o&&Q.L.find(x=>x.o===op.o);if(nx)nx.ok=1;done++;if(op.n==='createOrder')made.push(r);sv()}
   catch(e){if(QK()!==key)return;op.tr=(op.tr||0)+1;
    if(e&&e.offline){sv();break}
    if(e&&(e.conf||e.reason==='stale')){op.conf=1;op.why=e.message}else if(e&&e.reason){op.fail=1;op.why=e.message+(/^need-(alloc|vm)$/.test(e.reason)?' – בטלו כאן את ההמתנה, והפיקו שוב מכרטיס ההזמנה':'')}else{op.why=e&&e.message||'השליחה נכשלה';if(op.tr>=6)op.fail=1}
@@ -142,12 +152,12 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout
 setInterval(kick,TICK);
 
 /* ---------- תצוגה ---------- */
-const NM={createOrder:'הזמנה חדשה',updateOrder:'שינוי בהזמנה',setOrderStatus:'שינוי סטטוס',orderPick:'סימון מלאי',orderPickOk:'אישור הלקוח',cancelOrder:'ביטול ההזמנה',arIssue:'הפקת חשבונית',orderFin:'הפקת חשבונית מס ושליחה ללקוח',prodOn:'הסתרת מוצר'};
+const NM={createOrder:'הזמנה חדשה',updateOrder:'שינוי בהזמנה',setOrderStatus:'שינוי סטטוס',orderPick:'סימון מלאי',orderPickOk:'אישור הלקוח',cancelOrder:'ביטול ההזמנה',arIssue:'הפקת חשבונית',orderFin:'הפקת חשבונית מס ושליחה ללקוח',prodOn:'הסתרת מוצר',markOrderPaid:'סימון שולם'};
 const bar=id=>{const P=ofO(id);if(!P.length)return'';const b=P.find(x=>x.conf||x.fail),np=P.some(x=>(x.d.items||[]).some(i=>i.pid&&i.price==null)),a=(k,t,g)=>`<button type="button" class="btn${g?' g':''} grow" data-a="${k}" data-id="${esc(id)}">${t}</button>`;
- return `<div class="card" id="oxqbar" role="status" style="border-color:var(--acc);margin-bottom:8px"><b>${b?(b.conf?(b.n==='orderFin'&&/^סכום/.test(b.why||'')?'צריך אישור לחשבונית':'ההזמנה השתנתה בינתיים'):'השינוי לא התקבל בשרת'):'נשמר במכשיר – ממתין לשליחה'}</b><p class="note" style="margin:4px 0 0">${b?esc(NM[b.n]||'')+': '+esc(b.why||''):P.map(x=>NM[x.n]).filter((x,i,A)=>A.indexOf(x)===i).join(', ')+'. יישלח לבד כשיהיה חיבור.'}${np?' המחיר משוער – המחיר הסופי ייקבע בשליחה.':''}</p>${b?`<div class="row" style="margin-top:8px">${a('oxqGo',b.conf?(b.n==='orderFin'?'להפיק בכל זאת':'לשלוח את השינוי שלי'):'נסה שוב')}${a('oxqDrop',P[0].n==='createOrder'?'למחוק את ההזמנה מהמכשיר':'לבטל את השינוי שלי',1)}</div>`:`<div class="row" style="margin-top:8px">${a('oxqNow','שלח עכשיו',1)}${a('oxqDrop',P[0].n==='createOrder'?'מחיקה מהמכשיר':'ביטול השינוי',1)}</div>`}</div>`};
+ return `<div class="card" id="oxqbar" role="status" style="border-color:var(--acc);margin-bottom:8px"><b>${b?(b.conf?(b.n==='orderFin'&&/^סכום/.test(b.why||'')?'צריך אישור לחשבונית':b.n==='markOrderPaid'&&/^סכום/.test(b.why||'')?'צריך אישור לתשלום':'ההזמנה השתנתה בינתיים'):'השינוי לא התקבל בשרת'):'נשמר במכשיר – ממתין לשליחה'}</b><p class="note" style="margin:4px 0 0">${b?esc(NM[b.n]||'')+': '+esc(b.why||''):P.map(x=>NM[x.n]).filter((x,i,A)=>A.indexOf(x)===i).join(', ')+'. יישלח לבד כשיהיה חיבור.'}${np?' המחיר משוער – המחיר הסופי ייקבע בשליחה.':''}</p>${b?`<div class="row" style="margin-top:8px">${a('oxqGo',b.conf?(b.n==='orderFin'?'להפיק בכל זאת':b.n==='markOrderPaid'&&/^סכום/.test(b.why||'')?'לרשום תשלום על הסכום הזה':'לשלוח את השינוי שלי'):'נסה שוב')}${a('oxqDrop',P[0].n==='createOrder'?'למחוק את ההזמנה מהמכשיר':'לבטל את השינוי שלי',1)}</div>`:`<div class="row" style="margin-top:8px">${a('oxqNow','שלח עכשיו',1)}${a('oxqDrop',P[0].n==='createOrder'?'מחיקה מהמכשיר':'ביטול השינוי',1)}</div>`}</div>`};
 ACT.oxqGo=el=>{ofO(el.dataset.id).forEach(x=>{if(x.conf)x.ok=x.go=1;delete x.conf;delete x.fail;delete x.why;x.tr=x.tr?1:0});sv();rerender();if(off())return toast('אין חיבור – יישלח כשהחיבור יחזור');flush().then(redraw)};
 ACT.oxqNow=()=>{if(off())return toast('אין חיבור – יישלח כשהחיבור יחזור');toast('שולח…');flush().then(redraw)};
-ACT.oxqDrop=el=>{const id=el.dataset.id,nw=(ofO(id)[0]||{}).n==='createOrder';ask(nw?'למחוק את ההזמנה מהמכשיר? היא עוד לא נשלחה ולא תישמר.':'לבטל את השינויים שעוד לא נשלחו? ההזמנה תחזור למה ששמור בשרת.',()=>{if(Q.cur&&Q.cur.o===id)return toast('השינוי נשלח עכשיו – נסו שוב בעוד רגע');Q.L=Q.L.filter(x=>x.o!==id);sv();show();toast(nw?'ההזמנה נמחקה מהמכשיר':'השינויים בוטלו');if(nw&&cur().v==='oxOrd'){NAV.pop();render(0)}else rerender()},nw?'כן, מחק':'כן, בטל')};
+ACT.oxqDrop=el=>{const id=el.dataset.id,nw=(ofO(id)[0]||{}).n==='createOrder';ask(nw?'למחוק את ההזמנה מהמכשיר? היא עוד לא נשלחה ולא תישמר.':'לבטל את השינויים שעוד לא נשלחו? ההזמנה תחזור למה ששמור בשרת.',()=>{if(Q.cur&&Q.cur.o===id)return toast('השינוי נשלח עכשיו – נסו שוב בעוד רגע');pfDel(ofO(id));Q.L=Q.L.filter(x=>x.o!==id);sv();show();toast(nw?'ההזמנה נמחקה מהמכשיר':'השינויים בוטלו');if(nw&&cur().v==='oxOrd'){NAV.pop();render(0)}else rerender()},nw?'כן, מחק':'כן, בטל')};
 function wrap(){
  {const f=V.oxOrd;if(f)V.oxOrd=function(id){const r=f.apply(this,arguments);try{const h=bar(id);if(h&&r&&r.h)r.h=h+r.h}catch(e){}return r}}
  {const f=V.oxPick;if(f)V.oxPick=function(id){const r=f.apply(this,arguments);try{const h=bar(id);if(h&&r&&r.h)r.h=h+r.h}catch(e){}return r}}
@@ -161,5 +171,5 @@ function wrap(){
 ACT.oxqCust=()=>{Q.L=Q.L.filter(x=>x.o||!x.fail);sv();rerender();flush().then(redraw)};
 const tag=o=>{if(!o||!o.oq)return'';const b=ofO(o.id).some(x=>x.fail||x.conf);return `<span class="tag"${b?' style="color:var(--bad);border-color:var(--bad)"':''}>${b?'צריך החלטה':'ממתין לשליחה'}</span>`};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrap);else setTimeout(wrap,0);
-window.OXQ={prods,set:(n,d)=>enq(n,d),has:(id,n)=>ofO(id).some(x=>x.n===n),ovl,show,pend,flush,kick,tag,off,custs,q:()=>{ld();return Q}};
+window.OXQ={prods,paid,set:(n,d)=>enq(n,d),has:(id,n)=>ofO(id).some(x=>x.n===n),ovl,show,pend,flush,kick,tag,off,custs,q:()=>{ld();return Q}};
 })();
