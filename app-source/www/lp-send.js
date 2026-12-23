@@ -67,7 +67,7 @@ async function mkOb(it){let file='';if(it.fileId){try{file=await fget(it.fileId)
 async function mkMq(it){const v=await fget(it.f);if(!v)return null;
  const S=[['POST','TU',FSB()+'/mq?documentId='+RID,J({uid:sv(SY.uid),by:sv(fbBy()),t:nT,st:sv('new'),k:sv(it.k),np:iv(it.np)})]];
  for(let i=0;i<it.np;i++)S.push(['POST','ER',FSB()+'/mq/'+RID+'/p?documentId='+i,J({data:sv(v.slice(i*CH,(i+1)*CH))})]);return S}
-const list=async P=>((await lim(P.list(),8000))||{}).items||[];
+const list=async P=>{const r=(await lim(P.list(),8000))||{};S0.v=r.v||1;return r.items||[]};/* v2: אנדרואיד יודע לשלוח גם מחיקה */
 function later(){if(!plug())return;clearTimeout(S0.t);S0.t=setTimeout(()=>{hand()},navigator.onLine===false||document.hidden?50:1500)}
 /* מעביר לאנדרואיד מה שעוד לא אצלו, ומוחק משם מה שכבר לא בתור */
 function hand(){const P=plug();if(!P)return Promise.resolve();if(S0.h){S0.ag=1;return S0.h}
@@ -101,5 +101,5 @@ window.addEventListener('online',()=>setTimeout(kick,300));
 setInterval(()=>{if(FBL.out.length||(window.OQ&&OQ.n())||(window.CQ&&CQ.n())||(isW()&&(obGet().length||mqL().length)))kick()},60000);
 setTimeout(()=>{S0.had=1;kick().then(later);if(navigator.onLine===false)later()},3500);
 {const P=plug();if(P&&P.addListener)try{P.addListener('sent',()=>{sync()})}catch(e){}}
-window.LPS={exts:[],bg,note,card,later,hand,sync,out,kick,mqAdd,mqPush,mqN:()=>mqL().length};
+window.LPS={v:()=>S0.v||1,exts:[],bg,note,card,later,hand,sync,out,kick,mqAdd,mqPush,mqN:()=>mqL().length};
 })();

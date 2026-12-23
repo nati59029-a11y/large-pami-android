@@ -16,7 +16,7 @@
 //   sec_snd/{wa}       כרטיס שולח (17): { wa, name, first, lastIn, n, lang, link?:{k:'cust'|'sup',id?,name}, own?, ownExp?, rh, rn, rd, rdn, mgr?, openAt?, ackAt?, mrA?:{h,n} (שליחות לבד לפי כלל אישי בשעה) }
 //   sec_cfg/wa         הגדרות ווצאפ של העסק (שרת בלבד): pnid, num, link, mgr{uid:wa}, mgrReq{uid:wa}, hour, ackH{f,t}, tpls[], ack{on,text}, open{on,text},
 //                      stop{on,auto,why,at,by}, ord (בוט ההזמנות מחובר – היום false), appr{cls:n}, autoWant{cls:{by,at}}
-//   sec_cfg/wa_use     מונים: הצפה לשעה, יציאות ליום, יצירות ביומן ליום לכל מנהל
+//   sec_cfg/wa_use     מונים: יציאות ליום, יצירות ביומן ליום לכל מנהל
 //   sec_cfg/wa_err     שגיאות עיבוד ברצף (עצירה אוטומטית – 33)
 // בשורש (שרת בלבד): sec_route/{phone_number_id} { biz, mgr:{wa:uid} } – הניתוב והבידוד בין עסקים; sec_waq/{biz__id} – תור העיבוד.
 //
@@ -97,6 +97,7 @@ async function notifyMgrs(db, key, title, body, now, onlyUid) {
 // עצירה אוטומטית (33): עוצרת רק פעולות יוצאות אוטומטיות, ומודיעה למנהלים ולמנהל־על (יומן הניהול של העסק)
 async function autoStop(db, why, now) {
   const ref = db.doc('sec_cfg/wa');
+  if (waCfgOf(await ref.get()).stop.on) return false; // כבר עצורה – בלי טרנזקציה (בהצפה מגיעות לכאן הרבה הודעות יחד)
   const did = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (waCfgOf(s).stop.on) return false;
@@ -232,24 +233,33 @@ async function handleHook(req, res, opts) {
   return send(200, 'EVENT_RECEIVED');
 }
 
+// הצפה (33): כמה הודעות ווצאפ נקלטו השעה. 23.12.2026: ספירה של sec_in אחרי השמירה, במקום מונה משותף (wa_use.h/n) בתוך הטרנזקציה –
+// כל הודעה (גם כפולה) נעלה את אותו מסמך, ובעומס חלק מההודעות נדחו שוב ושוב. מי שנשמרה אחרונה רואה את כולן, ולכן העצירה לא מתפספסת.
+// כשל בספירה לא מפיל את הקליטה: ההודעה כבר שמורה. אינדקס: sec_in ch + rt (קיים).
+async function flooded(db, now) {
+  try {
+    const s = await db.collection('sec_in').where('ch', '==', 'wa').where('rt', '>=', Math.floor(now / 36e5) * 36e5).orderBy('rt', 'desc').count().get();
+    return s.data().count > W.FLOOD_HOUR;
+  } catch (e) { logger.warn('secretary-wa: flood count failed', { reason: 'internal', code: e && e.code }); return false; }
+}
 async function ingest(m, route, biz, now) {
   const db = T.tdb();
   const id = W.msgId(m.wamid);
-  const inRef = db.doc('sec_in/' + id), sRef = db.doc('sec_snd/' + m.from), cRef = db.doc('sec_cfg/wa'), uRef = db.doc('sec_cfg/wa_use');
+  const inRef = db.doc('sec_in/' + id), sRef = db.doc('sec_snd/' + m.from);
   const mgrUid = typeof route.mgr[m.from] === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(route.mgr[m.from]) ? route.mgr[m.from] : '';
   const t = m.ts && Math.abs(m.ts - now) < 7 * 864e5 ? m.ts : now;
   const h = hourKey(now), d = dayKey(now);
+  const cfg = waCfgOf(await db.doc('sec_cfg/wa').get()); // הגדרות – מחוץ לטרנזקציה: לא נועלים מסמך שמשותף לכל ההודעות
+  // הטרנזקציה נוגעת רק בהודעה ובכרטיס השולח. הודעה כפולה נעצרת לפני הנעילה של השולח
   const r = await db.runTransaction(async (tx) => {
-    const [is, ss, cs, us] = await Promise.all([tx.get(inRef), tx.get(sRef), tx.get(cRef), tx.get(uRef)]);
+    const is = await tx.get(inRef);
     if (is.exists) return { dup: true, st: is.get('st') };
-    const cfg = waCfgOf(cs);
+    const ss = await tx.get(sRef);
     const snd = ss.exists ? ss.data() : null;
     const own = W.routeOf({ mgrUid, ordOn: cfg.ord, snd, btn: m.btn, text: m.text, now });
     const rn = snd && snd.rh === h ? snd.rn || 0 : 0, rdn = snd && snd.rd === d ? snd.rdn || 0 : 0;
     // מגבלת הודעות לשולח (89): מעבר – נשמר בלי עיבוד AI ובלי תמלול
     const over = own !== 'ord' && (rn >= cfg.hour || rdn >= cfg.hour * W.DAY_MULT);
-    const u = us.exists ? us.data() || {} : {};
-    const fn = u.h === h ? u.n || 0 : 0;
     const doc = { wamid: m.wamid, ch: 'wa', from: m.from, pnid: m.pnid, name: m.name || '', t, rt: now, type: m.type, text: m.text || '', own, st: own === 'ord' ? 'ord' : over ? 'over' : 'new', flags: over ? ['over'] : [], tf: t };
     if (m.media) doc.media = m.media;
     if (m.sub) doc.sub = m.sub;
@@ -265,14 +275,14 @@ async function ingest(m, route, biz, now) {
     const overFirst = over && (!snd || snd.overH !== h);
     if (overFirst) sd.overH = h;
     tx.set(sRef, sd, { merge: true });
-    tx.set(uRef, { h, n: fn + 1 }, { merge: true });
-    return { dup: false, st: doc.st, flood: fn + 1 > W.FLOOD_HOUR, overFirst };
+    return { dup: false, st: doc.st, overFirst };
   });
+  // העצירה לפני התור: שהעיבוד של ההודעה הזו כבר יראה "עצור". תקלה כאן – Meta שולחת שוב, וההודעה נכנסת לתור במסלול הכפולות
+  if (!r.dup && !cfg.stop.on && await flooded(db, now)) await autoStop(db, 'flood', now);
   const q = getFirestore().doc('sec_waq/' + biz.bizId + '__' + id);
   if (!r.dup && r.st === 'new') await q.create({ biz: biz.bizId, id, t: now });
   else if (r.dup && r.st === 'new') await q.create({ biz: biz.bizId, id, t: now }).catch(() => {}); // Meta שלחה שוב אחרי תקלה – מוודאים שיש תור (בלי כפילות)
   if (r.dup) return r;
-  if (r.flood) await autoStop(db, 'flood', now);
   if (r.overFirst) {
     await db.collection('sec_log').doc().set(wlog('', 'auto', 'rateOver', { tgt: m.from }));
     await notifyMgrs(db, 'over|' + m.from + '|' + h, 'שולח עבר את מגבלת ההודעות', 'מספר ' + W.waShow(m.from) + ' שלח יותר מדי הודעות. ההודעות נשמרות בלי עיבוד אוטומטי.', now).catch(() => {});

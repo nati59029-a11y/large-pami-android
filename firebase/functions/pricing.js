@@ -804,6 +804,9 @@ async function piFinish(request) {
             const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: true }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
             const extra = qty ? { [`q.${br}`]: O.r3(O.qOf(o, br) + qty), lin: now } : {}; // lin = הגעה אחרונה ("הגיע השבוע" בהזמנה), 7.12.2026
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
+            // 22.12.2026 (בקשת בעל הפרויקט): שורה שקושרה למוצר קיים בשם אחר ("נייר ידיים תעשייתי…" → "נייר ידיים רחב") – השם בחשבונית
+            // נשמר ככינוי, כדי שחיפוש בהזמנה לפי השם שבחשבונית ימצא את המוצר. רק כשהוא עוד לא שם (השוואה אחרי נרמול, PM.key)
+            else if (l.n && PM.key(l.n) !== PM.key(o.name) && !(Array.isArray(o.al) && o.al.some((a) => PM.key(a) === PM.key(l.n)))) extra.al = alMerge(o.al, [l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
             if (qty) tx.set(O.stockRef(db), { prod: l.pid, name: c.name, br, delta: qty, why: 'pinv', note: `חשבונית ${d.inv || ''} ${sup}`.trim().slice(0, 300), pinv: id, by: w.uid, at: now });
             pool(l.pid, DL.get(l.pid));

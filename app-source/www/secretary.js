@@ -254,7 +254,7 @@ const mdLite=t=>t.split('\n').map(l=>{if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l))re
 /* סבב 2 (1.12.2026, החלטת בעל העסק): קבצים שגיטי הכינה (רשימה / פתק / מדבקה) – כרטיס "הצגה" בתשובה, גם בלי מייל.
    secPrefs op:'attGet' – השרת מחזיר רק למי שביקש, בתוקף (7 ימים). פתיחה / שיתוף / הדפסה – במציג ה-PDF הקיים */
 const ATT_OK=/^a[0-9a-f]{20}$/;
-const fileH=m=>(Array.isArray(m.files)?m.files:[]).filter(f=>f&&ATT_OK.test(String(f.id||''))).slice(0,10).map(f=>`<div class="card" style="margin:6px 0 0;padding:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">📄</span><bdi dir="auto" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.fn||'קובץ.pdf')}</bdi><button type="button" class="chip" style="min-height:44px" data-a="secAtt" data-id="${esc(f.id)}" data-fn="${esc(f.fn||'')}">הצגה</button></div>`).join('');
+const fileH=m=>(Array.isArray(m.files)?m.files:[]).filter(f=>f&&ATT_OK.test(String(f.id||''))).slice(0,10).map(f=>`<div class="card" style="margin:6px 0 0;padding:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">📄</span><bdi dir="auto" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.fn||'קובץ.pdf')}</bdi><button type="button" class="chip" style="min-height:44px" data-a="secAtt" data-id="${esc(f.id)}" data-fn="${esc(f.fn||'')}">הצגה</button>${window.A4P?A4P.pb('secAtt',`style="min-height:44px" data-id="${esc(f.id)}" data-fn="${esc(f.fn||'')}"`,'chip'):''}</div>`).join('');
 /* 2.12.2026 (גיטי כסוכנת, שלב 4): קובץ Excel (makeDocument) – לפי mime שהשרת החזיר: חלון "פתיחה או שיתוף" של המכשיר (אקסל / Sheets / ווצאפ). בלי mime או PDF – כמו קודם */
 const ATT_XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 async function secAttXlsx(b,fn){const nm=(String(fn||'').replace(/\.xlsx$/i,'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').trim().slice(0,80)||'file')+'.xlsx',C=window.Capacitor;
@@ -263,7 +263,9 @@ async function secAttXlsx(b,fn){const nm=(String(fn||'').replace(/\.xlsx$/i,'').
  try{const f=new File([blob],nm,{type:ATT_XLSX});if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:nm});return}}catch(e){if(e&&e.name==='AbortError')return}
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nm;document.body.append(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},1500)}
 ACT.secAtt=async el=>{const id=el.dataset.id;if(!ATT_OK.test(id||''))return;el.disabled=true;
- try{const r=await fnCall('secPrefs',{op:'attGet',id});const b=String(r&&r.b64||'');if(!/^[A-Za-z0-9+/=]+$/.test(b))return toast('הקובץ לא תקין');if(r&&r.mime===ATT_XLSX)return await secAttXlsx(b,r.fn||el.dataset.fn);const du='data:application/pdf;base64,'+b,nm=String(r.fn||el.dataset.fn||'file.pdf').replace(/\.pdf$/i,'');
+ try{const r=await fnCall('secPrefs',{op:'attGet',id});const b=String(r&&r.b64||'');if(!/^[A-Za-z0-9+/=]+$/.test(b))return toast('הקובץ לא תקין');
+  if(window.A4P&&A4P.take()){const x=r&&r.mime===ATT_XLSX,fn=String(r&&r.fn||el.dataset.fn||'file').replace(/\.(pdf|xlsx)$/i,'')+(x?'.xlsx':'.pdf');return await A4P.file(fn,Uint8Array.from(atob(b),c=>c.charCodeAt(0)),x?ATT_XLSX:'application/pdf')}
+  if(r&&r.mime===ATT_XLSX)return await secAttXlsx(b,r.fn||el.dataset.fn);const du='data:application/pdf;base64,'+b,nm=String(r.fn||el.dataset.fn||'file.pdf').replace(/\.pdf$/i,'');
   if(typeof pdfView==='function'&&await pdfView(du,nm))return;viewImg('',nm,du)}
  catch(e){toast(e&&e.reason==='bad-op'?'התצוגה עוד לא זמינה (השרת לא עודכן)':e&&e.reason==='att-missing'?'הקובץ כבר לא זמין (נשמר 7 ימים). בקשו מגיטי להכין אותו מחדש':(e&&e.message)||'הטעינה נכשלה')}
  finally{el.disabled=false}};

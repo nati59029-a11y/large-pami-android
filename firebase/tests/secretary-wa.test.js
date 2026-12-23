@@ -557,15 +557,19 @@ describe('"עצור הכל" (30–33), "קיבלנו" (22), הודעת פתיח�
     assert.ok((await logsOf(A)).some((l) => l.act === 'stopOn' && l.by === M2) && (await logsOf(A)).some((l) => l.act === 'stopOff' && l.by === M1));
   });
   it('עצירה אוטומטית בהצפה (33): התראה לכל מנהל ולמנהל־על (יומן הניהול), ושליחה אוטומטית נעצרת', async () => {
-    const h = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jerusalem' }).slice(0, 13);
-    await prep((d) => d.doc(`b/${A}/sec_cfg/wa_use`).set({ h, n: 300 }));
+    // 23.12.2026: נספרות ההודעות שנשמרו השעה (sec_in). הודעות משעה קודמת ומיילים לא נספרים
+    const t0 = Date.now(), seedIn = (k, n, o) => prep(async (d) => { const b = d.batch(); for (let i = 0; i < n; i++) b.set(d.doc(`b/${A}/sec_in/${k}${i}`), Object.assign({ ch: 'wa', from: '972520000000', st: 'over', own: '', type: 'text', text: '', t: t0, rt: t0 }, o)); await b.commit(); });
+    await seedIn('flold', 200, { rt: t0 - 36e5 }); await seedIn('flmail', 200, { ch: 'mail' }); await seedIn('flnow', 299);
+    await hook(waBody(PN_A, [txt(OUT1, 'wamid.FL0', 'שלום')]));
+    assert.ok(!((await get(`b/${A}/sec_cfg/wa`)).stop || {}).on, '300 בשעה – עוד לא עצירה');
+    await processed(A, 'wamid.FL0'); const s0 = WM.sends().length; // לפני העצירה – תשובה אוטומטית רגילה
     await hook(waBody(PN_A, [txt(OUT1, 'wamid.FL1', 'שלום')]));
     await processed(A, 'wamid.FL1');
     const c = await get(`b/${A}/sec_cfg/wa`);
     assert.equal(c.stop.on, true); assert.equal(c.stop.auto, true); assert.equal(c.stop.why, 'flood');
     for (const u of [M1, M2]) assert.ok((await coll(`b/${A}/sec_note/${u}/n`)).some((n) => /עצרה את עצמה/.test(n.title)));
     assert.ok((await coll(`b/${A}/audit`)).some((a) => a.act === 'secAutoStop'));
-    assert.equal(WM.sends().length, 0);
+    assert.equal(WM.sends().length, s0, 'אחרי העצירה לא נשלח כלום');
   });
   it('מגבלת הודעות לשולח (89, מנהל־על קובע): מעבר – נשמר בלי עיבוד AI, והתראה למנהלים', async () => {
     assert.equal((await call('secAdminWa', SUPER, { bizId: A, op: 'set', hour: 2 })).status, 'OK');

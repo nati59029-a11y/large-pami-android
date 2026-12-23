@@ -44,7 +44,7 @@ V.dlvDay=a=>{const T='משלוחים לפי יום';if(!anyOn())return{t:T,h:'<d
  D.z.forEach(z=>{const g=L.filter(x=>x.z===z.id);if(g.length)groups.push([z.n,g])});
  const nz=L.filter(x=>!x.z||!D.z.some(z=>z.id===x.z));if(nz.length)groups.push([D.z.length?'בלי אזור':'',nz]);
  h=groups.map(([n,g])=>(n?`<div class="mh"><span>${esc(n)}</span><span>${g.length}</span></div>`:'')+g.map(x=>card(x,L.indexOf(x),L.length)).join('')).join('');
- const foot=`<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">${D.dirty?'<button type="button" class="btn grow" data-a="dlvOrdSave">שמירת הסדר</button>':''}<button type="button" class="btn g grow" data-a="dlvPdf"${L.length?'':' disabled'}>הדפסה / PDF</button><button type="button" class="btn g grow" data-a="dlvDayRe">רענון</button></div>`;
+ const foot=`<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap">${D.dirty?'<button type="button" class="btn grow" data-a="dlvOrdSave">שמירת הסדר</button>':''}<button type="button" class="btn g grow" data-a="dlvPdf"${L.length?'':' disabled'}>PDF</button>${window.A4P?A4P.pb('dlvPdf',L.length?'':'disabled'):''}<button type="button" class="btn g grow" data-a="dlvDayRe">רענון</button></div>`;
  return{t:T,s:dHe(d)+' · '+L.length+' משלוחים',h:top+(L.length?h:'<div class="empty">אין משלוחים בתאריך הזה</div>')+foot}};
 CHG.dlvDate=el=>{if(/^\d{4}-\d{2}-\d{2}$/.test(el.value)){D.L=null;D.d=el.value;load(el.value);rerender()}};
 ACT.dlvDayGo=el=>{D.L=null;D.d=el.dataset.d;load(D.d);rerender()};
@@ -69,7 +69,7 @@ ACT.dlvPdf=async el=>{if(!D.L||!D.L.length||D.pdf)return;D.pdf=1;el.disabled=tru
   w.innerHTML=`<h2 style="margin:0 0 6px">משלוחים · ${esc(dHe(D.d))}</h2><table style="width:100%;border-collapse:collapse"><tr>${['#','הזמנה','לקוח','כתובת','טלפון','שעות','אזור','פריטים','הערות'].map(x=>`<th style="${td};background:#eee">${x}</th>`).join('')}</tr>${D.L.map((x,i)=>`<tr><td style="${td}">${i+1}</td><td style="${td}">${x.no}</td><td style="${td}">${esc(x.name)}${x.ct?'<br>'+esc(x.ct):''}</td><td style="${td}">${esc(x.addr)}</td><td style="${td}" dir="ltr">${esc(x.ph||x.phone)}</td><td style="${td}">${esc(win(x))}</td><td style="${td}">${esc(zN(x.z))}</td><td style="${td}">${x.it.map(t=>esc(t.n)+' × '+n3(t.q)).join('<br>')}</td><td style="${td}">${esc(x.nt)}</td></tr>`).join('')}</table>`;
   document.body.appendChild(w);
   const buf=await window.html2pdf().set({margin:8,html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'landscape'}}).from(w).outputPdf('arraybuffer');
-  if(typeof saveFile==='function')await saveFile('משלוחים-'+D.d+'.pdf',new Uint8Array(buf),'application/pdf');else toast('השמירה אינה זמינה')}
+  if(window.A4P&&A4P.take())await A4P.file('משלוחים-'+D.d+'.pdf',new Uint8Array(buf),'application/pdf');else if(typeof saveFile==='function')await saveFile('משלוחים-'+D.d+'.pdf',new Uint8Array(buf),'application/pdf');else toast('השמירה אינה זמינה')}
  catch(e){toast('יצירת ה-PDF נכשלה')}finally{if(w)w.remove();D.pdf=0;try{el.disabled=false}catch(e){}}};
 
 /* ---------- משלוח אחד ---------- */

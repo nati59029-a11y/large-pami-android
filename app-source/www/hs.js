@@ -250,12 +250,12 @@ function shrink(du){return new Promise((ok,no)=>{const im=new Image();im.onload=
 async function imgGet(id){if(HS.img[id])return HS.img[id];try{const d=DEC(await fsx('/hsr/'+id+'/p/1'));if(imgOk(d.img)&&/^data:image\/(jpeg|png|webp);/.test(d.img))HS.img[id]=d.img}catch(e){}return HS.img[id]||''}
 /* תצוגה מוגדלת (19.11.2026): נגיעה בתמונה מגדילה פי 2.5 (גוללים בתוך המסגרת), נגיעה נוספת מחזירה. שיתוף – מה שמוצג (HS.big) */
 function imgDlg(t,du){HS.big=du;
- dlg(`<h3>${esc(t)}</h3><div class="hs-zw"><img src="${esc(du)}" alt="${esc(t)}" data-a="hsZoom" class="hs-zi"></div><p class="note" style="margin:6px 0 0">נגיעה בתמונה – הגדלה / הקטנה</p><div class="row" style="margin-top:10px"><button class="btn grow" data-a="hsImgShare">שיתוף</button><button class="btn g grow" data-a="closeDlg">סגור</button></div>`)}
+ dlg(`<h3>${esc(t)}</h3><div class="hs-zw"><img src="${esc(du)}" alt="${esc(t)}" data-a="hsZoom" class="hs-zi"></div><p class="note" style="margin:6px 0 0">נגיעה בתמונה – הגדלה / הקטנה</p><div class="row" style="margin-top:10px"><button class="btn grow" data-a="hsImgShare">שיתוף</button>${window.A4P?A4P.pb('hsImgShare'):''}<button class="btn g grow" data-a="closeDlg">סגור</button></div>`)}
 ACT.hsZoom=el=>{const z=!el.classList.contains('z');el.classList.toggle('z',z);if(z){const w=el.parentElement;if(w)requestAnimationFrame(()=>{w.scrollLeft=(w.scrollWidth-w.clientWidth)/2*(document.dir==='rtl'?-1:1);w.scrollTop=(w.scrollHeight-w.clientHeight)/2})}};
 ACT.hsImg=async el=>{const id=el.dataset.id,x=find(id);if(!x)return;if(!HS.img[id])toast('טוען תמונה…');const du=await imgGet(id);if(!du)return toast('התמונה לא נמצאה');imgDlg(x.n,du)};
 /* התמונה בטופס (קיימת או חדשה שעוד לא נשמרה) */
 ACT.hsImgBig=()=>{const f=HS.f;if(!f)return;const du=f.img||(!f.imgDel&&f.id?HS.img[f.id]:'');if(du)imgDlg(String(f.n||'').trim()||'תמונת המוצר',du)};
-ACT.hsImgShare=()=>{if(HS.big)dxShareDU(HS.big,'LargePami_item')};
+ACT.hsImgShare=()=>{if(HS.big)return dxShareDU(HS.big,'LargePami_item')};
 
 /* ---------- הוספה ועריכה ---------- */
 const blank=()=>({id:'',n:'',sups:[],gen:false,why:'store',q:'',custOn:false,cust:{nm:'',ph:''},ord:null,img:null,imgDel:false,np:0,busy:0,touched:false,auto:false});
@@ -423,7 +423,7 @@ function pdfPages(g){const W=1240,H=1754,M=90,LH=60,out=[];let c,x,y;
 ACT.hsPdf=async el=>{const g=HS.G[el.dataset.id],k=el.dataset.k;if(!g||!idOk(g.id))return;const ns=noSend(g);if(ns)return toast(ns);if(!g.L.length&&!g.O.length)return toast('אין פריטים לספק הזה');
  toast('מכין קובץ…');
  try{const pdf=await mkScanPdf(pdfPages(g)),name='LargePami_order_'+new Date().toISOString().slice(0,10)+'.pdf',Cp=window.Capacitor,nat=Cp&&Cp.isNativePlatform&&Cp.isNativePlatform();
-  if(k==='print'){if(nat&&Cp.Plugins.PdfPrint){let s='';for(let i=0;i<pdf.length;i+=8192)s+=String.fromCharCode.apply(null,pdf.subarray(i,i+8192));await Cp.Plugins.PdfPrint.print({name,data:btoa(s)})}else window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}
+  if(k==='print'){const oth=async()=>{if(nat&&Cp.Plugins.PdfPrint){let s='';for(let i=0;i<pdf.length;i+=8192)s+=String.fromCharCode.apply(null,pdf.subarray(i,i+8192));await Cp.Plugins.PdfPrint.print({name,data:btoa(s)})}else window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')};if(!(window.A4P&&await A4P.go({name:'רשימת הזמנה – '+g.name,pdf:async()=>pdf,other:oth})))await oth()}
   else await outSave({name,data:pdf,mime:'application/pdf'},'share')}
  catch(e){toast('הקובץ לא נוצר: '+(e&&e.message||e))}};
 

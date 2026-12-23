@@ -30,18 +30,25 @@ const redraw=v=>{const a=document.activeElement;if(cur().v===v&&!(a&&/^(INPUT|TE
 const reasonOf=e=>e&&(e.details&&e.details.reason||e.reason);
 async function runQ(coll,f,lim){const sq={from:[{collectionId:coll}],limit:lim||300};if(f)sq.where={fieldFilter:{field:{fieldPath:f[0]},op:f[1],value:f[2]}};
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});return(r||[]).filter(x=>x.document).map(x=>dec(x.document))}
-const D={c:{},rc:undefined,off:undefined};
-async function docsL(cid,force){if(!force&&D.c[cid])return D.c[cid];try{D.c[cid]=(await runQ('ardoc',['cust','EQUAL',{stringValue:cid}],300)).sort((a,b)=>(b.at||0)-(a.at||0))}catch(e){D.c[cid]=[]}return D.c[cid]}
+const D={c:{},o:{},rc:undefined,off:undefined};
+/* 23.12.2026: בלי אינטרנט – המסמכים מהעותק השמור במכשיר (rc-q.js); D.o = לקוחות שמוצגים מהעותק, נטענים שוב כשהחיבור חוזר */
+const Q=()=>window.RCQ,srt=L=>L.sort((a,b)=>(b.at||0)-(a.at||0));
+async function docsL(cid,force){if(!force&&D.c[cid])return D.c[cid];try{D.c[cid]=srt(await runQ('ardoc',['cust','EQUAL',{stringValue:cid}],300));delete D.o[cid];if(Q())Q().keep(cid,D.c[cid])}catch(e){if(e&&e.offline&&Q()){D.c[cid]=srt((await Q().docs()).filter(x=>x.cust===cid));D.o[cid]=1}else D.c[cid]=[]}return D.c[cid]}
+const doc1=async id=>{try{const d=await fsx('/ardoc/'+id);return d?dec(d):null}catch(e){if(e&&e.code===404)return null;throw e}};
+/* המסמכים ייטענו שוב מהשרת; o=1 – רק מי שמוצג מהעותק השמור */
+const fresh=o=>{for(const k of Object.keys(D.c))if(!o||D.o[k])D.c[k]=undefined;D.o={};if(!o)D.rc=undefined};
 const docOf=id=>{for(const L of Object.values(D.c))for(const x of L||[])if(x.id===id)return x;return (D.rc||[]).find(x=>x.id===id)||null};
 const live=()=>!!(R.cfg&&R.cfg.on);
 
 /* ---------- העלאת אסמכתא (arProof): תמונה מוקטנת במכשיר, PDF כמו שהוא; עד 5MB, בחלקים ---------- */
-async function proofUp(file){if(!file)return '';if(!/^(image\/(jpeg|png)|application\/pdf)$/.test(file.type)&&!/^image\//.test(file.type))throw new Error('רק תמונה או PDF');
+async function proofDU(file){if(!file)return '';if(!/^(image\/(jpeg|png)|application\/pdf)$/.test(file.type)&&!/^image\//.test(file.type))throw new Error('רק תמונה או PDF');
  let du=await shrinkDU(file);if(/^data:image\/(?!jpeg|png)/.test(du))du=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);ok(c.toDataURL('image/jpeg',.85))};i.onerror=()=>no(new Error('התמונה לא נקראה'));i.src=du});
- if(du.length>6990000)throw new Error('הקובץ גדול מ-5MB');
+ if(du.length>6990000)throw new Error('הקובץ גדול מ-5MB');return du}
+async function proofSend(du){
  const CH=690000,np=Math.ceil(du.length/CH);let id=null;
  for(let k=0;k<np;k++){const r=await fnCall('arProof',Object.assign({k,np,data:du.slice(k*CH,(k+1)*CH)},id?{id}:{}));id=r.id}
  return id}
+const proofUp=async file=>{const du=await proofDU(file);return du?proofSend(du):''};
 /* זיהוי מהצילום (payproof) – ממלא את הטופס, והעובד מאשר (97) */
 async function proofAI(file){const du=await shrinkDU(file),m=/^data:([^;]+);base64,(.*)$/.exec(du);if(!m)throw new Error('הקובץ לא נקרא');
  const t=await shAIcall({contents:[{parts:[{text:''},{inline_data:{mime_type:m[1],data:m[2]}}]}]},'srv',120000,false,'payproof');
@@ -52,7 +59,7 @@ if(typeof CHG!=='undefined')CHG.arPfCam=el=>{const f=el.files&&el.files[0],fm=el
 
 /* כפתורי מסמך (16.12.2026): צפייה במכשיר בלי לשתף, שיתוף (חלון השיתוף של המכשיר), ושליחה ללקוח מהמערכת – בווטסאפ או במייל */
 const dBtns=(id,mt)=>`<button class="btn w"${mt?' style="margin-top:8px"':''} data-a="arDView" data-id="${esc(id)}">צפייה במסמך</button>
-  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(id)}">שיתוף</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(id)}">שיתוף</button>${window.A4P?A4P.pb('arDShare',`data-id="${esc(id)}"`):''}</div>
   <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDSend" data-id="${esc(id)}" data-ch="wa">שליחה ללקוח בווטסאפ</button><button class="btn g grow" data-a="arDSend" data-id="${esc(id)}" data-ch="mail">שליחה ללקוח במייל</button></div>`;
 const SWHY={'no-tpl':'אין תבנית ווטסאפ מאושרת (בהגדרות המסמכים)','stopped':'"עצור הכל" פעיל','limit':'הגעתם למכסת ההודעות היומית','no-wa':'ווטסאפ העסקי לא מחובר','bad-to':'המספר או הכתובת לא תקינים','no-to':'אין ללקוח טלפון / מייל','no-secrets':'שליחת מייל לא מוגדרת בשרת','no-smtp':'שליחת מייל לא מוגדרת בשרת','rate':'הגעתם למכסת המיילים','send':'השליחה נכשלה','bad-link':'הקישור למסמך לא תקין','bad-pdf':'קובץ המסמך לא תקין','wa-rejected':'ווטסאפ דחה את ההודעה','wa-quota':'מכסת ווטסאפ'};
 async function dPdf(id){const r=await fnCall('arDoc',{id,op:'pdf'});return{du:'data:application/pdf;base64,'+r.b64,nm:String(r.name||'מסמך').replace(/\.pdf$/,'')}}
@@ -63,6 +70,8 @@ ACT.arDView=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';const t0=el
 function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.id?o.inv:null;
  // בלי חשבונית: הכפתור רק אחרי "נשלח" / "שולם" (שם החשבונית הייתה אמורה לצאת לבד – הזמנה ישנה, סכום שלא תאם, או לפני שהמסמכים הופעלו)
  if(!v){if(!(o.shp||o.paid))return '';
+  if(window.OXQ&&OXQ.has(o.id,'markOrderPaid'))return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p class="note" style="margin:0">התשלום ממתין לחיבור לאינטרנט. המסמך ללקוח יופק אחרי שיישלח.</p></div>`;
+  if(window.OXQ&&OXQ.has(o.id,'arIssue'))return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p class="note" style="margin:0">ההפקה ממתינה לחיבור לאינטרנט. מספר החשבונית והתאריך ייקבעו כשתופק.</p></div>`;
   return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p class="note" style="margin:0 0 8px">עוד לא הופקה חשבונית להזמנה.</p><button class="btn g w" data-a="arIss" data-id="${esc(o.id)}">הפק חשבונית</button></div>`}
  return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p style="margin:0"><b>${esc(TN[v.t]||'חשבונית')} #${esc(v.no)}</b> ${v.draft?DRAFT:''}</p>
   ${dBtns(v.id,1)}
@@ -71,7 +80,7 @@ function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.
  const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>'),k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
 const toOx=()=>{closeDlg();const i=NAV.findIndex(n=>n.v==='ox');if(i>=0){NAV.length=i+1;render(0)}else go('ox')};
 async function issue(id,x,el){const o=ordOf(id);if(el)el.disabled=true;
- try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},BILL?{billTo:BILL}:{},x||{}));BILL=null;if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
+ try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},BILL?{billTo:BILL}:{},x||{}));BILL=null;if(r&&r.q){toast('נשמר במכשיר – החשבונית תופק לבד כשיהיה חיבור');return toOx()}if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
   toast(`${TN[r.t]} #${r.no} הופקה${r.draft?' (טיוטה)':''}${(r.sent||[]).length?' · נשלחה ללקוח':''}`);toOx()}
  catch(e){if(el)el.disabled=false;const rs=reasonOf(e);if(rs!=='need-vm'&&rs!=='need-alloc')BILL=null;
   if(rs==='need-vm')return dlg(`<h3>הזמנה ישנה: המחירים בה –</h3><div class="row"><button class="btn grow" data-a="arIssX" data-id="${esc(id)}" data-vm="inc">כוללים מע"מ</button><button class="btn g grow" data-a="arIssX" data-id="${esc(id)}" data-vm="ex">לפני מע"מ</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`);
@@ -113,7 +122,8 @@ FRM.arDSendF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])'),e1=
   <label class="f"><span>אמצעי תשלום</span><select name="method"><option value="transfer">העברה בנקאית</option><option value="cash">מזומן</option><option value="phone">אשראי</option><option value="other">אחר (צ׳ק – דרך "רישום תשלום" בכרטיס הלקוח)</option></select></label>
   ${proofBox(true)}<div class="row"><button class="btn grow">שולם</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)}}
 FRM.arPaidF=async f=>{const x=fd(f),b=f.querySelector('button'),file=f.querySelector('[name=pf]').files[0];if(!file)return toast('צריך לצלם אסמכתא');b.disabled=true;
- try{const pf=await proofUp(file);const r=await fnCall('markOrderPaid',{id:x.id,method:x.method,proofId:pf});closeDlg();toast('סומן שולם'+(r&&r.ar&&r.ar.no?' · קבלה #'+r.ar.no:''));const o=ordOf(x.id);if(o)O.log[x.id]=undefined;try{await window.__oxAfter(x.id)}catch(e){rerender()}}catch(e){b.disabled=false;err(e)}};
+ try{const du=await proofDU(file),later=async()=>{await OXQ.paid({id:x.id,method:x.method},du);closeDlg();toast('נשמר במכשיר – הקבלה תופק לבד כשיהיה חיבור');rerender()};if(OXQ.off()||OXQ.pend(x.id))return await later();
+  let r;try{const pf=await proofSend(du);r=await fnCall('markOrderPaid',{id:x.id,method:x.method,proofId:pf})}catch(e){if(e&&e.offline)return await later();throw e}closeDlg();toast(r&&r.q?'נשמר במכשיר – הקבלה תופק לבד כשיהיה חיבור':'סומן שולם'+(r&&r.ar&&r.ar.no?' · קבלה #'+r.ar.no:''));const o=ordOf(x.id);if(o)O.log[x.id]=undefined;try{await window.__oxAfter(x.id)}catch(e){rerender()}}catch(e){b.disabled=false;err(e)}};
 
 /* ---------- כרטיס הלקוח: יתרה, מסמכים, קבלה, סיכום חודשי ---------- */
 function rowH(x){const sg=isCrd(x)?-1:1;
@@ -121,8 +131,8 @@ function rowH(x){const sg=isCrd(x)?-1:1;
   <div style="text-align:left"><b dir="ltr">${ag(sg*x.gross)}</b>${isDr(x)&&x.open>0&&x.open<x.gross?`<br><small class="note">פתוח ${ag(x.open)}</small>`:''}${isCrd(x)&&x.open>0&&!x.void?`<br><small class="note">זכות ${ag(x.open)}</small>`:''}</div></div>`}
 {const f=V.ocCard;if(f)V.ocCard=id=>{const r=f(id);try{if(!r||!r.h||!on()||!live())return r;
  if(!D.c[id]){docsL(id).then(()=>redraw('ocCard'));return r}
- const L=D.c[id],c=R.c[id]||{},a=c.ar||{};
- r.h+=`<div class="sec"><h3>חשבוניות וקבלות</h3></div><div class="card"><div class="row" style="justify-content:space-between"><span>יתרה לתשלום</span><b dir="ltr">${ag(a.bal||0)}</b></div>${a.cr>0?`<p class="note" style="margin:4px 0 0">יתרת זכות: ${ag(a.cr)} (תקוזז בחשבונית הבאה)</p>`:''}
+ const L=D.c[id],c=R.c[id]||((window.__oc||{}).L||[]).find(x=>x.id===id)||{},a=c.ar||{},ot=D.o[id]&&Q()?Q().at():0;
+ r.h+=`<div class="sec"><h3>חשבוניות וקבלות</h3></div><div class="card"><div class="row" style="justify-content:space-between"><span>יתרה לתשלום</span><b dir="ltr">${ag(a.bal||0)}</b></div>${a.cr>0?`<p class="note" style="margin:4px 0 0">יתרת זכות: ${ag(a.cr)} (תקוזז בחשבונית הבאה)</p>`:''}${D.o[id]?`<p class="note" style="margin:4px 0 0">אין חיבור – לפי מה ששמור במכשיר${ot?' מ-'+new Date(ot).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):''}.</p>`:''}
   <div class="row" style="margin-top:8px"><button class="btn grow" data-a="arRc" data-id="${esc(id)}">רישום תשלום (קבלה)</button><button class="btn g grow" data-a="arMon" data-id="${esc(id)}">סיכום חודשי</button></div></div>
   ${L.length?L.slice(0,40).map(rowH).join(''):'<div class="empty">אין עדיין מסמכים</div>'}`}catch(e){}return r}}
 ACT.arDocV=el=>{const x=docOf(el.dataset.id);if(!x)return;const p=x.pay||{};
@@ -141,14 +151,16 @@ FRM.arDueF=async f=>{const x=fd(f);try{await fnCall('arDoc',{id:x.id,op:'due',du
 ACT.arPfV=async el=>{try{const r=await fnCall('arProofGet',{id:el.dataset.id});if(/^data:image\//.test(r.data))dlg(`<h3>אסמכתא</h3><img src="${esc(r.data)}" style="max-width:100%"><button class="btn g w" style="margin-top:8px" data-a="closeDlg">סגירה</button>`);else await dxShareDU(r.data,'אסמכתא')}catch(e){err(e)}};
 
 /* קבלה: סכום, אמצעי תשלום, צ'ק, אסמכתא (עובד – חובה), בחירת חשבוניות (בלי בחירה – מהמוקדמת); עודף = זכות */
-ACT.arRc=async el=>{const cid=el.dataset.id;const L=(await docsL(cid,true)).filter(x=>isDr(x)&&x.open>0&&!x.void).sort((a,b)=>String(a.dueX||a.due).localeCompare(String(b.dueX||b.due)));
+ACT.arRc=async el=>{const cid=el.dataset.id;if(/^tmpq/.test(cid))return toast('הלקוח עוד לא נשמר בשרת. אפשר לרשום תשלום אחרי שיהיה חיבור');const wt=Q()?Q().all().filter(x=>x.k==='rc'&&x.cust===cid):[];
+ const L=(await docsL(cid,true)).map(x=>{const w=Q()?Q().paidOf(x.id):0;return w?Object.assign({},x,{open:x.open-w}):x}).filter(x=>isDr(x)&&x.open>0&&!x.void).sort((a,b)=>String(a.dueX||a.due).localeCompare(String(b.dueX||b.due)));
  dlg(`<h3>רישום תשלום (קבלה)</h3><form data-f="arRcF"><input type="hidden" name="cust" value="${esc(cid)}"><input type="hidden" name="q" value="${rid()}">
+  ${D.o[cid]?'<p class="note" id="arRcOff">אין חיבור: הקבלה תישמר במכשיר ותופק לבד כשהחיבור יחזור. המספר והתאריך ייקבעו אז.</p>':''}${wt.length?`<p class="note" style="color:var(--bad)">כבר ${wt.length===1?'ממתינה קבלה':'ממתינות '+wt.length+' קבלות'} ללקוח הזה: ${wt.map(x=>ag(x.amt)).join(', ')}</p>`:''}
   ${proofBox(!mgr())}<button type="button" class="btn g s" data-a="arRcAI">זהה פרטים מהצילום</button>
   <label class="f"><span>סכום (₪)</span><input name="amt" inputmode="decimal" required></label>
   <label class="f"><span>אמצעי תשלום</span><select name="method">${Object.entries(PAYN).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
   <div class="row"><label class="f grow"><span>מס׳ צ׳ק</span><input name="cno" inputmode="numeric" maxlength="12" dir="ltr"></label><label class="f grow"><span>בנק</span><input name="cbank" maxlength="40"></label><label class="f grow"><span>פירעון</span><input type="date" name="cd"></label></div>
   <label class="f"><span>אסמכתא / מספר אישור (רשות)</span><input name="conf" maxlength="20" dir="ltr"></label>
-  ${L.length?`<p style="margin:8px 0 4px"><b>על אילו חשבוניות?</b> <small class="note">בלי סימון – מהמוקדמת. עודף נשמר כזכות.</small></p>${L.map(x=>`<label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="i_${esc(x.id)}"> ${isX(x)?esc(tn(x))+' ':''}${x.no!==''?'#'+esc(x.no):''} · ${dd(x.d)} · פתוח ${ag(x.open)} <input name="a_${esc(x.id)}" inputmode="decimal" placeholder="${(x.open/100).toFixed(2)}" style="width:90px"></label>`).join('')}`:'<p class="note">אין חשבוניות פתוחות – הסכום יישמר כזכות.</p>'}
+  ${L.length?`<p style="margin:8px 0 4px"><b>על אילו חשבוניות?</b> <small class="note">בלי סימון – מהמוקדמת. עודף נשמר כזכות.</small></p>${L.map(x=>`<label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="i_${esc(x.id)}"> ${isX(x)?esc(tn(x))+' ':''}${x.no!==''?'#'+esc(x.no):''} · ${dd(x.d)} · פתוח ${ag(x.open)} <input name="a_${esc(x.id)}" inputmode="decimal" placeholder="${(x.open/100).toFixed(2)}" style="width:90px"></label>`).join('')}`:`<p class="note">${D.o[cid]?'אין במכשיר חשבוניות פתוחות של הלקוח. הסכום ייזקף לחשבוניות הפתוחות מהמוקדמת, ועודף יישמר כזכות.':'אין חשבוניות פתוחות – הסכום יישמר כזכות.'}</p>`}
   <div class="row"><button class="btn grow">הפק קבלה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
 ACT.arRcAI=async el=>{const f=el.closest('form'),file=f&&f.querySelector('[name=pf]').files[0];if(!file)return toast('קודם צלמו את האסמכתא');el.disabled=true;
  try{const o=await proofAI(file);const set=(n,v)=>{const i=f.querySelector(`[name=${n}]`);if(i&&v!=null&&v!=='')i.value=v};
@@ -160,7 +172,9 @@ FRM.arRcF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])'),file=f
  const alloc=Object.keys(x).filter(k=>k.indexOf('i_')===0&&x[k]).map(k=>{const id=k.slice(2),d=docOf(id),v=+String(x['a_'+id]||'').replace(/[^\d.]/g,'');return{inv:id,amt:v>0?v:(d?d.open/100:0)}}).filter(a=>a.amt>0);
  const s=alloc.reduce((t,a)=>t+a.amt,0);if(s>amt+0.001)return toast('הסכום לחשבוניות גדול מסכום הקבלה');
  const p={reqId:x.q,cust:x.cust,amt:Math.round(amt*100)/100,method:x.method};if(x.method==='chq')p.chq={no:String(x.cno||''),bank:String(x.cbank||''),d:String(x.cd||'')};if(x.conf)p.conf=x.conf;if(alloc.length)p.alloc=alloc.map(a=>({inv:a.inv,amt:Math.round(a.amt*100)/100}));
- b.disabled=true;try{if(file)p.proofId=await proofUp(file);const r=await fnCall('arReceipt',p);closeDlg();toast(`קבלה #${r.no} הופקה${r.draft?' (טיוטה)':''}${r.left>0?' · זכות '+ag(r.left):''}`);await docsL(x.cust,true);try{AD.R.c[x.cust]=undefined}catch(e){}rerender()}catch(e){b.disabled=false;err(e)}};
+ b.disabled=true;try{const du=file?await proofDU(file):'';const later=async()=>{const k=R.c[x.cust]||((window.__oc||{}).L||[]).find(c=>c.id===x.cust)||{};await Q().add({k:'rc',d:p,cust:x.cust,nm:k.name||'',amt:Math.round(p.amt*100)},p.proofId?'':du);closeDlg();toast('הקבלה נשמרה במכשיר – תופק לבד כשיהיה חיבור');rerender()};
+  if(Q()&&(Q().off()||Q().all().some(y=>y.cust===x.cust)))return await later();/* קודם מה שכבר מחכה לאותו לקוח */
+  let r;try{if(du)p.proofId=await proofSend(du);r=await fnCall('arReceipt',p)}catch(e){if(e&&e.offline&&Q())return await later();throw e}closeDlg();toast(`קבלה #${r.no} הופקה${r.draft?' (טיוטה)':''}${r.left>0?' · זכות '+ag(r.left):''}`);await docsL(x.cust,true);try{AD.R.c[x.cust]=undefined}catch(e){}rerender()}catch(e){b.disabled=false;err(e)}};
 
 /* זיכוי (החלטה 29): החשבונית לא מבוטלת. כל הפריטים שבחשבונית – לכל פריט "+" / "−" עד הכמות שנקנתה פחות מה שכבר זוכה; הסכום מתעדכן תוך כדי.
    "החזרה למלאי" כבויה כברירת מחדל (החלטה 11). זיכוי לפי סכום (בלי פריטים) – נשאר כאפשרות משנית. השרת בודק שוב את הכמויות (arCredit) */
@@ -180,20 +194,21 @@ function crSum(){if(!CR)return;const f=document.querySelector('#dlg form[data-f=
  const amt=+String((f.querySelector('[name=amt]')||{}).value||'').replace(/[^\d.]/g,'');
  const box=f.querySelector('#arCrSum');if(box)box.innerHTML=sel.length?(x.vm==='ex'?`<div class="row" style="justify-content:space-between"><span>לפני מע"מ</span><b dir="ltr">${ag(s.net)}</b></div><div class="row" style="justify-content:space-between"><span>מע"מ</span><b dir="ltr">${ag(s.vat)}</b></div>`:'')+`<div class="row" style="justify-content:space-between"><span>סה"כ זיכוי${x.vm==='ex'?'':' (כולל מע"מ)'}</span><b dir="ltr">${ag(s.gross)}</b></div>${x.vm==='ex'?'':`<small class="note">מתוכם מע"מ ${ag(s.vat)}</small>`}`:(amt>0?`<div class="row" style="justify-content:space-between"><span>זיכוי לפי סכום (כולל מע"מ)</span><b dir="ltr">${ils(amt)}</b></div>`:'<small class="note">עוד לא נבחר פריט לזיכוי</small>');
  // החזר כסף (החלטה 31): רק על מה ששולם – בחשבונית מס הזיכוי קודם סוגר את החוב הפתוח, ורק העודף מוחזר
- const g=sel.length?s.gross:Math.round(amt*100),bk=!!f.querySelector('[name=rk][value=back]:checked'),rA=Math.max(0,g-(x.t==='inv'?Math.max(0,x.open||0):0));
+ const g=CR.g=sel.length?s.gross:Math.round(amt*100),bk=!!f.querySelector('[name=rk][value=back]:checked'),rA=Math.max(0,g-(x.t==='inv'?Math.max(0,x.open||0):0));
  const rs=f.querySelector('[name=rm]'),rw=f.querySelector('#arCrRm');if(rw)rw.hidden=!bk;
  if(box&&bk&&g>0)box.innerHTML+=rA>0?`<div class="row" style="justify-content:space-between"><span>יוחזר ללקוח (${esc(RFN[rs&&rs.value]||'')})</span><b dir="ltr">${ag(rA)}</b></div>`:'<p class="note" style="margin:4px 0 0;color:var(--bad)">החשבונית לא שולמה – הזיכוי רק מוריד את החוב, ואין כסף להחזיר.</p>';
  const b=f.querySelector('button:not([type])');if(b)b.disabled=!(sel.length||amt>0)||(bk&&!(rA>0))||(bk&&!(rs&&RFN[rs.value]))}
-ACT.arCr=async el=>{const id=el.dataset.id;let x=null;try{const d=await fsx('/ardoc/'+id);x=d?dec(d):null}catch(e){x=null}if(!x)x=docOf(id);if(!x)return toast('המסמך לא נמצא');
+ACT.arCr=async el=>{const id=el.dataset.id;if(Q()&&Q().cr(id))return toast('כבר ממתין זיכוי לחשבונית הזו. אפשר להפיק עוד אחד אחרי שיישלח');let x=null,of=0,P=[];try{x=await doc1(id)}catch(e){x=null;of=e&&e.offline?1:0}if(of&&Q())P=await Q().docs();if(!x)x=docOf(id)||P.find(y=>y.id===id);if(!x)return toast(of?'החשבונית הזו לא שמורה במכשיר. צריך אינטרנט כדי לזכות אותה':'המסמך לא נמצא');
+ if(of){const w=Q()?Q().paidOf(id):0;if(w)x=Object.assign({},x,{open:Math.max(0,(x.open||0)-w)})}
  // אמצעי התשלום של החשבונית המקורית: חשבונית מס קבלה – pay; חשבונית מס – הקבלות שהוקצו לה (aralloc)
  let src=[];if(x.t==='ir'){if(x.pay)src=[x.pay.m]}else{try{for(const a of (await runQ('aralloc',['inv','EQUAL',{stringValue:x.id}],100)).filter(a=>!a.void&&/^rc/.test(a.rc||''))){let d=docOf(a.rc);if(!d){try{const z=await fsx('/ardoc/'+a.rc);d=z?dec(z):null}catch(e){}}if(d&&d.pay&&!d.void)src.push(d.pay.m)}}catch(e){}}
  src=[...new Set(src.filter(m=>RFN[m]))];
- let prev=[];try{prev=(await runQ('ardoc',['ref','EQUAL',{stringValue:x.id}],300)).filter(p=>p.t==='cr')}catch(e){return err(e)}
+ let prev=[];try{prev=(await runQ('ardoc',['ref','EQUAL',{stringValue:x.id}],300)).filter(p=>p.t==='cr')}catch(e){if(!(e&&e.offline&&Q()))return err(e);prev=(await Q().docs()).filter(p=>p.t==='cr'&&p.ref===x.id)}
  const used={};prev.forEach(p=>(Array.isArray(p.li)?p.li:[]).forEach(l=>{used[l.i]=r3((used[l.i]||0)+(+l.q||0))}));
- const L=x.lines||[];CR={x,q:{},used,left:L.map((l,i)=>Math.max(0,r3((+l.q||0)-(used[i]||0)))),pAmt:prev.some(p=>!Array.isArray(p.li)),
+ const L=x.lines||[];CR={of,x,q:{},used,left:L.map((l,i)=>Math.max(0,r3((+l.q||0)-(used[i]||0)))),pAmt:prev.some(p=>!Array.isArray(p.li)),
   pG:prev.reduce((s,p)=>s+(p.gross||0),0),pN:prev.reduce((s,p)=>s+(p.net||0),0),pV:prev.reduce((s,p)=>s+(p.vat||0),0)};
  const rest=Math.max(0,x.gross-CR.pG);
- closeDlg();dlg(`<h3>זיכוי ל${esc(TN[x.t])} #${esc(x.no)}</h3>${x.draft?DRAFT:''}<p class="note" style="margin:4px 0 8px">החשבונית לא מבוטלת. לחצו + על כל פריט שמזכים.${CR.pG?` כבר זוכו ${ag(CR.pG)}, נשאר לזכות עד ${ag(rest)}.`:''}</p><form data-f="arCrF"><input type="hidden" name="id" value="${esc(x.id)}"><input type="hidden" name="q" value="${rid()}">
+ closeDlg();dlg(`<h3>זיכוי ל${esc(TN[x.t])} #${esc(x.no)}</h3>${x.draft?DRAFT:''}${of?'<p class="note" id="arCrOff" style="margin:4px 0 0">אין חיבור: הזיכוי יישמר במכשיר ויופק לבד כשהחיבור יחזור. המספר והתאריך ייקבעו אז.</p>':''}<p class="note" style="margin:4px 0 8px">החשבונית לא מבוטלת. לחצו + על כל פריט שמזכים.${CR.pG?` כבר זוכו ${ag(CR.pG)}, נשאר לזכות עד ${ag(rest)}.`:''}</p><form data-f="arCrF"><input type="hidden" name="id" value="${esc(x.id)}"><input type="hidden" name="q" value="${rid()}">
   ${L.map((l,i)=>`<div class="row" style="gap:6px;align-items:center;min-height:48px;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span class="grow" style="min-width:0;overflow-wrap:anywhere">${esc(l.n)}<br><small class="note">${ils(l.p)} · נקנו ${esc(l.q)}${used[i]?' · זוכו '+esc(used[i]):''}</small></span>
    <input type="hidden" name="l_${i}" value="0"><button type="button" class="btn g" style="min-width:44px;min-height:44px;padding:0" data-a="arCrM" data-i="${i}" aria-label="פחות" disabled>−</button><b data-cq="${i}" style="min-width:30px;text-align:center" dir="ltr">0</b><button type="button" class="btn g" style="min-width:44px;min-height:44px;padding:0" data-a="arCrP" data-i="${i}" aria-label="עוד אחד"${CR.left[i]>0?'':' disabled'}>+</button></div>`).join('')}
   ${CR.left.some(v=>v>0)?'<button type="button" class="btn g s" style="margin-top:8px" data-a="arCrAll">הכול</button>':'<p class="note">כל הפריטים כבר זוכו.</p>'}
@@ -218,12 +233,15 @@ FRM.arCrF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])');const 
  if(!p.reason)return toast('כתבו סיבה');
  if(x.rs&&p.mode!=='amt')p.restock=true;
  if(x.rk==='back'){if(!RFN[x.rm])return toast('בחרו אמצעי החזר');p.refund={m:x.rm}}
- b.disabled=true;try{const r=await fnCall('arCredit',p);CR=null;closeDlg();toast(`זיכוי #${r.no} הופק${r.draft?' (טיוטה)':''}${r.rs?' · הוחזר למלאי':''}${r.rf?' · '+rfTx(r.rf):''}`);for(const k of Object.keys(D.c))D.c[k]=undefined;rerender()}catch(e){b.disabled=false;err(e)}};
+ b.disabled=true;try{const later=async()=>{const c=CR&&CR.x||{};await Q().add({k:'cr',d:p,cust:c.cust||'',nm:(c.custSnap&&c.custSnap.name)||'',amt:CR&&CR.g||0,no:c.no,open:c.open||0});CR=null;closeDlg();toast('הזיכוי נשמר במכשיר – יופק לבד כשיהיה חיבור');rerender()};
+  if(Q()&&(Q().off()||(CR&&CR.x.cust&&Q().all().some(y=>y.cust===CR.x.cust))))return await later();
+  let r;try{r=await fnCall('arCredit',p)}catch(e){if(e&&e.offline&&Q())return await later();throw e}CR=null;closeDlg();toast(`זיכוי #${r.no} הופק${r.draft?' (טיוטה)':''}${r.rs?' · הוחזר למלאי':''}${r.rf?' · '+rfTx(r.rf):''}`);for(const k of Object.keys(D.c))D.c[k]=undefined;rerender()}catch(e){b.disabled=false;err(e)}};
 
 /* סיכום חודשי (לא חשבונית מס – החלטה 23): הפקה ושיתוף, או שליחה */
 ACT.arMon=el=>{const cid=el.dataset.id,d=new Date(),ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
  dlg(`<h3>סיכום חודשי ללקוח</h3><p class="note" style="margin-top:0">מסמך סיכום של כל החשבוניות בחודש – לא חשבונית מס.</p><form data-f="arMonF"><input type="hidden" name="cust" value="${esc(cid)}"><label class="f"><span>חודש</span><input type="month" name="ym" value="${ym}" required></label>
-  <div class="row"><button class="btn grow" name="go" value="share">הפק ושתף</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+  <div class="row"><button class="btn grow" name="go" value="share">הפק ושתף</button><button type="button" class="btn g grow" data-a="a4As" data-x="arMonP">הפק והדפס</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+ACT.arMonP=el=>{const f=el.closest('form');if(f&&f.reportValidity())return FRM.arMonF(f)};
 FRM.arMonF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])');b.disabled=true;try{const r=await fnCall('arMonthly',{cust:x.cust,ym:x.ym});closeDlg();await dxShareDU('data:application/pdf;base64,'+r.b64,'סיכום חשבוניות '+x.ym)}catch(e){b.disabled=false;err(e)}};
 
 /* ---------- מנהל: קבלות שהופקו – אסמכתא וביטול ---------- */
@@ -256,5 +274,5 @@ FRM.arOffF=f=>{const x=fd(f);const p={bt:x.bt};const st={};for(const k of ['inv'
  const am=String(x.amin||'').trim();p.amin=am?+am:null;p.on=!!x.on;
  const go=async()=>{try{await fnCall('setArOff',p);D.off=undefined;toast('נשמר');rerender()}catch(e){err(e)}};
  if(p.on&&!(D.off||{}).on)return ask('להפוך את המסמכים לרשמיים? מעכשיו יופקו חשבוניות מס רשמיות במספור הרשמי. רק אחרי אישור רואה החשבון.',go,'כן, רשמי');go()};
-window.__arInv={D,invH,rowH,proofUp};
+window.__arInv={D,invH,rowH,proofUp,proofSend,doc1,fresh,runQ,dec,on};
 })();

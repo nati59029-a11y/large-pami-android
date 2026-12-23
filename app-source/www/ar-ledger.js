@@ -48,7 +48,7 @@ function ledH(cid,L){const f=S.f[cid]||{},lg=AC.ledger(L,f.from||'',f.to||'');co
   ${f.from?`<tr><td ${td}>${dd(f.from)}</td><td ${td}>יתרת פתיחה</td><td ${tn}></td><td ${tn}></td><td ${tn} dir="ltr">${ag(lg.open)}</td></tr>`:''}
   ${rows.map(r=>`<tr><td ${td}>${dd(r.d)}</td><td ${td}>${esc((tnOf(r)+' '+(r.no||'')).trim())}</td><td ${tn} dir="ltr">${r.dr?ag(r.dr):''}</td><td ${tn} dir="ltr">${r.cr?ag(r.cr):''}</td><td ${tn} dir="ltr">${ag(r.bal)}</td></tr>`).join('')||`<tr><td colspan="5" ${td}>אין תנועות בטווח</td></tr>`}
   </tbody></table></div><p class="note" style="margin:6px 0">סה״כ חובה ${ag(lg.dr)} · סה״כ זכות ${ag(lg.cr)} · יתרה לסוף התקופה <b dir="ltr">${ag(lg.end)}</b></p>
-  <div class="row"><button class="btn g grow" data-a="arLedPdf" data-id="${esc(cid)}">${shLb('PDF')}</button><button class="btn g grow" data-a="arLedXls" data-id="${esc(cid)}">${shLb('אקסל')}</button><button class="btn g grow" data-a="arLedSend" data-id="${esc(cid)}">שליחה ללקוח</button></div>`}
+  <div class="row"><button class="btn g grow" data-a="arLedPdf" data-id="${esc(cid)}">${shLb('PDF')}</button>${window.A4P?A4P.pb('arLedPdf',`data-id="${esc(cid)}"`):''}<button class="btn g grow" data-a="arLedXls" data-id="${esc(cid)}">${shLb('אקסל')}</button><button class="btn g grow" data-a="arLedSend" data-id="${esc(cid)}">שליחה ללקוח</button></div>`}
 V.arLed=cid=>{const T='כרטיס חשבון';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
  if(R.cfg===undefined){AD.cfgL().then(()=>redraw('arLed'));return{t:T,h:'<div class="empty">טוען…</div>'}}
  if(!live())return{t:T,h:'<div class="empty">מסמכים ללקוח כבויים</div>'};

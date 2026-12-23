@@ -253,6 +253,25 @@ service firebase.storage {
       allow list, update: if false;
     }
 
+    // הדפסת דפים רגילים (22.12.2026, a4-print.js): a4_tmp/{jobId}/doc.pdf בדרך למדפסת. כמו edb_tmp, דרך המסמך a4q/{jobId}: העלאה – רק השולח, במצב 'up',
+    //   PDF עד 30MB; הורדה – רק התחנה שתפסה את העבודה; מחיקה – מנהל, השולח או התחנה. נמחק גם אוטומטית אחרי יום.
+    function a4Pdf(f, j) {
+      return f == 'doc.pdf' && request.resource.size <= 30 * 1024 * 1024 && request.resource.contentType == 'application/pdf'
+        && j.get('by', '') == request.auth.uid && j.get('st', '') == 'up' && j.get('at', 0) is int && j.get('at', 0) > request.time.toMillis() - 3600000;
+    }
+    match /a4_tmp/{jobId}/{f} {
+      allow create: if resource == null && edbIn('largpeami') && a4Pdf(f, firestore.get(/databases/(default)/documents/a4q/$(jobId)).data);
+      allow get: if edbIn('largpeami') && edbTaken(firestore.get(/databases/(default)/documents/a4q/$(jobId)).data);
+      allow delete: if uIn('largpeami', 'admin') || (uIn('largpeami', 'worker') && edbMine(firestore.get(/databases/(default)/documents/a4q/$(jobId)).data));
+      allow list, update: if false;
+    }
+    match /b/{bizId}/a4_tmp/{jobId}/{f} {
+      allow create: if resource == null && edbIn(bizId) && a4Pdf(f, firestore.get(/databases/(default)/documents/b/$(bizId)/a4q/$(jobId)).data);
+      allow get: if edbIn(bizId) && edbTaken(firestore.get(/databases/(default)/documents/b/$(bizId)/a4q/$(jobId)).data);
+      allow delete: if uIn(bizId, 'admin') || (uIn(bizId, 'worker') && edbMine(firestore.get(/databases/(default)/documents/b/$(bizId)/a4q/$(jobId)).data));
+      allow list, update: if false;
+    }
+
     // הדפסת דף אכיל, סבב 5 (27.11.2026): אלבום דפים מוכנים – edb_album/{albId}/page.png (עמוד A4 מוכן, PNG עד 30MB) ו-thumb.jpg (תמונה ממוזערת, JPEG עד 300KB);
     //   בעסק b: b/{bizId}/edb_album/{albId}/... ההרשאה עוברת דרך מסמך האלבום edba/{albId} ב-Firestore (שם נאכף המתג edb): 2 קריאות – users/{uid} ו-edba/{albId}.
     //   create: חבר פעיל בעסק, היוצר של המסמך (by), המסמך במצב 'up' וטרי (at לפני פחות משעה), בלי דריסה.
