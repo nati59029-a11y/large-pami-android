@@ -61,6 +61,12 @@ const BIZ = 'biz-o', FEAT = { scan: true, tasks: true, orders: true, suppliers: 
   check('סיסמה – לא נשמרת', (await v('#pw')) === '');
   await open(); await type('#ta', 'מסך'); await page.evaluate(() => go('more')); await page.waitForTimeout(100); await open(); await page.waitForTimeout(50);
   check('יציאה מהמסך וחזרה מיד – הטקסט נשמר או ריק, בלי שגיאה', ['', 'מסך'].includes(await v('#ta')));
+  // 23.12.2026: שדה שהמסך שומר בעצמו (data-i), והמסך טען בכוונה ערך אחר (עובד אחר ערך) – מוצג הערך של המסך ולא מה שהוקלד
+  await page.evaluate(() => { T.m = '7'; INP.ktM = (el) => { T.m = el.value; }; V.kt2 = () => ({ t: 'בדיקה', h: `<div class="card"><input id="mf" data-i="ktM" value="${T.m}"></div>` }); go('kt2'); });
+  await page.fill('#mf', '5'); await re();
+  check('שדה שהמסך שומר בעצמו – ההקלדה נשארת ברענון', (await v('#mf')) === '5');
+  await page.evaluate(() => { T.m = '7'; rerender(); }); await page.fill('#mf', '5'); await page.evaluate(() => { T.m = '7'; rerender(); }); await page.waitForTimeout(50);
+  check('המסך טען בכוונה ערך של עובד אחר – ההקלדה הישנה לא מוצגת במקומו', (await v('#mf')) === '7', await v('#mf'));
   // חלון
   const D = (t) => page.evaluate((x) => { dlg(`<h3>${x}</h3><textarea id="dt"></textarea>`); }, t);
   await D('חלון א'); await type('#dt', 'בחלון'); await D('חלון א'); await page.waitForTimeout(50);

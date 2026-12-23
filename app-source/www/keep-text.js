@@ -8,6 +8,9 @@ const ROOTS='#main,#dlg,#sheet,#uspane',SCOPE='form,.card,section',TTL=20000;
 const SKIP=/^(password|file|hidden|checkbox|radio|button|submit|reset|image|range|color)$/;
 const CLR=/נקה|ניקוי|לנקות|ביטול|לבטל|איפוס|מחק|לא לטפל|לא לענות/,BTN='[data-a],button,a,[onclick],select,summary';
 const DATES=/ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|\d{4}-\d\d/g;
+/* שדה עם מטפל הקלדה (data-i): המסך שומר כל אות בעצמו, ולכן ערך אחר בציור מחדש הוא החלטה שלו (למשל: נטענה הגרסה של עובד אחר, pricing.js) – לא נוגעים.
+   יוצאי הדופן: מטפלים שרק מסננים / מחשבים ולא שומרים את מה שהוקלד (או שומרים באיחור). */
+const LOOSE=/^(spPv|spPcq|oxCostX|oxCostInc|piSupQ|poMinS|saQ|admQ|ovQ|catQ|tkwQ|hsCq)$/,own=el=>!!el.dataset.i&&!LOOSE.test(el.dataset.i);
 const D=new Map();let inp=0;
 const txt=el=>!!el&&(el.tagName==='TEXTAREA'||el.tagName==='INPUT'&&!SKIP.test(el.type))&&el.autocomplete!=='one-time-code';
 const nat=el=>Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value');
@@ -24,7 +27,7 @@ const dates=r=>(r.textContent.match(DATES)||[]).join()+[...r.querySelectorAll('i
 /* קריאת השדה בידי הקוד אחרי לחיצה / Enter / change = הטקסט נשלח או נשמר, ולכן לא מחזירים אותו */
 function watch(el){if(Object.prototype.hasOwnProperty.call(el,'value'))return;const n=nat(el);
  Object.defineProperty(el,'value',{configurable:true,get(){const o=D.get(el);if(o&&!inp&&(o.arm||Date.now()-o.ch<400))o.used=1;return n.get.call(el)},set(v){n.set.call(el,v)}})}
-function note(el){const r=el.closest(ROOTS);if(!r||document.body.classList.contains('pos-on'))return;
+function note(el){const r=el.closest(ROOTS);if(!r||own(el)||document.body.classList.contains('pos-on'))return;
  const k=key(el),L=same(r,k);D.set(el,{r:r.id,k,n:L.length,i:L.indexOf(el),d:el.defaultValue,c:ctx(r),sc:L.length>1?scope(el):'',v:val(el)});watch(el)}
 document.addEventListener('input',e=>{inp=1;setTimeout(()=>{inp=0},0);if(txt(e.target))note(e.target)},true);
 document.addEventListener('input',()=>{inp=0});
