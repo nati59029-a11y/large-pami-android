@@ -1,0 +1,15 @@
+name: tmp WA tests
+on: { push: { branches: ["test/wa-coexist"] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: cd firebase && (npm ci || npm install) && cd functions && (npm ci || npm install)
+      - run: cd firebase && node scripts/ensure-emulator-secrets.js && npx firebase emulators:exec --only auth,firestore,storage --project demo-largpeami "node --test --test-concurrency=1 tests/secretary-wa-es.test.js tests/secretary-wa.test.js tests/mbx.unit.test.js"
