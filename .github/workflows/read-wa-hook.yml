@@ -27,6 +27,7 @@ jobs:
           P=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
           get() { gcloud secrets versions access latest --secret="$1" --project "$P" 2>/dev/null || true; }
           export K="$(get WA_TOK_KEY)" AS="$(get WA_APP_SECRET)"
+          export LOGS="$(gcloud logging read "(resource.labels.service_name=\"secwahook\" OR resource.labels.service_name=\"mbxwork\" OR resource.labels.service_name=\"secwawork\") AND timestamp>=\"$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)\" AND (httpRequest.status>=100 OR jsonPayload.message:* OR severity>=WARNING)" --project "$P" --limit 60 --format='value(timestamp,resource.labels.service_name,httpRequest.requestMethod,httpRequest.status,severity,jsonPayload.message,jsonPayload.reason,textPayload)' 2>/dev/null | sed -E 's/[0-9]{9,}/<num>/g' | cut -c1-260)"
           [ -n "$K" ] && echo "key readable: yes" || echo "key readable: no"
           [ -n "$AS" ] && echo "app secret readable: yes" || echo "app secret readable: no"
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" NODE_PATH="$RUNNER_TEMP/n/node_modules" node .github/wa-check.js
