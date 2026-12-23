@@ -168,6 +168,20 @@ $o = & cmd /c "`"$sb`"" 2>&1
 Check 'setup again: exit 0, own start file and quality settings kept' ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $inst 'edb-helper.bat') -Raw) -match 'rem mine' -and (Test-Path (Join-Path $inst 'devmode.bin'))) ($o -join ' | ')
 Check 'setup again: one copy runs' (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*edb-helper.ps1*' }).Count -eq 1) ''
 $none = New-Object byte[] 0
+# a Hebrew Windows user name (the owner's computer, 23.12.2026)
+$heb = Join-Path $env:RUNNER_TEMP (-join [char[]](0x05D0, 0x05E4, 0x05D9, 0x05D4)); New-Item -ItemType Directory -Path $heb -Force | Out-Null
+$env:LP_SETUP_STARTUP = $heb
+$lk = Join-Path $heb 'edb-helper.lnk'; $cp = Join-Path $env:RUNNER_TEMP 'chk.lnk'
+$old = ''; try { $k = (New-Object -ComObject WScript.Shell).CreateShortcut($lk); $k.TargetPath = 'C:\Windows\notepad.exe'; $k.Save() } catch { $old = $_.Exception.Message }
+Check 'the old way really fails on a Hebrew user name' ($old -ne '') $old
+$hb = Join-Path $heb 'LargePami-Print-Setup.bat'; Copy-Item -LiteralPath $sb -Destination $hb
+$o = & cmd /c "`"$hb`"" 2>&1; $rc = $LASTEXITCODE
+Check 'setup, Hebrew user name: exit 0, helper runs, shortcut made' ($rc -eq 0 -and (Ver) -eq 4 -and (Test-Path -LiteralPath $lk)) ($o -join ' | ')
+Copy-Item -LiteralPath $lk -Destination $cp -Force
+Check 'setup, Hebrew user name: shortcut opens the start file' ((New-Object -ComObject WScript.Shell).CreateShortcut($cp).TargetPath -like '*\pc inst\edb-helper.bat') ''
+Rename-Item -LiteralPath $lk -NewName 'mine.lnk'; & cmd /c "`"$hb`"" 2>&1 | Out-Null
+Check 'setup, Hebrew user name: an existing shortcut is recognised' ($LASTEXITCODE -eq 0 -and -not (Test-Path -LiteralPath $lk)) ''
+$env:LP_SETUP_STARTUP = $null
 function Restart-With([string]$u) {
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'edb-helper(-restart)?\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   & cmd /c "`"$sb`"" 2>&1 | Out-Null
