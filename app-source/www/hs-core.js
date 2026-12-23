@@ -8,6 +8,9 @@
 'use strict';
 const WHY = ['store', 'order', 'both'];
 const WHY_L = { store: 'לחנות', order: 'להזמנה', both: 'לחנות ולהזמנה' };
+// 23.12.2026: ur – דחיפות (רשות): shelf 'חסר במדף' | week 'צריך לשבוע הקרוב' (לא דחוף). sx (רשות) – { מזהה ספק: שם המוצר אצלו }, מאוסף הספקים של המוצר (prod.alts)
+const UR = ['shelf', 'week'];
+const UR_L = { shelf: 'חסר במדף', week: 'צריך לשבוע הקרוב · לא דחוף' };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MAXN = 80, MAXS = 10, MAXH = 30, MAXQ = 100000;
 const clean = (v, m) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, m || 1000);
@@ -53,6 +56,9 @@ function build(x, PM) {
   const o = x.ord && typeof x.ord === 'object' ? x.ord : null;
   if (o && typeof o.id === 'string' && ID.test(o.id)) d.ord = { id: o.id, no: Number.isInteger(+o.no) ? +o.no : 0 };
   const pr = prOf(x.pr); if (pr) d.pr = pr;
+  if (UR.includes(x.ur)) d.ur = x.ur;
+  const vr = vrOf(x.vr); if (vr.length) d.vr = vr;
+  if (!gen && x.sx && typeof x.sx === 'object') { const sx = {}; ids.forEach((id) => { const t = clean(x.sx[id], 150); if (t) sx[id] = t; }); if (Object.keys(sx).length) d.sx = sx; }
   return { ok: true, d };
 }
 // 6.12.2026: pr – המוצר מהמלאי שנבחר לפריט { id?, bc?, sku? } (רשות; רק בפריט שנבחר מהמלאי). מנורמל להשוואה עם שורת חשבונית
@@ -73,7 +79,95 @@ function forSup(items, supId) {
   if (!ID.test(String(supId || ''))) return [];
   const own = L.filter((x) => !x.gen && Array.isArray(x.sups) && x.sups.includes(supId)).map((it) => ({ it, all: false }));
   const gen = L.filter((x) => x.gen).map((it) => ({ it, all: true }));
-  return own.concat(gen);
+  const wk = (r) => (r.it.ur === 'week' ? 1 : 0); // הלא דחופים בסוף
+  return own.concat(gen).sort((a, b) => wk(a) - wk(b));
+}
+// השם של הפריט אצל ספק מסוים (sx), ושורה להזמנה: שם + כמות + "לא דחוף"
+const nameAt = (it, sid) => { const t = it && it.sx && typeof it.sx === 'object' && Object.prototype.hasOwnProperty.call(it.sx, sid) ? clean(it.sx[sid], 150) : ''; return t || (it && it.n) || ''; };
+// vr (רשות) – הצבעים / הגדלים שחסרים, למוצר עם ברקוד אחד (prod.cols)
+const vrOf = (a) => [...new Set((Array.isArray(a) ? a : []).filter((v) => typeof v === 'string').map((v) => clean(v, 30)).filter(Boolean))].slice(0, 40);
+const vrT = (it) => { const v = vrOf(it && it.vr); return v.length ? ': ' + v.join(', ') : ''; };
+// צבעים וגדלים – לא חלק משם המוצר (groupAll)
+const COLW = 'אדום|אדומ|כחול|ירוק|צהוב|שחור|לבנ|ורוד|סגול|כתומ|אפור|חומ|זהוב|תכלת|טורקיז|בורדו|בז|קרמ|זהב|כספ|כסופ|שקופ|לילכ|מנטה|נחושת|רוזגולד|רוז|גולד|סילבר|אפרסק|חרדל|פוקסיה|שמנת|צבעוני|קטנ|גדול|בינוני|ענק|בהיר|כהה|נייבי|פודרה|מוקה|פסטל|מטאלי';
+const COL1 = new RegExp('^ה?(' + COLW + ')(ה|ת|ימ|ות|ית|יות|יימ)?$'), SZ1 = /^(red|blue|green|yellow|black|white|pink|purple|orange|grey|gray|brown|gold|silver|beige|big|mini|מיני|xs|s|m|l|xl|xxl|xxxl|[2-5]xl|small|medium|large|מידה|מידות|צבע|צבעימ|גודל|קוטר|מס|מספר|אינצ|אינטש|סמ|ממ|מ|מטר|ליטר|מל|ל|גרמ|גר|קג|יח|יחידות|x|\*)$/;
+const fin = (w) => w.replace(/ך/g, 'כ').replace(/ם/g, 'מ').replace(/ן/g, 'נ').replace(/ף/g, 'פ').replace(/ץ/g, 'צ');
+// מילים שלא משנות איזה מוצר זה (סט, דגם, יוקרתי…)
+const FLUFF = /^(סט|סטימ|סדרה|סדרת|דגמ|מארז|מארזי|חבילה|חבילת|אריזה|אריזת|עמ|של|set|pack|new|premium|luxury|deluxe|דלוקס|פרימיומ|יוקרה|(יוקרתי|מהודר|איכותי|מעוצב|חדש|קלאסי|חגיגי|אלגנטי|מפואר|מיוחד)(ת|ה|ימ|ות)?)$/;
+const RAW = new Map(); // שם → מילים, כדי לא לפרק כל שם מחדש בכל ציור
+function rawW(n) {
+  let r = RAW.get(n); if (r) return r;
+  const W = clean(n, 200).toLowerCase().replace(/(\d)[.,](\d)/g, '$1$2').replace(/["'׳״`’]/g, '').replace(/[^0-9a-zא-ת]+/g, ' ').trim().split(' ').map(fin)
+    .filter((w) => w && !/^\d+([x*]\d+)*[a-zא-ת]{0,4}$/.test(w) && !SZ1.test(w));
+  r = W.filter((w, i) => (!i || !COL1.test(w)) && !FLUFF.test(w)); // המילה הראשונה היא שם המוצר (לבנה, שמנת, קרם)
+  if (!r.length) r = W.slice(0, 1);
+  if (RAW.size > 20000) RAW.clear();
+  RAW.set(n, r); return r;
+}
+const bare = (w) => w.replace(/^([א-ת]{2,}?)(אות|ות|ימ|ת|ה)$/, '$1');
+// שם המוצר עצמו: יחיד ורבים יחד (כוס/כוסות, צלחת/צלחות, מפה/מפות), אבל מגב ≠ מגבת. V = כל המילים שיש בחנות
+function headOf(w, V) {
+  let m = /^([א-ת]{2,}?)(אות|ות)$/.exec(w);
+  if (m && m[2] === 'אות' && !V.has(m[1] + 'ה') && !V.has(m[1] + 'ת')) m = [w, m[1] + 'א', 'ות'];
+  if (m) { const b = m[1]; return V.has(b + 'ת') || V.has(b + 'ה') || (!V.has(b) && b.length > 2) ? b + '~' : V.has(b) ? b : w; }
+  m = /^([א-ת]{2,})ימ$/.exec(w); if (m) return V.has(m[1]) || m[1].length > 2 ? m[1] : w;
+  return w.replace(/^([א-ת]{2,})[תה]$/, '$1~');
+}
+const near1 = (a, b) => { // אות אחת שונה, חסרה או מיותרת
+  if (Math.abs(a.length - b.length) > 1) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  let x = a.length - 1, y = b.length - 1; while (x >= i && y >= i && a[x] === b[y]) { x--; y--; } return x - i < 1 && y - i < 1;
+};
+/* groupAll([{id,n,cat,sub,sep}]) → Map id → {k,h,f,s,u}
+   k – הקטגוריה שבה מציגים (בלי קטגוריה – של המוצר הכי דומה, אחרת '') · h – קבוצת שם ראשי: רק קרבה ברשימה
+   f – אותו מוצר בצבע / גודל אחר · s – סדר בתוך h · u – תת-קטגוריה אחת לכל h, כדי שלא תתפצל
+   sep (prod.sep) – המשתמש הפריד: מוצרים עם אותו ערך הם קבוצה בפני עצמה. משנה רק את f, לא את המקום ברשימה */
+function groupAll(L) {
+  const V = new Set(), R = new Map(); L.forEach((p) => rawW(p.n).forEach((w) => V.add(w)));
+  const G = new Map(); // קבוצה = אותה קטגוריה ואותן מילים
+  L.forEach((p) => {
+    const w = rawW(p.n), h = w.length ? headOf(w[0], V) : '', T = [...new Set(w.slice(1).map(bare))].filter((t) => t !== bare(w[0])).sort();
+    const f = p.sep ? '§' + p.sep : [h].concat(T).join(' ') || '?' + p.id, k = p.cat || '', key = k + '|' + f;
+    let g = G.get(key); if (!g) G.set(key, g = { key, k, h: h || f, f, T, B: [...new Set((w.length ? [bare(w[0])] : []).concat(T))], s: f, sep: !!p.sep, u: '', ids: [], c0: k });
+    g.ids.push(p.id); if (p.sub && (!g.u || p.sub < g.u)) g.u = p.sub;
+  });
+  const A = [...G.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+  // שגיאת כתיב באות אחת בשם הראשי (לא בשמות קצרים) – קרוב לשם הנפוץ יותר
+  const HN = new Map(); A.forEach((g) => { HN.set(g.h, (HN.get(g.h) || 0) + g.ids.length); });
+  const by = new Map(), HM = new Map();
+  [...HN].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).forEach(([h]) => {
+    const n = (x) => x.replace('~', '').length, l = by.get(h[0]) || by.set(h[0], []).get(h[0]), t = l.find((x) => (Math.min(n(x), n(h)) > 4 || (n(x) !== n(h) && Math.max(n(x), n(h)) > 3)) && near1(x, h)); if (t) HM.set(h, t); else l.push(h);
+  });
+  A.forEach((g) => { g.h = HM.get(g.h) || g.h; });
+  // בלי קטגוריה: ליד המוצר הכי דומה. מילה נדירה שווה יותר ממילה נפוצה, ואותו שם ראשי – הכי הרבה
+  const I = new Map(), add = (g) => g.B.forEach((t) => { if (t.length > 2 || t === g.B[0]) (I.get(t) || I.set(t, []).get(t)).push(g); });
+  const SP = new Map(); // הופרדו יחד – נשארים יחד גם אם לחלקם אין קטגוריה
+  A.filter((g) => g.k).forEach((g) => { add(g); if (g.sep && !SP.has(g.f)) SP.set(g.f, g); });
+  A.filter((g) => !g.k).sort((a, b) => b.ids.length - a.ids.length || (a.key < b.key ? -1 : 1)).forEach((g) => {
+    const o = g.sep && SP.get(g.f); if (o) { g.k = o.k; g.h = o.h; return; }
+    const P = new Map(); g.B.forEach((t) => { const l = I.get(t) || []; l.forEach((o) => P.set(o, (P.get(o) || 0) + 1 / (1 + Math.log(l.length)))); });
+    let best = null, v = 0; P.forEach((n, o) => { const x = n + (o.h === g.h ? 5 : 0) + (o.f === g.f ? 5 : 0) + (o.c0 ? 0.01 : 0); if (x > v) { v = x; best = o; } });
+    if (best) { g.k = best.k; g.h = best.h; if (best.f !== g.f) g.s = best.s + ' ' + g.f; }
+    add(g);
+  });
+  // באותו שם ראשי: בלי תוספת + תוספת אחת ויחידה (כוסות יוקרתיות / כוסות קריסטל) = אותו מוצר
+  const H = new Map(); A.forEach((g) => { const k = g.k + '|' + g.h; (H.get(k) || H.set(k, []).get(k)).push(g); });
+  H.forEach((l) => {
+    const u = l.map((g) => g.u).filter(Boolean).sort()[0] || '', F = [...new Set(l.filter((g) => !g.sep).map((g) => g.f))];
+    const T = new Map(l.map((g) => [g.f, g])), root = F.filter((f) => !T.get(f).T.length), one = F.filter((f) => T.get(f).T.length);
+    const to = root.length === 1 && one.length === 1 && one[0].split(' ')[0] === root[0] && T.get(one[0]).T.length <= 2 ? root[0] : null;
+    const SM = new Map(); l.forEach((g) => { if (to && !g.sep) g.f = to; const s = SM.get(g.f); if (s === undefined || g.s < s) SM.set(g.f, g.s); });
+    l.forEach((g) => { g.u = u; g.s = SM.get(g.f); g.ids.forEach((id) => R.set(id, { k: g.k, h: g.h, f: g.k + '|' + g.f, s: g.s, u })); });
+  });
+  return R;
+}
+const lineAt = (it, sid) => nameAt(it, sid) + vrT(it) + (it.q ? ' – כמות ' + fmtQ(it.q) : '') + (it.ur === 'week' ? ' (לשבוע הקרוב, לא דחוף)' : '');
+// bundle(מוצר, idOf) → { sups:[{id,name}], sx }: ספק המוצר (sup) וכל הספקים באוסף (alts [{ sup, n?, bc? }]). idOf(שם) → מזהה ספק. עד 10 ספקים
+function bundle(p, idOf) {
+  const G = new Map(), put = (nm, t) => { nm = clean(nm, 60); const id = nm && idOf(nm); if (!id || !ID.test(id)) return; if (!G.has(id)) { if (G.size >= MAXS) return; G.set(id, { id, name: nm, t: [] }); } const g = G.get(id); if (!g.t.includes(t)) g.t.push(t); };
+  const n0 = clean(p && p.name, MAXN);
+  put(p && p.sup, n0);
+  (p && Array.isArray(p.alts) ? p.alts : []).forEach((a) => { if (a && typeof a === 'object') put(a.sup, (clean(a.n, 60) || n0) + (a.bc ? ' (ברקוד ' + clean(a.bc, 30) + ')' : '')); });
+  const sx = {}; G.forEach((g) => { const t = g.t.join(' / ').slice(0, 150); if (t !== n0) sx[g.id] = t; });
+  return { sups: [...G.values()].map((g) => ({ id: g.id, name: g.name })), sx };
 }
 // groups(items, sups, so, PM) → קבוצות לתצוגה לפי ספק. sups: [{id,name}] (ספקי העסק), so: שורות "להזמין מספקים" ({sup (שם), …}).
 // ספק מופיע אם יש לו פריט משויך או שורה מ"להזמין מספקים". שורת so משויכת לספק לפי שם מנורמל; אחרת – קבוצה משלה (id לפי השם).
@@ -167,7 +261,7 @@ function split(L) {
 // הודעת וואטסאפ לספק: הפריטים שלו, הכלליים ושורות "להזמין מספקים" – שם וכמות בלבד (בלי פרטי לקוחות). פריט שכבר הוזמן (od) לא נכלל
 function waText(g, biz) {
   const L = [];
-  split(g && g.L).need.forEach((r) => L.push('• ' + r.it.n + (r.it.q ? ' – כמות ' + fmtQ(r.it.q) : '')));
+  split(g && g.L).need.forEach((r) => L.push('• ' + lineAt(r.it, g.id)));
   (g && g.O || []).forEach((r) => L.push('• ' + clean(r.n, 120) + (typeof r.qty === 'number' ? ' – כמות ' + fmtQ(r.qty) : '')));
   return 'שלום' + (g && g.name ? ' ' + g.name : '') + ',\n' + (biz ? 'מ' + biz + '. ' : '') + 'אנחנו צריכים:\n' + L.join('\n') + '\nתודה!';
 }
@@ -316,6 +410,6 @@ function orDiff(x) {
   return out;
 }
 
-const api = { ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
+const api = { vrOf, vrT, groupAll, UR, UR_L, nameAt, lineAt, bundle, ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.HsCore = api;
 })(typeof self !== 'undefined' ? self : this);
