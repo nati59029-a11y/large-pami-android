@@ -636,6 +636,36 @@ describe('רובוט כספית – cxBotWatch', () => {
     await adm().doc(`b/${A}/private/cxbot`).set({ sd: '2026-11-20' }, { merge: true });
     assert.deepEqual((await BOT.runWatch({ now: at('2026-11-22', 11), send }))[A].filter((k) => k.startsWith('nosync')), ['nosync']);
   });
+  it('pd: פריטים חדשים שלא נשלחים בכוונה (וריאנט / ברקוד בקוד אחר / מוצר שנמחק) לא נספרים; מה שנשלח באמת – כן', async () => {
+    const t11 = at('2026-12-23', 11), old = t11 - 6 * 864e5, D = (p) => adm().doc(`b/${A}/${p}`);
+    const X = async () => (await adm().collection(`b/${A}/cxItem`).get()).docs;
+    // מנקים שאריות: רק הפריטים של הבדיקה הזו ממתינים (ומחזירים בסוף)
+    const keep = (await X()).filter((d) => d.get('nw') === true || d.get('xAt')).map((d) => [d.ref, d.data()]);
+    for (const [r] of keep) await r.delete();
+    const bc0 = await D('cxcfg/seenBc').get(), cats0 = (await D('cxcfg/main').get()).get('cats') || [];
+    await D('cxcfg/main').set({ cats: [t11 - 2 * 864e5, t11 - 864e5, t11 - 3600e3] }, { merge: true });
+    await D('cxcfg/seenBc').set({ s: '7290000009991\t501\n7290000009992\t970003' });
+    const nw = (c, pid, o) => D('cxItem/' + c).set(Object.assign({ c, pid, st: 'link', nw: true, at: old, pr: { fb: null, ab: 5, pd: 5 }, co: { fb: null, ab: null, pd: null } }, o || {}));
+    const pr = (id, bc) => D('prod/' + id).set({ name: id, price: 5, on: true, barcode: bc || '' });
+    const run = async () => { await D('private/cxbot.watch').delete(); PUSH.length = 0; await BOT.runWatch({ now: t11, send }); const x = PUSH.find((z) => z.id === 'pd'); return x ? +x.body.match(/^\d+/)[0] : 0; };
+    try {
+      await pr('wv', '7290000009991'); await nw('970001', 'wv', { var: '501' });
+      await pr('wd', '7290000009991'); await nw('970002', 'wd');
+      await nw('970005', 'w-gone');
+      assert.equal(await run(), 0, 'רק פריטים שלא נשלחים – אין התראה');
+      await pr('ws', '7290000009992'); await nw('970003', 'ws'); // הברקוד בקוד שלו עצמו
+      await pr('wr', '7290000009993'); await nw('970004', 'wr'); // נשלח וכספית לא קלטה
+      await pr('wf', '7290000009991'); await nw('970006', 'wf', { from: '501' }); // קוד חדש שהמנהל בחר
+      await D('cxItem/970007').set({ c: '970007', pid: 'wr', st: 'link', xAt: old, pr: { fb: 10, ab: 13, pd: 13 } }); // מחיר שנשלח
+      assert.equal(await run(), 4, 'מה שנשלח וממתין – נספר');
+    } finally {
+      for (const c of [1, 2, 3, 4, 5, 6, 7]) await D('cxItem/97000' + c).delete();
+      for (const p of ['wv', 'wd', 'ws', 'wr', 'wf']) await D('prod/' + p).delete();
+      for (const [r, d] of keep) await r.set(d);
+      await D('cxcfg/main').set({ cats: cats0 }, { merge: true });
+      if (bc0.exists) await D('cxcfg/seenBc').set(bc0.data()); else await D('cxcfg/seenBc').delete();
+    }
+  });
   it('עדכון אוטומטי (0.1.7): upd ב-hello נשמר מסונן (לא תקין – מתעלמים); התראות: נכשל פעמיים / לא רץ 48 שעות / הורד ולא נטען; בלי upd – אין התראה', async () => {
     const ref = adm().doc(`b/${A}/private/cxbot`);
     await ref.set({ upd: null }, { merge: true });
