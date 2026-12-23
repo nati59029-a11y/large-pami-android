@@ -1249,6 +1249,19 @@ async function alertBiz(bizId, list, now, o, extra) {
   return todo;
 }
 
+// 23.12.2026: מתוך פריטים חדשים (nw) שממתינים – רק מה ש-cxExport new באמת שולח (אותו כלל כמו pendOk ב-caspit.js).
+// וריאנט (var), מוצר שנמחק, וברקוד שכבר בכספית תחת קוד אחר – לא נשלחים בכוונה (מוצגים בכרטיס הרובוט), ולכן לא "נשלחו ולא נקלטו"
+async function nwWaiting(db, docs) {
+  const L = docs.filter((d) => !d.get('var') && d.get('pid'));
+  if (!L.length) return [];
+  const [bs, ps] = await Promise.all([db.doc(CX.SEEN_BC).get(), db.getAll(...L.map((d) => db.doc('prod/' + d.get('pid'))))]);
+  const BC = CX.bcMapOf(bs);
+  return L.filter((d, i) => {
+    if (!ps[i].exists) return false;
+    const h = CX.bcHit(BC, ps[i].data());
+    return !h || h.cx === d.id || h.cx === d.get('from');
+  });
+}
 // בדיקה לעסק אחד (בתוך T.runInBiz). → הסוגים שנשלחו
 async function watchBiz(biz, dev, now, o) {
   const today = ilDay(now), yday = addDays(today, -1), hh = ilHour(now);
@@ -1278,9 +1291,9 @@ async function watchBiz(biz, dev, now, o) {
         const pend = (x) => (x.pr && x.pr.pd != null) || (x.co && x.co.pd != null);
         const [a, nw] = await Promise.all([
           db.collection('cxItem').where('xAt', '<', t2).where('xAt', '>=', t2 - 30 * 864e5).select('pr', 'co').limit(2000).get(),
-          db.collection('cxItem').where('nw', '==', true).select('pr', 'co', 'at').limit(500).get(),
+          db.collection('cxItem').where('nw', '==', true).select('pr', 'co', 'at', 'pid', 'var', 'from').limit(500).get(),
         ]);
-        n = a.docs.filter((d) => pend(d.data())).length + nw.docs.filter((d) => (d.get('at') || 0) < t2 && pend(d.data())).length;
+        n = a.docs.filter((d) => pend(d.data())).length + (await nwWaiting(db, nw.docs.filter((d) => (d.get('at') || 0) < t2 && pend(d.data())))).length;
         if (n) list.push('pd');
       }
       await wref.set({ pdChk: today }, { merge: true });

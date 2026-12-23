@@ -14,6 +14,10 @@
   Optional: -Port 17891 -Printer L130
 
   Endpoints:
+    POST /update                   (v4, 23.12.2026) the app asks to update: downloads the current files from the app's own
+         site (fixed https address, SHA-256 checked, syntax checked), keeps edb-helper.ps1.bak and restarts. Never while printing.
+    POST /reset?p=<name part>      (v3, 23.12.2026) Samsung laser only: starts the scheduled task LargePamiPrinterReset
+         (edb-helper-reset.ps1) when Windows stays on "out of paper". Refused while another printer has a job (busy).
     GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port, lbl}   (v 2 / lbl true: label mode)
     POST /print?p=<name part>&s=<size1,size2,...>&name=<job name>
          body = the PNG files one after another (Content-Type: application/octet-stream), sizes in "s"
@@ -44,9 +48,12 @@ param(
   [switch]$Setup,
   [switch]$TestPrint,
   [int]$Port = 17891,
-  [string]$Printer = 'L130'
+  [string]$Printer = 'L130',
+  [string]$UpdUrl = 'https://businessmanagement-app.web.app/pc/edb-helper.json'   # changed only by the automatic tests
 )
 $ErrorActionPreference = 'Stop'
+$HelperVer = 4
+$script:Quit = $false
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DevFile = Join-Path $Dir 'devmode.bin'
 $LogFile = Join-Path $Dir 'edb-helper.log'
@@ -63,6 +70,10 @@ $Allowed = @(
 $Jobs = @{}                                  # helper job id -> state (in memory only)
 $WaitMax = [TimeSpan]::FromHours(2)          # max wait while the printer reports a problem (paper-out, jam...)
 $JobMax = [TimeSpan]::FromHours(3)           # max total time of one job
+$ResetTask = 'LargePamiPrinterReset'
+$ResetRx = 'samsung|M382|M402|ProXpress'     # the only printers /reset accepts
+$script:ResetAt = [DateTime]::MinValue       # last reset started
+$script:RstOk = $null; $script:RstT = [DateTime]::MinValue
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -87,6 +98,70 @@ function Log([string]$m) {
     if ((Test-Path $LogFile) -and ((Get-Item $LogFile).Length -gt 1MB)) { Remove-Item $LogFile -Force }
     Add-Content -Path $LogFile -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $m)
   } catch { }
+}
+
+# Is the reset task installed (cached for 5 minutes)
+function Has-Reset {
+  if ($null -eq $script:RstOk -or ((Get-Date) - $script:RstT).TotalMinutes -gt 5) {
+    $script:RstT = Get-Date
+    try { $x = Start-Process schtasks.exe -ArgumentList "/query /tn $ResetTask" -WindowStyle Hidden -Wait -PassThru; $script:RstOk = ($x.ExitCode -eq 0) } catch { $script:RstOk = $false }
+  }
+  return [bool]$script:RstOk
+}
+
+# '' = started, else the reason
+function Start-Reset([string]$name) {
+  if ($name -notmatch $ResetRx) { return 'not-supported' }
+  $script:RstOk = $null
+  if (-not (Has-Reset)) { return 'no-task' }
+  if (((Get-Date) - $script:ResetAt).TotalSeconds -lt 60) { return 'wait' }
+  # the print queue service serves all printers: never interrupt an edible sheet or labels
+  try {
+    $o = @(Get-CimInstance -ClassName Win32_PrintJob -ErrorAction Stop | Where-Object { ([string]$_.Name).IndexOf($name + ',', [StringComparison]::OrdinalIgnoreCase) -ne 0 })
+    if ($o.Count) { return 'busy' }
+  } catch { }
+  try { $x = Start-Process schtasks.exe -ArgumentList "/run /tn $ResetTask" -WindowStyle Hidden -Wait -PassThru; if ($x.ExitCode -ne 0) { return 'failed' } } catch { return 'failed' }
+  $script:ResetAt = Get-Date
+  Log "printer reset started for '$name'"
+  return ''
+}
+
+# '' = updated (the caller must restart), else the reason
+function Update-Self {
+  foreach ($k in @($Jobs.Keys)) { $s = $Jobs[$k].state; if ($s -ne 'done' -and $s -ne 'err') { return 'busy' } }
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $rq = Invoke-WebRequest -Uri $UpdUrl -UseBasicParsing -TimeoutSec 20
+    $txt = if ($rq.Content -is [byte[]]) { [Text.Encoding]::ASCII.GetString($rq.Content) } else { [string]$rq.Content }
+    $m = $txt | ConvertFrom-Json
+    if ([int]$m.v -le $HelperVer) { return 'same' }
+    $sha = [Security.Cryptography.SHA256]::Create(); $new = @{}
+    foreach ($f in $m.files) {
+      if ($f.name -notmatch '^edb-helper[a-z-]*\.(ps1|bat)$') { throw "bad name $($f.name)" }
+      $b = [Convert]::FromBase64String($f.b64)
+      if (([BitConverter]::ToString($sha.ComputeHash($b)) -replace '-', '').ToLower() -ne $f.sha256) { throw "bad hash $($f.name)" }
+      if ($f.name -ne 'edb-helper.bat') { $new[$f.name] = $b }   # the start file may hold this computer's own settings
+    }
+    if (-not $new.ContainsKey('edb-helper.ps1')) { throw 'edb-helper.ps1 is missing' }
+    $tok = $null; $err = $null
+    [System.Management.Automation.Language.Parser]::ParseInput([Text.Encoding]::ASCII.GetString($new['edb-helper.ps1']), [ref]$tok, [ref]$err) | Out-Null
+    if ($err.Count) { throw 'syntax error in the new file' }
+    $me = Join-Path $Dir 'edb-helper.ps1'
+    Copy-Item -LiteralPath $me -Destination "$me.bak" -Force
+    foreach ($n in $new.Keys) { [IO.File]::WriteAllBytes((Join-Path $Dir $n), $new[$n]) }
+    Log "updated from v$HelperVer to v$($m.v)"
+    return ''
+  } catch { Log "update failed: $($_.Exception.Message)"; return 'failed' }
+}
+
+# Starts the helper again after this process ends; if the new version does not answer - the previous file is restored.
+function Start-Again {
+  $me = Join-Path $Dir 'edb-helper.ps1'; $q = { param($x) "'" + ([string]$x).Replace("'", "''") + "'" }
+  $run = "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"' + $(& $q $me) + '`" -Port $Port -Printer `"' + $(& $q $Printer) + '`" -UpdUrl `"' + $(& $q $UpdUrl) + '`"')"
+  $c = "`$ErrorActionPreference='SilentlyContinue'; Start-Sleep 2; $run; `$ok=`$false; for (`$i=0; `$i -lt 20 -and -not `$ok; `$i++) { Start-Sleep 1; try { Invoke-RestMethod 'http://127.0.0.1:$Port/status' -TimeoutSec 5 | Out-Null; `$ok=`$true } catch {} }; if (-not `$ok) { Copy-Item -LiteralPath $(& $q "$me.bak") -Destination $(& $q $me) -Force; $run }"
+  $tmp = Join-Path $Dir 'edb-helper-restart.ps1'
+  Set-Content -LiteralPath $tmp -Value $c -Encoding ASCII
+  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $tmp + '"')
 }
 
 function Get-Printers { @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ }) }
@@ -453,6 +528,8 @@ function Update-Job($j) {
   try { $pj = @(Get-CimInstance -ClassName Win32_PrintJob -Filter "Document='$($j.doc)'" -ErrorAction Stop) | Select-Object -First 1 }
   catch { $j.raw = 'WMI: ' + $_.Exception.Message; return }   # cannot read the queue now: keep the last state, try again
   if (-not $pj) {
+    # while the queue service restarts, a waiting job is missing for a moment: not done yet
+    if (($now - $script:ResetAt).TotalSeconds -lt 30 -and $j.printer -match $ResetRx) { return }
     if ($j.mask -band 260) { Set-JobEnd $j 'err' 'cancelled' } else { Set-JobEnd $j 'done' 'done' }   # 4 Deleting / 256 Deleted
     return
   }
@@ -582,7 +659,29 @@ function Handle($client) {
   if ($method -eq 'GET' -and $path -eq '/status') {
     $want = if ($Q.ContainsKey('p') -and $Q['p']) { $Q['p'] } else { $Printer }
     $ch = Find-Printer $want
-    Send-Resp $stream 200 @{ ok = $true; v = 2; lbl = $true; printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
+    Send-Resp $stream 200 @{ ok = $true; v = $HelperVer; lbl = $true; rst = (Has-Reset); printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
+    return
+  }
+
+  if ($method -eq 'POST' -and $path -eq '/update') {
+    if (-not $okOrigin) { Send-Resp $stream 403 @{ ok = $false; err = 'origin' } $null $false; return }
+    $cl = [string]$H['content-length']
+    if ($H.ContainsKey('transfer-encoding') -or ($cl -and $cl -ne '0')) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+    $why = Update-Self
+    if ($why) { Send-Resp $stream 200 @{ ok = $false; err = $why } $ao $false } else { Send-Resp $stream 200 @{ ok = $true } $ao $false; Start-Again; $script:Quit = $true }
+    return
+  }
+
+  if ($method -eq 'POST' -and $path -eq '/reset') {
+    if (-not $okOrigin) { Send-Resp $stream 403 @{ ok = $false; err = 'origin' } $null $false; return }
+    $cl = [string]$H['content-length']
+    if ($H.ContainsKey('transfer-encoding') -or ($cl -and $cl -ne '0')) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+    # right after a reset the printer list is not available for a moment - answer before asking Windows
+    if (((Get-Date) - $script:ResetAt).TotalSeconds -lt 60) { Send-Resp $stream 200 @{ ok = $false; err = 'wait' } $ao $false; return }
+    $name = $null; if (-not [string]::IsNullOrWhiteSpace([string]$Q['p'])) { $name = Find-Printer ([string]$Q['p']) }
+    if (-not $name) { Send-Resp $stream 404 @{ ok = $false; err = 'no-printer' } $ao $false; return }
+    $why = Start-Reset $name
+    if ($why) { Send-Resp $stream 200 @{ ok = $false; err = $why } $ao $false } else { Send-Resp $stream 200 @{ ok = $true } $ao $false }
     return
   }
 
@@ -665,7 +764,7 @@ function Handle($client) {
     return
   }
 
-  if ($path -eq '/status' -or $path -eq '/print' -or $path.StartsWith('/job/')) { Send-Resp $stream 405 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+  if ($path -eq '/status' -or $path -eq '/print' -or $path -eq '/reset' -or $path -eq '/update' -or $path.StartsWith('/job/')) { Send-Resp $stream 405 @{ ok = $false; err = 'bad-request' } $ao $false; return }
   Send-Resp $stream 404 @{ ok = $false; err = 'bad-request' } $ao $false
 }
 
@@ -682,7 +781,7 @@ $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Lo
 try { $listener.Start() } catch { Log "cannot listen on 127.0.0.1:$Port - $($_.Exception.Message)"; exit 1 }
 Log "started on http://127.0.0.1:$Port (printer contains '$Printer', saved settings: $([bool](Test-Path $DevFile)))"
 try {
-  while ($true) {
+  while (-not $script:Quit) {
     $client = $listener.AcceptTcpClient()
     # a per-connection error (e.g. Chrome leaves an idle pre-connected socket -> read timeout) only ends that request
     try { Handle $client } catch {
