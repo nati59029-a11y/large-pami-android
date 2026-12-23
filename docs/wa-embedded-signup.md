@@ -19,6 +19,8 @@
 7. **App Review**: לבקש הרשאות מתקדמות **whatsapp_business_management** ו-**whatsapp_business_messaging** (Advanced Access), כדי שעסקים שאינם שלנו יוכלו להתחבר. (לא מאומת: ללא האישור רק משתמשים עם תפקיד באפליקציה יצליחו להתחבר)
 8. להעתיק את ה-**App ID** (זה `META_APP_ID`) ואת ה-**App Secret** (זה הסוד הקיים `WA_APP_SECRET`, כבר מוגדר).
 
+> **23.12.2026:** Meta הפסיקה את גרסאות 2 ו-3 של Embedded Signup ב-15.10.2026. ה-Configuration חייב להיות חדש (Login variation: WhatsApp Embedded Signup, Product: WhatsApp Cloud API); הגרסה נקבעת בו ולא בקוד. Configuration ישן פותח את המסלול הרגיל בלי דו־קיום, והמספר נשאר `platform_type: ON_PREMISE` בלי הודעות נכנסות. חיבור גמור: `CLOUD_API` וגם `is_on_biz_app: true`.
+
 ## הגדרות ב-Firebase (פעם אחת)
 סדר חשוב: קודם יוצרים את הסוד, ורק אחר כך מפרסמים. פונקציות ששולחות ווצאפ מצהירות על `WA_TOK_KEY`, ופרסום בלי הסוד ייכשל.
 

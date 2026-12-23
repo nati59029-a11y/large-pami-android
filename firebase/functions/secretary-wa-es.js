@@ -99,7 +99,9 @@ async function secWaEs(request) {
   const ref = db.doc('sec_cfg/wa');
   if (op === 'status') {
     const [cs, ts] = await Promise.all([ref.get(), db.doc(WT.TOK_PATH).get()]);
-    return Object.assign({ ok: true, configured: configured().ok }, statusOut(db, rawOf(cs), ts.exists));
+    const out = Object.assign({ ok: true, configured: configured().ok, live: '' }, statusOut(db, rawOf(cs), ts.exists));
+    if (out.connected && out.link === 'coexist' && ts.exists) { const tk = await WT.tokFor(db, bizId, ''); if (tk) out.live = await WE.coexLive(tk, WA.waCfgOf(cs).pnid); } // מצב אמיתי אצל Meta, קריאה בלבד
+    return out;
   }
   if (op === 'start') {
     const mode = input.mode === 'coexist' ? 'coexist' : input.mode === 'new' ? 'new' : null;
@@ -190,6 +192,7 @@ async function stillOk(db, bizId, uid, sa) {
   if (!adm.exists || me.cv !== C.CONSENT_VER || (cfgM.mode === 'main' && cfgM.mainUid !== uid)) return null;
   return { label: (typeof adm.get('email') === 'string' && adm.get('email')) || (typeof me.nm === 'string' && me.nm) || 'מנהל העסק' };
 }
+const COEX_PART = 'Meta עוד לא סיימה לחבר את המספר, ולכן הודעות לא ייכנסו. באפליקציית WhatsApp Business בטלפון צריכה להגיע הודעה מ-Facebook: לוחצים בה על "התחברות" ומאשרים. אם אישרתם – חכו כמה דקות והתחילו שוב מהאפליקציה. אם לא הגיעה הודעה – פנו למנהל המערכת.';
 const NO_MGR = { code: 403, title: 'אין הרשאה', body: 'רק מנהל של העסק יכול לחבר.' };
 const inBiz = (biz, fn) => T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, fn);
 
@@ -264,6 +267,8 @@ async function prepConnect(st, f, now, biz) {
   if (!phones.includes(pnid)) return fail('phone-waba');
   const info = await WE.phoneInfo(token, pnid);
   if (!info) return fail('phone');
+  // 23.12.2026: החלון של Meta יכול להסתיים בלי שהמספר עבר לדו־קיום. אז לא נכנסות הודעות – לא מציגים "חובר" ולא נוגעים בחיבור הקיים
+  if (st.mode === 'coexist' && info.part) return fail('coex-part', 409, COEX_PART);
   const [rs, ws] = await Promise.all([getFirestore().doc('sec_route/' + pnid).get(), getFirestore().doc('sec_waba/' + waba).get()]);
   if ((rs.exists && rs.get('biz') !== bizId) || (ws.exists && ws.get('biz') !== bizId)) return fail('taken', 409, 'המספר הזה כבר מחובר לעסק אחר.'); // בידוד: מספר אחד → עסק אחד
   const p = WE.newState(), path = 'sec_waes/c_' + p.hash;

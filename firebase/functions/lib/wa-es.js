@@ -35,7 +35,8 @@ function cfgOf() {
 }
 // כתובת החלון של Meta בזרימת הפניה (בלי SDK ובלי חלון קופץ – עובד גם בדפדפן בטלפון). (לא מאומת: extras בזרימה הזו)
 function dialogUrl(cfg, state, mode) {
-  const extras = { setup: {}, sessionInfoVersion: '3' };
+  // 23.12.2026: גרסאות 2/3 של Embedded Signup הופסקו ב-15.10.2026. הגרסה נקבעת ב-Configuration (META_ES_CONFIG_ID), ולא שולחים version / sessionInfoVersion.
+  const extras = { setup: {} };
   if (mode === 'coexist') extras.featureType = 'whatsapp_business_app_onboarding';
   const u = new URL('https://www.facebook.com/' + cfg.ver + '/dialog/oauth');
   const q = { client_id: cfg.appId, redirect_uri: pageUrl(), state, config_id: cfg.configId, response_type: 'code', override_default_response_type: 'true', extras: JSON.stringify(extras) };
@@ -222,10 +223,18 @@ async function wabaAccess(cfg, secret, token, waba) {
   const ids = await wabaTargets(cfg, secret, token);
   return !!ids && ids.includes(waba);
 }
+// דו־קיום: Meta מסמנת חיבור גמור ב-platform_type=CLOUD_API וגם is_on_biz_app=true. true = Meta אמרה במפורש שלא הושלם; שדה שלא חזר – לא קובעים
+const coexPart = (j) => (typeof j.platform_type === 'string' && j.platform_type !== 'CLOUD_API') || j.is_on_biz_app === false;
+// מצב החיבור כרגע אצל Meta, למסך ההגדרות: 'ok' | 'part' (לא הושלם – הודעות לא נכנסות) | '' (לא ידוע)
+async function coexLive(token, pnid) {
+  const r = await gcall('GET', pnid, { token, query: { fields: 'platform_type,is_on_biz_app' }, ms: 6000 });
+  if (!r.ok || !r.j || typeof r.j.platform_type !== 'string') return '';
+  return coexPart(r.j) ? 'part' : 'ok';
+}
 async function phoneInfo(token, pnid) {
-  const r = await gcall('GET', pnid, { token, query: { fields: 'display_phone_number,verified_name' } });
+  const r = await gcall('GET', pnid, { token, query: { fields: 'display_phone_number,verified_name,platform_type,is_on_biz_app' } });
   const num = r.ok && r.j && typeof r.j.display_phone_number === 'string' ? W.waNum(r.j.display_phone_number) : null;
-  return num ? { num, name: typeof r.j.verified_name === 'string' ? r.j.verified_name.slice(0, 80) : '' } : null;
+  return num ? { num, name: typeof r.j.verified_name === 'string' ? r.j.verified_name.slice(0, 80) : '', part: coexPart(r.j) } : null;
 }
 // מזהי המספרים שב-WABA (null = כשל)
 async function wabaPhones(token, waba) {
@@ -283,5 +292,5 @@ async function submitAll(cfg, token, waba) {
 module.exports = {
   STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
   CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, dialogUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
-  gcall, exchangeCode, tokenInfo, refreshToken, wabaTargets, wabaAccess, phoneInfo, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
+  gcall, exchangeCode, tokenInfo, refreshToken, wabaTargets, wabaAccess, phoneInfo, coexLive, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
 };
