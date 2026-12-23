@@ -24,8 +24,8 @@ function kind(name,type){const n=String(name||'').toLowerCase(),t=String(type||'
 function cuts(H,page,blank){const out=[];let y=0;while(y<H-1){let e=Math.min(H,y+page);if(e<H){let k=e;const lo=y+Math.floor(page*.75);while(k>lo&&!blank(k))k--;if(k>lo)e=k}out.push([y,e]);y=e}return out.length?out:[[0,H]]}
 // עמודי אקסל: חלוקת שורות לפי גובה. hs – גובה כל שורה
 function rowsPages(hs,max){const P=[];let c=[],s=0;hs.forEach((h,i)=>{if(c.length&&s+h>max){P.push(c);c=[];s=0}c.push(i);s+=h});if(c.length)P.push(c);return P}
-const ALIVE=6*60000;const stnLive=(v,now)=>!!(v&&v.on===true&&v.hp!==false&&(now||Date.now())-(+v.at||0)<ALIVE);
-const A4Q={place,kind,cuts,rowsPages,stnLive};
+const ALIVE=6*60000,HV=4;/* HV – הגרסה הנוכחית של תוכנת ההדפסה במחשב ($HelperVer ב-tools/edb-helper/edb-helper.ps1) */const stnLive=(v,now)=>!!(v&&v.on===true&&v.hp!==false&&(now||Date.now())-(+v.at||0)<ALIVE);
+const A4Q={HV,place,kind,cuts,rowsPages,stnLive};
 if(typeof module!=='undefined'&&module.exports)module.exports=A4Q;
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
 
@@ -217,7 +217,7 @@ V.a4=()=>{if(!inBiz())return{t:T,h:'<div class="empty">צריך להתחבר</di
  const st=on?`<div class="card" style="font-weight:700;border-color:${live?'#2fae5b':'#e6a21a'}">${live?'המדפסת מחוברת ומוכנה':'המחשב של המדפסת לא מגיב כרגע'}</div>`:'<div class="card">עוד לא הוגדר מחשב שמחובר למדפסת. '+(stOk()?'מגדירים פעם אחת, במחשב עצמו, בתחתית המסך הזה.':'צריך לפנות למנהל.')+'</div>';
  const fl=S.F.map(x=>`<div class="card"><div class="row" style="gap:8px;align-items:center"><div class="grow" style="min-width:0;font-weight:700;overflow-wrap:anywhere"><bdi>${esc(x.name)}</bdi><div class="note">${x.st==='load'?'מכין…':x.st==='bad'?`<span style="color:var(--bad,#e0483e)">${esc(x.err)}</span>`:x.n===1?'עמוד אחד':x.n+' עמודים'}</div></div><button class="btn s g" data-a="a4X" data-v="${x.k}">הסרה</button></div>${x.th.length?`<div style="display:flex;gap:6px;overflow:auto;margin-top:8px">${x.th.map((u,i)=>`<img alt="עמוד ${i+1}" src="${u}" style="width:120px;height:auto;flex:none;border:1px solid var(--line);background:#fff;align-self:flex-start">`).join('')}</div>`:''}${x.w&&x.st==='ok'?'<p class="note">כדאי להציץ בתצוגה: בקובצי Word ו-Excel העיצוב יכול לצאת מעט שונה. לדיוק מלא – לשמור כ-PDF.</p>':''}</div>`).join('');
  const h=S.h,set=nat()||!stOk()?'':`<details class="card"${c.on||!on?' open':''}><summary>הגדרת המחשב שמחובר למדפסת</summary><p class="note">מסמנים רק במחשב שהמדפסת מחוברת אליו בכבל, ושעוזר ההדפסה (edb-helper) פועל בו. האפליקציה צריכה להישאר פתוחה בו.</p>
-<button class="btn g w" data-a="a4H">בדיקה: אילו מדפסות יש במחשב הזה</button>${h?`<p class="note">${h.ok?'העוזר עונה. נמצאו '+h.L.length+' מדפסות.':'עוזר ההדפסה לא עונה במחשב הזה. מפעילים את edb-helper.bat ובודקים שוב.'}</p>`:''}
+${pcCard()}<button class="btn g w" data-a="a4H">בדיקה: אילו מדפסות יש במחשב הזה</button>${h?`<p class="note">${h.ok?'העוזר עונה. נמצאו '+h.L.length+' מדפסות.':'תוכנת ההדפסה לא עונה במחשב הזה. לוחצים "התקנה במחשב הזה".'}</p>`:''}
 <form data-f="a4Cfg"><label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="on"${c.on?' checked':''} style="width:24px;height:24px"> המחשב הזה מחובר למדפסת הדפים</label>
 <label class="f"><span>המדפסת</span>${h&&h.ok&&h.L.length?`<select name="name" dir="ltr">${(pick=>h.L.map(p=>`<option value="${esc(p)}"${p===pick?' selected':''}>${esc(p)}</option>`).join(''))(h.L.find(p=>p.toLowerCase().includes(c.name.toLowerCase()))||h.L.find(p=>/samsung/i.test(p)))}</select>`:`<input name="name" dir="ltr" maxlength="80" value="${esc(c.name)}">`}</label>
 <button class="btn w" type="submit">שמירה</button></form>${c.on?`<button class="btn g w" data-a="a4Test" style="margin-top:8px">הדפסת דף ניסיון</button><p class="note">${esc(W.err||(W.hp?'פעיל: '+W.pr:'בודק…'))}</p>`:''}</details>`;
@@ -248,7 +248,16 @@ async function shareIn(L,P){toast('פותח להדפסה…');const F=[];let bad
 /* ---------- התחנה ---------- */
 const W={t:0,lk:0,hp:null,pr:'',err:'',hb:0,sig:''},CUR='lp-a4-cur';
 const hc=()=>{const c=cfg();return{port:c.port,name:c.name}};
-ACT.a4H=async()=>{const r=await E().hStatus(hc());S.h={ok:r.ok,L:r.ok&&Array.isArray(r.j.printers)?r.j.printers.map(String):[]};redraw()};
+/* 23.12.2026: תוכנת ההדפסה במחשב – התקנה בלחיצה אחת מהאפליקציה (pc/edb-helper.json, נבנה ב-scripts/build-pc-helper.py), ומשם עדכון אוטומטי */
+ACT.a4Dl=async()=>{try{const r=await fetch('pc/edb-helper.json',{cache:'no-store'});if(!r.ok)throw new Error('הקובץ לא נמצא');const j=await r.json(),u=URL.createObjectURL(new Blob([Uint8Array.from(atob(j.setup),c=>c.charCodeAt(0))],{type:'application/octet-stream'})),a=document.createElement('a');a.href=u;a.download='LargePami-Print-Setup.bat';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);S.dl=1;redraw()}catch(e){toast('ההורדה נכשלה: '+em(e))}};
+// v – הגרסה שעונה במחשב, rst – האם האיפוס מותקן; null – לא ידוע
+const pcCard=()=>{const k=S.h?(S.h.ok?S.h:{v:0}):cfg().on&&W.hp!==null?(W.v?{v:W.v,rst:W.rst}:{v:0}):null;
+ if(k&&k.v>=HV&&k.rst)return'<p class="note" style="color:#2fae5b;font-weight:700">תוכנת ההדפסה מותקנת ומעודכנת. מעכשיו היא מתעדכנת לבד.</p>';
+ return`<div style="border:2px solid var(--acc);border-radius:14px;padding:12px;margin-bottom:10px"><b>${!k?'תוכנת ההדפסה במחשב':k.v?'צריך לעדכן את תוכנת ההדפסה במחשב':'תוכנת ההדפסה לא פועלת במחשב הזה'}</b><p class="note">מתקינים פעם אחת. אחר כך היא מתעדכנת לבד.</p><button type="button" class="btn w" data-a="a4Dl">התקנה במחשב הזה</button>${S.dl?'<ol class="note" style="margin:10px 0 0;padding-inline-start:20px;line-height:1.7"><li>פותחים את הקובץ שירד: LargePami-Print-Setup.bat. אם הדפדפן שואל – לוחצים "שמור" או "Keep".</li><li>אם מופיע חלון כחול של Windows: "מידע נוסף" ואז "הפעל בכל זאת".</li><li>כש-Windows מבקש אישור – לוחצים "כן".</li><li>כשכתוב OK – סוגרים את החלון, ולוחצים כאן על "בדיקה".</li></ol>':''}</div>`};
+// עדכון שקט: רק כשהתחנה פנויה. העוזר מוריד את הקבצים מהאתר של האפליקציה ומפעיל את עצמו מחדש
+let UT=0;
+async function pcUpd(){if(!(W.v>=4&&W.v<HV)||Date.now()-UT<1800000)return;UT=Date.now();try{await fetch('http://127.0.0.1:'+hc().port+'/update',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store'})}catch(e){}}
+ACT.a4H=async()=>{const r=await E().hStatus(hc());S.h={ok:r.ok,v:+r.j.v||0,rst:r.j.rst===true,L:r.ok&&Array.isArray(r.j.printers)?r.j.printers.map(String):[]};redraw()};
 if(typeof FRM!=='undefined')FRM.a4Cfg=f=>{if(!stOk())return;const on=f.querySelector('[name=on]').checked,name=String(f.querySelector('[name=name]').value||'').trim().slice(0,80)||DEF,was=cfg().on;
  try{localStorage.setItem(CK,JSON.stringify({on,name,biz:String(SY.bizId||'')}))}catch(e){return toast('לא נשמר במכשיר')}toast(on?'נשמר. המחשב הזה ידפיס את הדפים':'נשמר');if(on||was)beat(true);kick(500);redraw()};
 ACT.a4Test=async()=>{const {c,g}=page(8);g.fillStyle='#000';g.textAlign='center';g.direction='rtl';g.font='bold 110px Arial';g.fillText('דף ניסיון',840,400);g.font='56px Arial';g.fillText('ההדפסה מהאפליקציה עובדת',840,520);g.fillText(new Date().toLocaleString('he-IL'),840,620);g.lineWidth=4;g.strokeRect(80,80,c.width-160,c.height-160);try{await send(mk([cvJ(c)],8),{name:'דף ניסיון'})}catch(e){toast(em(e))}};
@@ -298,10 +307,10 @@ const tick=()=>navigator.locks?navigator.locks.request('lp-a4-stn',{ifAvailable:
 async function tick0(){let w=8000,lk=0;try{if(!cfg().on||!stOk()){w=20000;return}if(W.lk){w=4000;return}W.lk=lk=1;if(navigator.onLine===false){w=20000;return}
   // דף שנקטע ברענון / כיבוי של המחשב – לא מודפס שוב לבד, כדי שלא ייצאו כפולים
   let cu='';try{cu=localStorage.getItem(CUR)||''}catch(e){}if(cu){try{await patch(cu,{st:'err',code:'print-failed',msg:'המחשב כובה או רוענן באמצע ההדפסה. בדקו מה יצא ושלחו שוב',ts:Date.now()})}catch(e){if(e&&e.offline)return}stDel(cu);try{localStorage.removeItem(CUR)}catch(e){}}
-  const h=await E().hStatus(hc()),o=W.hp+W.pr;if(h.ok||W.nf>=2||W.hp===null){W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):''}W.nf=h.ok?0:(W.nf||0)+1; // כישלון בודד – העוזר עסוק בהדפסה אחרת
+  const h=await E().hStatus(hc()),o=W.hp+W.pr;if(h.ok||W.nf>=2||W.hp===null){W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):'';W.v=h.ok?+h.j.v||0:0;W.rst=h.ok&&h.j.rst===true}W.nf=h.ok?0:(W.nf||0)+1; // כישלון בודד – העוזר עסוק בהדפסה אחרת
   W.err=!h.ok?'עוזר ההדפסה לא עונה (edb-helper)':W.pr?'':'המדפסת "'+cfg().name+'" לא נמצאה במחשב';if(o!==W.hp+W.pr)redraw();await beat();if(!h.ok||!W.pr)return;
   const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'a4q'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:20}})});
-  const L=(r||[]).filter(x=>x&&x.document).sort((a,b)=>(+fvj(a.document.fields.at)||0)-(+fvj(b.document.fields.at)||0));if(L.length){await one(L[0]);w=500}}
+  const L=(r||[]).filter(x=>x&&x.document).sort((a,b)=>(+fvj(a.document.fields.at)||0)-(+fvj(b.document.fields.at)||0));if(L.length){await one(L[0]);w=500}else await pcUpd()}
  catch(e){w=20000}finally{if(lk)W.lk=0;clearTimeout(W.t);W.t=setTimeout(tick,w)}}
 setTimeout(tick,9000);
 
