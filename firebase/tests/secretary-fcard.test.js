@@ -98,7 +98,8 @@ describe('כרטיס "פרטי עסק לטפסים" (שלב 3)', () => {
     assert.deepEqual(Object.keys(rb).sort(), ['box', 'by', 'last4', 't', 'v']);
     assert.deepEqual(Object.keys(rs).sort(), ['box', 'by', 'h', 't', 'v', 'w']);
     const js = JSON.stringify([rb, rs]);
-    for (const w of ['לאומי', '345678', '802', 'ישראלי', PNG.slice(10, 40)]) assert.ok(!js.includes(w), 'טקסט גלוי במסד: ' + w);
+    // '802' – רק כערך שלם: שלוש ספרות מופיעות לפעמים במקרה בטקסט המוצפן או בחותמת הזמן (22.12.2026)
+    for (const w of ['לאומי', '345678', '"802"', ':802', 'ישראלי', PNG.slice(10, 40)]) assert.ok(!js.includes(w), 'טקסט גלוי במסד: ' + w);
     // פתיחה בשרת: אותו עסק ואותו נתיב בלבד
     assert.deepEqual(SENS.open(KEY, A, 'sec_fcard/bank', rb.box), BANK);
     assert.equal(SENS.open(KEY, B, 'sec_fcard/bank', rb.box), null, 'עסק אחר');

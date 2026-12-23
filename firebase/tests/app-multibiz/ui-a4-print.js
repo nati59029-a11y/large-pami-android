@@ -68,6 +68,8 @@ async function routes(page, who) {
   });
 }
 const txt = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
+// חלון "כמה עותקים": up – כמה פעמים חץ למעלה; val – הקלדה; b – איזה כפתור
+const cop = async (p, o = {}) => { await p.waitForSelector('#a4N[open] #a4Nn', { timeout: 20000 }); if (o.val) await p.fill('#a4Nn', String(o.val)); for (let i = 0; i < (o.up || 0); i++) await p.click('[data-a=a4Nd][data-d="1"]'); for (let i = 0; i < (o.dn || 0); i++) await p.click('[data-a=a4Nd][data-d="-1"]'); if (o.shot) await shot(p, o.shot); await p.click('[data-a=' + (o.b || 'a4Nok') + ']'); };
 const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(shots, n) }); };
 const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
 (async () => {
@@ -100,27 +102,44 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   const pages = F2.reduce((a, x) => a + (x.st === 'ok' ? x.p : 0), 0);
   // העוזר מסיים כל עבודה אחרי רגע
   let auto = true; const iv = setInterval(() => { if (auto) for (const k in B.hj) if (B.hj[k].state === 'printing') B.hj[k] = { state: 'done' }; }, 1500);
-  await ph.evaluate(() => { ACT.a4Go(); }); const done = await until(() => B.printed.length >= pages, 120000);
+  await ph.evaluate(() => { ACT.a4Go(); }); await cop(ph); const done = await until(() => B.printed.length >= pages, 120000);
   check('4 כל העמודים הגיעו לסמסונג, 400 DPI, A4', done && B.printed.length === pages && B.printed.every((x) => /samsung/i.test(x.p) && Math.abs(x.w - 3307) < 3 && Math.abs(x.h - 4677) < 3), B.printed.map((x) => [x.name, x.p, x.w, x.h]).slice(0, 4));
   if (shots) B.printed.forEach((x, i) => fs.writeFileSync(path.join(shots, 'page-' + String(i + 1).padStart(2, '0') + '.png'), x.buf));
   check('4 הטאבלט: "הודפס בהצלחה", והקבצים נמחקו מהענן', await until(async () => /הודפס בהצלחה/.test(await txt(ph, '#a4Bn')) && !Object.keys(B.files).length, 40000), [await txt(ph, '#a4Bn'), Object.keys(B.files)]); await shot(ph, 'a4-3-done.png');
   // מבצע למדף – שחור-לבן, ישר למדפסת
   const n0 = B.printed.length;
-  await ph.evaluate(() => { A4P.S.F = []; shAdd('p2', { kind: 'A', title: "מבצע בלארג'!", n: 'צלחות פלסטיק גדולות', d: '50 יחידות', k: 2, tot: '19.90', unit: '12.5', reg: '12.5', vf: '2026-12-31' }, 0); shAdd('p2', { kind: 'B', n: 'כוסות', d: '', now: 9.9, reg: 14, vf: '' }, 1); ACT.shPrint({ dataset: { k: 'p2' } }); });
+  await ph.evaluate(() => { A4P.S.F = []; shAdd('p2', { kind: 'A', title: "מבצע בלארג'!", n: 'צלחות פלסטיק גדולות', d: '50 יחידות', k: 2, tot: '19.90', unit: '12.5', reg: '12.5', vf: '2026-12-31' }, 0); shAdd('p2', { kind: 'B', n: 'כוסות', d: '', now: 9.9, reg: 14, vf: '' }, 1); ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph);
   check('5 דף מבצעים יצא לסמסונג', await until(() => B.printed.length === n0 + 1, 30000)); if (shots && B.printed[n0]) fs.writeFileSync(path.join(shots, 'promo.png'), B.printed[n0].buf);
   const ink = await ph.evaluate(async () => { const f = async (bw) => { const im = new Image(); im.src = (await shJpegs('p2', 4, .9, 0, bw))[0]; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) k++; return k / (d.length / 4); }; return [await f(0), await f(1)]; });
   check('5 העיצוב החדש חוסך טונר; העיצוב הרגיל לא השתנה בשאר המקומות', ink[1] < ink[0] * 0.75, ink);
   // חסר נייר → הודעה בשני הצדדים, ואז ממשיך
-  await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000); auto = false; await ph.evaluate(() => ACT.shPrint({ dataset: { k: 'p2' } })); await until(() => B.printed.length === n0 + 2, 30000);
+  await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000); auto = false; await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 2, 30000);
   const jid = B.printed[n0 + 1] && B.printed[n0 + 1].id; B.hj[jid] = { state: 'waiting', code: 'paper-out' };
   check('6 חסר נייר – הודעה בטאבלט ובמחשב', await until(async () => /חסר נייר/.test(await txt(ph, '#a4Bn')) && /חסר נייר/.test(await txt(st, '#a4Ov')), 30000)); await shot(st, 'a4-4-paper.png');
   B.hj[jid] = { state: 'done' }; check('6 אחרי שמכניסים נייר – הודפס', await until(async () => !/חסר נייר/.test(await txt(st, '#a4Ov')) && Object.values(B.q).every((x) => x.st === 'done'), 30000), Object.values(B.q).map((x) => x.st));
   // ביטול באמצע
-  await ph.evaluate(() => ACT.shPrint({ dataset: { k: 'p2' } })); await until(() => B.printed.length === n0 + 3, 30000); const j3 = B.printed[n0 + 2].id;
+  await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 3, 30000); const j3 = B.printed[n0 + 2].id;
   await ph.evaluate((id) => { ACT.a4Cx({ dataset: { v: id } }); ACT.a4Cx({ dataset: { v: id } }); }, Object.keys(B.q).find((k) => B.q[k].st === 'taken'));
   check('7 ביטול מהטאבלט – נמחק מתור Windows', await until(() => B.hj[j3].state === 'err' && B.hj[j3].code === 'canceled', 30000), B.hj[j3]);
+  // 23.12.2026: כמה עותקים – חצים והקלדה, ביטול לא מדפיס
+  auto = true; await until(() => Object.values(B.q).every((x) => x.st === 'done' || x.st === 'err'), 30000); let n1 = B.printed.length;
+  await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph, { up: 3, dn: 1, shot: 'a4-6-copies.png' });
+  check('10 שלושה עותקים (חצים) יצאו', await until(() => B.printed.length === n1 + 3, 40000), B.printed.length - n1); await H.settle(ph, 4000); check('10 בדיוק שלושה', B.printed.length === n1 + 3);
+  n1 = B.printed.length; await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph, { val: 25, b: 'a4Nx' }); await H.settle(ph, 1500); check('10 ביטול – לא נשלח', B.printed.length === n1);
+  const ids = new Set(Object.keys(B.q)); await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph, { val: 23 }); await until(() => Object.keys(B.q).filter((k) => !ids.has(k)).length === 2, 20000);
+  check('10 הקלדה: 23 עותקים = 20 + 3', JSON.stringify(Object.keys(B.q).filter((k) => !ids.has(k)).map((k) => +B.q[k].n).sort()) === '[20,3]', Object.keys(B.q).filter((k) => !ids.has(k)).map((k) => B.q[k].n)); await until(() => B.printed.length === n1 + 23, 200000);
+  // כפתור "הדפסה" ליד שיתוף: הקובץ הולך להדפסה ולא לשיתוף; אחרי ביטול – שיתוף רגיל חוזר לעבוד
+  n1 = B.printed.length;
+  await ph.evaluate((b) => { ACT.tstShare = async () => dxShareDU('data:image/png;base64,' + b, 'x'); window.__sv = 0; saveFile = async () => { window.__sv++; }; const d = document.createElement('div'); d.id = 'tst'; d.innerHTML = A4P.pb('tstShare', 'data-id="1"'); document.body.append(d); ACT.a4As(d.firstChild); }, png.toString('base64')); await cop(ph, { up: 1 });
+  check('11 הדפסה ליד שיתוף – 2 עותקים, בלי שיתוף', await until(() => B.printed.length === n1 + 2, 40000) && await ph.evaluate(() => window.__sv) === 0);
+  await ph.evaluate(() => { navigator.canShare = undefined; return ACT.tstShare(); }); check('11 שיתוף רגיל לא השתנה', await ph.evaluate(() => window.__sv) === 1 && !(await ph.evaluate(() => document.getElementById('a4N').open)));
+  // שיתוף מאפליקציה אחרת
+  await ph.evaluate((b) => { window.__P = { read: async () => ({ dataURL: 'data:image/png;base64,' + b }), discard: () => {} }; const it = [{ id: 'a', name: 'מתכון.png', mime: 'image/png', kind: 'doc' }]; go('home'); window.__c = siEdbAsk(it[0]); siEdbAsk.it = it; }, png.toString('base64'));
+  await ph.waitForSelector('[data-a=siEPr]', { timeout: 10000 }); await shot(ph, 'a4-7-sharein.png'); await ph.click('[data-a=siEPr]'); check('12 שיתוף פנימה – "להדפסה"', (await ph.evaluate(() => window.__c)) === 'pr');
+  await ph.evaluate(() => A4P.shareIn(siEdbAsk.it, window.__P)); check('12 נפתח במסך ההדפסה עם תצוגה', await ph.evaluate(() => cur().v === 'a4' && A4P.S.F.length === 1 && A4P.S.F[0].st === 'ok' && !!document.querySelector('[data-a=a4Go]'))); await shot(ph, 'a4-8-sharein2.png');
+  check('12 Word ו-Excel כן, טקסט / סרטון לא', await ph.evaluate(() => A4P.shOk([{ kind: 'file', name: 'a.docx' }, { kind: 'file', name: 'b.xlsx' }]) && !A4P.shOk([{ kind: 'text' }]) && !A4P.shOk([{ kind: 'file', name: 'v.mp4', mime: 'video/mp4' }])));
   // המחשב לא מגיב → שאלה; "מדפסת אחרת" → ההדפסה הרגילה
-  await st.close(); B.st.at = 1; const other = ph.evaluate(async () => { let r = 0; const h = await A4P.go({ name: 'x', pdf: async () => 'JVBERi0=', other: async () => { r = 1; } }); return h; });
+  await st.close(); B.st.at = 1; const other = ph.evaluate(async () => { let r = 0; const h = await A4P.go({ name: 'x', pdf: async () => 'JVBERi0=', other: async () => { r = 1; } }); return h; }); await cop(ph);
   await ph.waitForSelector('[data-a=a4Ask][data-v=o]', { timeout: 15000 }); await shot(ph, 'a4-5-ask.png'); await ph.click('[data-a=a4Ask][data-v=o]'); check('8 המחשב כבוי – שואל; "מדפסת אחרת" חוזר להדפסה הרגילה', (await other) === false);
   clearInterval(iv); check('9 אין שגיאות JavaScript', !errs.length, errs); await browser.close(); console.log(fail ? 'נכשלו ' + fail : 'הכול עבר'); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

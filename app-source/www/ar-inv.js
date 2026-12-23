@@ -59,7 +59,7 @@ if(typeof CHG!=='undefined')CHG.arPfCam=el=>{const f=el.files&&el.files[0],fm=el
 
 /* כפתורי מסמך (16.12.2026): צפייה במכשיר בלי לשתף, שיתוף (חלון השיתוף של המכשיר), ושליחה ללקוח מהמערכת – בווטסאפ או במייל */
 const dBtns=(id,mt)=>`<button class="btn w"${mt?' style="margin-top:8px"':''} data-a="arDView" data-id="${esc(id)}">צפייה במסמך</button>
-  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(id)}">שיתוף</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(id)}">שיתוף</button>${window.A4P?A4P.pb('arDShare',`data-id="${esc(id)}"`):''}</div>
   <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDSend" data-id="${esc(id)}" data-ch="wa">שליחה ללקוח בווטסאפ</button><button class="btn g grow" data-a="arDSend" data-id="${esc(id)}" data-ch="mail">שליחה ללקוח במייל</button></div>`;
 const SWHY={'no-tpl':'אין תבנית ווטסאפ מאושרת (בהגדרות המסמכים)','stopped':'"עצור הכל" פעיל','limit':'הגעתם למכסת ההודעות היומית','no-wa':'ווטסאפ העסקי לא מחובר','bad-to':'המספר או הכתובת לא תקינים','no-to':'אין ללקוח טלפון / מייל','no-secrets':'שליחת מייל לא מוגדרת בשרת','no-smtp':'שליחת מייל לא מוגדרת בשרת','rate':'הגעתם למכסת המיילים','send':'השליחה נכשלה','bad-link':'הקישור למסמך לא תקין','bad-pdf':'קובץ המסמך לא תקין','wa-rejected':'ווטסאפ דחה את ההודעה','wa-quota':'מכסת ווטסאפ'};
 async function dPdf(id){const r=await fnCall('arDoc',{id,op:'pdf'});return{du:'data:application/pdf;base64,'+r.b64,nm:String(r.name||'מסמך').replace(/\.pdf$/,'')}}
@@ -240,7 +240,8 @@ FRM.arCrF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])');const 
 /* סיכום חודשי (לא חשבונית מס – החלטה 23): הפקה ושיתוף, או שליחה */
 ACT.arMon=el=>{const cid=el.dataset.id,d=new Date(),ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
  dlg(`<h3>סיכום חודשי ללקוח</h3><p class="note" style="margin-top:0">מסמך סיכום של כל החשבוניות בחודש – לא חשבונית מס.</p><form data-f="arMonF"><input type="hidden" name="cust" value="${esc(cid)}"><label class="f"><span>חודש</span><input type="month" name="ym" value="${ym}" required></label>
-  <div class="row"><button class="btn grow" name="go" value="share">הפק ושתף</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+  <div class="row"><button class="btn grow" name="go" value="share">הפק ושתף</button><button type="button" class="btn g grow" data-a="a4As" data-x="arMonP">הפק והדפס</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+ACT.arMonP=el=>{const f=el.closest('form');if(f&&f.reportValidity())return FRM.arMonF(f)};
 FRM.arMonF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])');b.disabled=true;try{const r=await fnCall('arMonthly',{cust:x.cust,ym:x.ym});closeDlg();await dxShareDU('data:application/pdf;base64,'+r.b64,'סיכום חשבוניות '+x.ym)}catch(e){b.disabled=false;err(e)}};
 
 /* ---------- מנהל: קבלות שהופקו – אסמכתא וביטול ---------- */

@@ -709,6 +709,7 @@ const IC={
  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
  file:'<path d="M12 3v12M7 10l5 5 5-5M5 20h14"/>',
  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+ print:'<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7z"/>',
  share:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',
  swap:'<path d="M5 8h13l-3-3M19 16H6l3 3"/>'
 };
@@ -937,7 +938,7 @@ function readTx(f,c,sub,t0){
  if(b==='sup'&&f.due!==undefined){if(cfDt(f.due))f.plan=f.due.slice(0,7);else errs.push('חסר תאריך תשלום')}
  if((b==='sup'||b==='fixed')&&!pMonth(f.plan))errs.push('חסר חודש לתשלום');
  if(b==='sup'&&!s_(f.inv)&&!f.dn&&!(t0&&!t0.inv&&!t0.dn))errs.push('חסר מספר חשבונית (או סמן תעודת משלוח)');
- coErr(f,c,amt,errs);{const m=coOldTx(f,t0);if(m)errs.push(m)}if(errs.length)return{errs};
+ coErr(f,c,amt,errs);{const m=errs.length?'':coOldTx(f,t0);if(m)return{errs:[m],old:1}}if(errs.length)return{errs};
  const t=t0?{...t0}:{id:uid(),t:c.kind,cat:c.id,sub:sub||null,pays:[]};
  t.date=f.date;t.amt=rnd(amt);t.note=s_(f.note);coSet(t,f,c);offIncSet(t,f,c);
  if(f.br&&brMulti()&&brAll().some(x=>x.id===f.br)&&(!t0||t0.br||f.br!==txBr(t0)))t.br=f.br;
@@ -949,6 +950,7 @@ function readTx(f,c,sub,t0){
  return{t}}
 FRM.addsave=(form,ev)=>{const f=fd(form),go=ev.submitter&&ev.submitter.value;const c=cat(A.cat);
  const r=readTx(f,c,A.sub,A.edit?S.tx.find(t=>t.id===A.edit):null);
+ if(r.old)return coOldForm(form,f,()=>FRM.addsave(form,ev));
  if(r.errs){toast(r.errs[0]);return}
  /* 12.11: בעריכה – מזהירים רק אם השתנה שדה שקובע כפילות (סכום/תאריך/חודש/ספק/קטגוריה/חשבונית/קופה) */const t0=A.edit?S.tx.find(t=>t.id===A.edit):null,dk=t=>{const o=dupT(t);return JSON.stringify([o.cat,o.sub,o.amt,o.date,o.plan,o.inv||'',o.reg])};
  if(c.kind==='exp'&&!form.dataset.dupok&&!(t0&&dk(t0)===dk(r.t))){const dd=dupOf(dupT(r.t)),mm=dupMsg(dd);if(mm.length){askDup('נראה שההוצאה כבר קיימת: '+mm.join('; ')+'.',()=>{form.dataset.dupok='1';FRM.addsave(form,ev)},t0?()=>{sheetClose();rerender()}:dupDropForm,undefined,t0?'בטל את השינוי':'');return}}
@@ -973,7 +975,7 @@ function txDlg(id){const t=S.tx.find(x=>x.id===id);if(!t)return;const c=cat(t.ca
  ${hasPay(t)?`<div class="card"><h3>תשלומים</h3>${(t.pays||[]).map(p=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${dfmt(p.d)} · ${esc(p.m||'לא צוין')}${p.cc?' (חיוב אשראי)':''}${p.ivc?' (לפי החשבונית)'+(p.card?' · '+esc((ccAllCards().find(c=>c.id===p.card)||{}).name||''):''):''}${p.grp?' · משותף':''}${p.ref?' · '+esc(p.ref):''}${p.creg&&ZREG[p.creg]?' · הוצאה מקופה '+esc(ZREG[p.creg].n):''}${p.m===METHODS[3]&&p.ins>=2?' · '+p.ins+' תשלומים'+(p.insX?' (הצפויים בוטלו)':''):''}</span><b>${ils(p.a)}</b>${p.m===METHODS[3]&&p.ins>=2&&!p.insX?`<button class="btn s g" data-a="insXp" data-t="${t.id}" data-p="${p.id}">בטל תשלומים צפויים</button>`:''}${p.file?dxLoc(p.file,'אסמכתת התשלום',t.id+'_pay'):''}<button class="btn s g" data-a="delPay" data-id="${t.id}" data-p="${p.id}" aria-label="מחק תשלום">מחק</button></div>`).join('')||'<p class="note">עדיין לא שולם</p>'}${bal(t)>0.004?`<button class="btn w" data-a="payDlg" data-id="${t.id}">סגירת תשלום</button>`:''}</div>${grpBox(t)}`:''}${t.kind==='credit'&&t.used?grpBox(t):''}${!hasPay(t)&&!(t.kind==='credit'&&t.used)&&(t.tgrp||(t.pays||[]).some(p=>p.grp))?grpBox(t):''}
  ${t.cat==='p_inc'||t.cat==='p_exp'?`<button class="btn w" data-a="classify" data-id="${t.id}" style="margin-bottom:8px">סיווג לקטגוריה</button>`:''}
  ${t.dn?`<button class="btn w" data-a="dnFix" data-id="${t.id}" style="margin-bottom:8px">החלפה בחשבונית</button>`:''}${t.await?`<button class="btn w" data-a="awAtt" data-id="${t.id}" style="margin-bottom:8px">📎 הגיעה החשבונית – חיבור לתשלום</button>`:''}
- ${t.file?`<div class="row" style="margin-bottom:8px"><button class="btn grow" data-a="fileView" data-id="${t.id}">${ico('eye')} צפייה בחשבונית</button><button class="btn g grow" data-a="fileShare" data-id="${t.id}">${ico('share')} שיתוף</button><button class="btn g grow" data-a="fileDl" data-id="${t.id}">${ico('file')} הורדה</button></div>`:''}
+ ${t.file?`<div class="row" style="margin-bottom:8px"><button class="btn grow" data-a="fileView" data-id="${t.id}">${ico('eye')} צפייה בחשבונית</button><button class="btn g grow" data-a="fileShare" data-id="${t.id}">${ico('share')} שיתוף</button>${a4B('fileShare',`data-id="${t.id}"`)}<button class="btn g grow" data-a="fileDl" data-id="${t.id}">${ico('file')} הורדה</button></div>`:''}
  <div class="row"><button class="btn g grow" data-a="fileDlg" data-id="${t.id}">${t.file?'קובץ מצורף':'צירוף קובץ'}</button><button class="btn r grow" data-a="txDel" data-id="${t.id}">מחיקה</button></div>
  <button class="btn g w" data-a="closeDlg" style="margin-top:10px">סגור</button>`)}
 ACT.txEdit=el=>{closeDlg();const t=S.tx.find(x=>x.id===el.dataset.id);const c=cat(t.cat);
@@ -984,7 +986,7 @@ const pendT=(t,f)=>{const a=pNum(f.amt);return a==null?null:Object.assign({},t,{
 DUPF.pendEdit=f=>{const x=fd(f),t=S.tx.find(z=>z.id===x.id);return dupEdM(t,t&&pendT(t,x))};
 DUPF.tsave=f=>{const x=fd(f),t0=S.tx.find(z=>z.id===x.id);if(!t0)return[];const r=readTx(x,cat(t0.cat),t0.sub,t0);return r.errs?[]:dupEdM(t0,r.t)};
 FRM.pendEdit=form=>{const f=fd(form),t=S.tx.find(x=>x.id===f.id),a=pNum(f.amt);if(a==null)return toast('סכום לא תקין');if(!t)return closeDlg();if(!form.dataset.dupok){const mm=dupEdM(t,pendT(t,f));if(mm.length)return askDup('נראה שההוצאה כבר קיימת: '+mm.join('; ')+'.',()=>{form.dataset.dupok='1';FRM.pendEdit(form)},()=>{},'זו הוצאה אחרת – שמור בכל זאת','בטל את השינוי')}t.amt=rnd(a);t.date=f.date;t.note=s_(f.note);if(f.desc!==undefined)t.desc=s_(f.desc);save();closeDlg();rerender();toast('נשמר')};
-FRM.tsave=form=>{const f=fd(form),t0=S.tx.find(x=>x.id===f.id),c=cat(t0.cat);const r=readTx(f,c,t0.sub,t0);if(r.errs)return toast(r.errs[0]);
+FRM.tsave=form=>{const f=fd(form),t0=S.tx.find(x=>x.id===f.id),c=cat(t0.cat);const r=readTx(f,c,t0.sub,t0);if(r.old)return coOldForm(form,f,()=>FRM.tsave(form));if(r.errs)return toast(r.errs[0]);
  if(t0.used&&(r.t.kind!=='credit'||Math.abs(r.t.amt-t0.amt)>0.004))return toast('הזיכוי קוזז בסגירה – כדי לשנות סכום, בטלו קודם את הסגירה');
  if(hasPay(r.t)&&paid(r.t)>r.t.amt+0.004)return toast('הסכום נמוך ממה ששולם כבר ('+ils(paid(r.t))+')');
  if(!form.dataset.dupok){const mm=dupEdM(t0,r.t);if(mm.length)return askDup('נראה שההוצאה כבר קיימת: '+mm.join('; ')+'.',()=>{form.dataset.dupok='1';FRM.tsave(form)},()=>{},'זו הוצאה אחרת – שמור בכל זאת','בטל את השינוי')}
@@ -1061,7 +1063,7 @@ FRM.scanok=(form,ev)=>{const f=fd(form),c=cat(A.cat);let sid=f.sub;
  if(!sid)return toast('בחר ספק');
  if(sid==='__new'){const nm=s_(f.newname);if(!nm)return toast('כתוב שם לספק');let ex=S.subs.find(x=>x.cat===c.id&&x.name===nm);if(!ex){ex={id:uid(),cat:c.id,name:nm};S.subs.push(ex)}else if(ex.off)ex.off=false;sid=ex.id}
  if(f.dn&&!s_(f.inv)){f.note=s_(f.note)||('ת. משלוח '+s_(f.dnum))}
- const r=readTx(f,c,sid,null);if(r.errs)return toast(r.errs[0]);
+ const r=readTx(f,c,sid,null);if(r.old)return coOldForm(form,f,()=>FRM.scanok(form,ev));if(r.errs)return toast(r.errs[0]);
  if(!form.dataset.dupok){const mm=dupMsg(dupOf(dupT(r.t)));if(mm.length){askDup('נראה שההוצאה כבר קיימת: '+mm.join('; ')+'.',()=>{form.dataset.dupok='1';FRM.scanok(form,ev)},dupDropForm);return}}
  if(!form.dataset.awok&&!r.t.dn&&r.t.kind==='inv'&&awFor(r.t.sub).length)return awOffer(r.t,A.fid,()=>{form.dataset.awok='1';FRM.scanok(form,ev)},()=>sheetClose());
  {const h=ccpH(OC&&OC.res);if(!form.dataset.cp&&ccpNeed(r.t,h))return ccpAsk(r.t,h,x=>{form.dataset.cp=JSON.stringify(x);FRM.scanok(form,ev)},()=>{form.dataset.cp='0';FRM.scanok(form,ev)});if(form.dataset.cp&&form.dataset.cp!=='0'&&ccpNeed(r.t,h))ccpApply(r.t,JSON.parse(form.dataset.cp))}
@@ -1604,7 +1606,7 @@ V.ledger=id=>{const s=subById(id),m=NOWM(),L=inv().filter(t=>t.sub===id),late=L.
  h+=`<div id="ldLate">${sec('באיחור',late,'באיחור')}</div><div id="ldNow">${sec('לסגור החודש',now,mfmt(m))}</div>`+sec('חודשים הבאים',fut)+(MS.on&&crs.length&&(late.length+now.length+fut.length)?msHd('זיכויים פתוחים לקיזוז',crs,1)+crs.map(crRow).join(''):'')+(done.length?`<div class="mh"><span>כבר נסגרו</span><span></span></div>`+done.map(t=>dxRow(t,`<button class="li" data-a="tx" data-id="${t.id}"><div class="m"><b>${dfmt(t.date)}${invS(t)}</b><small>${(t.pays||[]).map(p=>dfmt(p.d)+' '+esc(p.m||'')).join(' · ')}</small></div><div class="a pos">${ils(t.amt)}<small>שולם ✓</small></div></button>`)).join(''):'');
  h+=`<div class="sec"><h3>כרטסת</h3></div><div class="card"><div class="row"><label class="f grow"><span>מתאריך</span><input type="date" value="${LG.from}" data-c="lgf"></label><label class="f grow"><span>עד תאריך</span><input type="date" value="${LG.to}" data-c="lgt"></label></div>${bad?'<p class="neg">תאריך ההתחלה אחרי תאריך הסיום</p>':''}
  <div class="tw"><table><thead><tr><th>תאריך</th><th>סוג</th><th>חשבונית / אמצעי</th><th class="n">חיוב</th><th class="n">זכות</th><th class="n">יתרה</th></tr></thead><tbody><tr><td colspan="5">יתרת פתיחה</td><td class="n">${ils(G.open)}</td></tr>${G.rows.map(r=>`<tr><td>${dfmt(r.d)}</td><td>${r.t}</td><td>${esc(r.n||r.desc||'')}</td><td class="n">${r.inv||r.rf?ils(r.inv||r.rf):''}</td><td class="n">${r.cr||r.pay?ils(r.cr||r.pay):''}</td><td class="n">${ils(r.bal)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">יתרת סגירה</td><td class="n">${ils(G.close)}</td></tr></tfoot></table></div>
- <div class="row" style="margin-top:10px"><button class="btn grow" data-a="ledPdf" data-id="${id}">${ico('doc')} ${shLb('PDF','הדפסת כרטסת (PDF)')}</button><button class="btn g grow" data-a="ledXls" data-id="${id}">${shLb('אקסל')}</button></div></div>`;
+ <div class="row" style="margin-top:10px"><button class="btn grow" data-a="ledPdf" data-id="${id}">${ico('doc')} ${shLb('PDF','הדפסת כרטסת (PDF)')}</button>${a4B('ledPdf',`data-id="${id}"`)}<button class="btn g grow" data-a="ledXls" data-id="${id}">${shLb('אקסל')}</button></div></div>`;
  h+=msFoot();return{t:'כרטסת · '+s.name,s:cat(s.cat).name,h}};/* חוב פתוח / באיחור של ספק (לחיצה על המשבצות בכרטיס): אותה בחירה וסגירה יחד כמו בכרטסת. לחיצה על חשבונית פותחת אותה (txDlg: עריכה, תשלום, מחיקה) */V.subOpen=a=>{const[id,md]=String(a||'').split('|'),s=subById(id);if(!s)return{t:'?',h:'<div class="empty">הכרטיס לא נמצא</div>'};const lt=md==='late',m=NOWM(),L=inv().filter(t=>t.sub===id&&bal(t)>0.004).sort((p,q)=>(p.date||'').localeCompare(q.date||'')),late=L.filter(t=>pmon(t)<m),now=L.filter(t=>pmon(t)===m),fut=L.filter(t=>pmon(t)>m),crs=crOpen(id),cd=crDueL(id).map(t=>t.id),crD=crs.filter(t=>cd.includes(t.id)),crF=lt?[]:crs.filter(t=>!cd.includes(t.id)),A=lt?late:L;msSync(A,A.length?crD.concat(crF):[],id);const row=(t,tag)=>MS.on?msRow(t,tag):`<div class="lw"><button class="li exp" data-a="tx" data-id="${t.id}">${invIn(t,tag)}</button>${fileActs(t)}</div>`,sec=(t,X,tag)=>X.length?msHd(t,X)+X.map(x=>row(x,tag)).join(''):'';let h=`<div class="kg"><div class="k ${lt?'neg':''}"><small>${lt?'באיחור':bsum(id)<-0.004?'יתרת זכות אצל הספק':'חוב פתוח (כל התקופות)'}</small><b>${ils(lt?lateS(id,late):Math.abs(bsum(id)))}</b></div><div class="k"><small>חשבוניות</small><b>${A.length}</b></div></div><p class="note" style="margin:8px 0 0">לחיצה על חשבונית פותחת אותה: עריכת תאריך, סכום ומספר חשבונית, סגירת תשלום או מחיקה. לסגירה של כמה יחד – "בחירה".</p>`+msTop();h+=lt?sec('באיחור',late,'באיחור'):sec('באיחור',late,'באיחור')+sec('לסגור החודש',now,mfmt(m))+sec('חודשים הבאים',fut);const crSec=(X,ttl)=>X.length?(MS.on&&A.length?msHd(ttl,X,1)+X.map(crRow).join(''):`<div class="mh"><span>${ttl}</span><span>‎-${ils(rnd(sum(X,crAmt)))}</span></div>`+X.map(t=>txRow(t,false)).join('')):'';h+=crSec(crD,'זיכויים פתוחים – מורידים מהחוב')+crSec(crF,'זיכויים בתאריך עתידי (עוד לא מורידים)');if(!A.length&&!crD.length&&!crF.length)h+=`<div class="empty">${lt?'אין חשבוניות באיחור':'אין חשבוניות פתוחות'}</div>`;h+=msFoot();return{t:(lt?'באיחור · ':'חוב פתוח · ')+s.name,s:cat(s.cat).name,h}};
 CHG.lgf=el=>{LG.from=el.value;rerender()};CHG.lgt=el=>{LG.to=el.value;rerender()};
 /* ---- בחירת כמה חשבוניות (חשבוניות לתשלום, כרטסת ספק) ----
@@ -2406,7 +2408,7 @@ const stTxt=t=>hasPay(t)?STN[stOf(t)]:t.kind==='credit'?'זיכוי':t.kind==='r
 V.rep=()=>{if(!RS)return{t:'דוח',h:'<div class="empty">לא נבחר דוח</div>'};
  const L=repRows(),S1=repSummary(L),tot=rnd(sum(S1,x=>x.sum)),hasP=S1.some(x=>x.paid||x.bal),single=RS.subs&&RS.subs.length===1&&cat(RS.cats[0]).beh==='sup';
  let h='<div class="dsduo">'+periodBar()+`<div class="hero hk" style="--hk:${RS.kind==='inc'?'var(--inc)':'var(--exp)'}"><small>${esc(RS.title)} · ${esc(plabel())}</small><div class="big">${ils(tot)}</div><small>${L.length} תנועות</small></div></div>
- <div class="row" style="margin-bottom:12px"><button class="btn grow" data-a="repPdf">${ico('doc')} ${shLb('PDF')}</button><button class="btn g grow" data-a="repXls">${shLb('אקסל')}</button>${single?`<button class="btn g grow" data-a="go" data-v="ledger" data-arg="${RS.subs[0]}">כרטסת</button>`:''}</div>
+ <div class="row" style="margin-bottom:12px"><button class="btn grow" data-a="repPdf">${ico('doc')} ${shLb('PDF')}</button>${a4B('repPdf')}<button class="btn g grow" data-a="repXls">${shLb('אקסל')}</button>${single?`<button class="btn g grow" data-a="go" data-v="ledger" data-arg="${RS.subs[0]}">כרטסת</button>`:''}</div>
  <div class="sec"><h3>סיכום לפי כרטיס</h3></div><div class="tw"><table><thead><tr><th>קטגוריה</th><th>כרטיס</th><th class="n">תנועות</th><th class="n">סה״כ</th>${hasP?'<th class="n">שולם</th><th class="n">יתרה</th>':''}</tr></thead><tbody>${S1.map(x=>`<tr><td>${esc(x.cat)}</td><td>${esc(x.name)}</td><td class="n">${x.n}</td><td class="n">${ils(x.sum)}</td>${hasP?`<td class="n">${ils(x.paid)}</td><td class="n">${ils(x.bal)}</td>`:''}</tr>`).join('')||'<tr><td colspan="6" class="empty">אין תנועות בתקופה</td></tr>'}</tbody><tfoot><tr><td colspan="3">סה״כ</td><td class="n">${ils(tot)}</td>${hasP?`<td class="n">${ils(sum(S1,x=>x.paid))}</td><td class="n">${ils(sum(S1,x=>x.bal))}</td>`:''}</tr></tfoot></table></div>
  <div class="sec"><h3>פירוט תנועות</h3></div><div class="tw"><table><thead><tr><th>תאריך</th><th>כרטיס</th><th>פירוט</th><th class="n">סכום</th><th>סטטוס</th></tr></thead><tbody>${L.map(t=>`<tr><td>${dfmt(t.date)}</td><td>${esc(cat(t.cat).name)} › ${esc(subName(t))}</td><td>${esc(detTxt(t))}</td><td class="n">${ils(t.kind==='refund'?t.rf:t.amt)}</td><td>${stTxt(t)}</td></tr>`).join('')}</tbody></table></div>`;
  return{t:'דוח',s:RS.title,h}};
@@ -2802,7 +2804,7 @@ async function pushItem(it){/* 6ח סבב 2: הוצאה מקופה מלפני ה
  const n=Math.max(1,Math.ceil(file.length/CH));if(n>12)throw new Error('הצילומים גדולים מדי');
  for(let k=0;k<n;k++){try{await fsx('/chunks?documentId='+encodeURIComponent(it.id+'_'+k),{method:'POST',body:JSON.stringify({fields:{owner:sv(SY.uid),data:sv(file.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409)throw e}}
  const body={fields:obFlds(it,n)};
- try{await fsx('/inbox?documentId='+encodeURIComponent(it.id),{method:'POST',body:JSON.stringify(body)})}catch(e){if(e.code!==409)throw e}if(old){toast(old+' ההוצאה נשלחה למנהל, אבל לא תיספר בבדיקת הסגירה.');return}if(!(it.data&&it.data.repl))await coPush(it)}
+ try{await fsx('/inbox?documentId='+encodeURIComponent(it.id),{method:'POST',body:JSON.stringify(body)})}catch(e){if(e.code!==409)throw e}if(old){toast('הקופה כבר נסגרה. ההוצאה נשלחה למנהל, אבל לא תיספר בבדיקת הסגירה.');return}if(!(it.data&&it.data.repl))await coPush(it)}
 async function flush(){if(flush.b||!isW()||(window.LPS&&LPS.bg()))return;flush.b=1;SY.err='';
  try{if(window.LPS)await LPS.sync();for(const it of obGet()){try{await pushItem(it)}catch(e){SY.err=e.offline?'':e.message;break}obSet(obGet().filter(x=>x.id!==it.id))}}finally{flush.b=0;syS()}}
 /* ---- קונפיג קטגוריות (מנהל מפרסם, עובד מקבל) ---- */
@@ -2995,7 +2997,7 @@ CHG.wkRc=el=>{wkSnap();WK.rcp=el.checked;if(WK.rcp)WK.dn=false;rerender()};
 async function wkSubmit(x){
  const a=pNum(x.amt);if(a==null||a===0)return toast('סכום לא תקין');if(!x.date)return toast('חסר תאריך');if(!WK.pages.length)return toast(x.reg?'חובה לצרף צילום של דף ההוצאה מקופה':'חובה לצרף צילום של החשבונית או של דף ההוצאה');
  let data;
- if(x.reg){if(!zcRegOk(x.creg))return toast('בחר מאיזו קופה הוצא המזומן');if(!(a>0))return toast('הוצאה מקופה: הסכום צריך להיות חיובי');if(!s_(x.note))return toast('כתוב סיבה – עבור מה הוצא המזומן');{const m=await coOldChk(x.creg,x.date,x.ctm);if(m)return toast(m)}data={cat:'',catName:'',sub:'',subName:'',amt:rnd(a),date:x.date,note:s_(x.note).slice(0,300),inv:'',dn:false,reg:true,creg:x.creg,ctm:zcTime(x.ctm)}}
+ if(x.reg){if(!zcRegOk(x.creg))return toast('בחר מאיזו קופה הוצא המזומן');if(!(a>0))return toast('הוצאה מקופה: הסכום צריך להיות חיובי');if(!s_(x.note))return toast('כתוב סיבה – עבור מה הוצא המזומן');/* 23.12: קופה שכבר נסגרה – שאלה במקום חסימה */{const k=coOldK(x.creg,x.date,x.ctm);if(x.coldok!==k&&await coOldChk(x.creg,x.date,x.ctm)){const b=await coOldB(x.creg);return coOldAsk(b,()=>wkSubmit(Object.assign({},x,{coldok:k})))}}data={cat:'',catName:'',sub:'',subName:'',amt:rnd(a),date:x.date,note:s_(x.note).slice(0,300),inv:'',dn:false,reg:true,creg:x.creg,ctm:zcTime(x.ctm)}}
  else if(x.ncat){const cn=s_(x.ncn).slice(0,60),sn=s_(x.nsn).slice(0,60);if(!cn)return toast('כתוב שם לקטגוריה החדשה');data={cat:'',catName:cn,ncat:1,sub:'',subName:sn,nsub:sn?1:0,amt:rnd(a),date:x.date,note:s_(x.note),inv:'',dn:false}}
  else{const cs=cfgLocal().cats||[],c=cs.find(z=>z.id===x.cat);if(!c)return toast('בחר קטגוריה');
   if(x.nsub){const sn=s_(x.nsn).slice(0,60);if(!sn)return toast('כתוב שם לספק / לפירוט החדש');x.sub='';x.nsn=sn}else
@@ -4293,12 +4295,15 @@ async function fileOut(t,name){let du;try{du=await fget(t.file)}catch(e){}if(!du
  if(pgs&&pgs.length)return{name:base+'.pdf',data:await mkScanPdf(pgs),mime:'application/pdf'};
  const b=du2b(du);return{name:base+(MEXT[b.type]||'.bin'),data:new Uint8Array(await b.arrayBuffer()),mime:b.type}}
 async function outSave(o,mode){const C=window.Capacitor;
+ if(mode==='share'&&window.A4P&&A4P.take())return A4P.file(o.name,o.data,o.mime);/* 23.12.2026: כפתור "הדפסה" ליד שיתוף (a4-print.js) */
  /* 16.12.2026: "שיתוף" באפליקציה פותח מיד את חלון השיתוף של המכשיר, בלי חלון "שמירה בשם" */
  if(mode==='share'&&isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){try{const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(o.data),directory:'CACHE'});await C.Plugins.Share.share({title:o.name,url:r.uri,dialogTitle:'שיתוף המסמך'});return true}catch(e){const m=String(e&&(e.message||e));if(!/cancel/i.test(m))toast('השיתוף נכשל: '+m);return false}}
  if(mode==='dl'&&isNat()&&C.Plugins.SaveFile){try{await C.Plugins.SaveFile.save({filename:o.name,mime:o.mime,data:u8b64(o.data)});toast('✓ נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}return}
  await saveFile(o.name,o.data,o.mime)}
 /* 16.12.2026: כל כפתור "שיתוף" של קובץ שנוצר באפליקציה – חלון השיתוף (וואטסאפ, מייל…) בטלפון ובטאבלט; בדפדפן – הורדה, כמו קודם. מחזיר false אם בוטל או נכשל */
 async function shareOut(name,data,type){return outSave({name,data:new Uint8Array(await new Blob([data]).arrayBuffer()),mime:type},'share')}
+/* כפתור "הדפסה" ליד כל שיתוף של קובץ (23.12.2026, a4-print.js) */
+const a4B=(...a)=>window.A4P?A4P.pb(...a):'';
 /* שם הכפתור: בטלפון/טאבלט "שיתוף …", בדפדפן במחשב (שם הקובץ יורד) – השם הרגיל */
 const shLb=(k,web)=>isNat()?'שיתוף '+k:web||k;
 async function fileAct(id,mode){const t=S.tx.find(x=>x.id===id);if(!t||!t.file)return toast('אין קובץ מצורף');
@@ -4306,7 +4311,7 @@ async function fileAct(id,mode){const t=S.tx.find(x=>x.id===id);if(!t||!t.file)r
 ACT.fileShare=el=>fileAct(el.dataset.id,'share');
 ACT.fileDl=el=>fileAct(el.dataset.id,'dl');
 /* כפתורי פעולה קטנים ליד חשבונית */
-const fileActs=t=>t.file?`<span class="fa"><button class="ib" data-a="fileView" data-id="${t.id}" aria-label="צפייה בחשבונית">${ico('eye')}</button><button class="ib" data-a="fileShare" data-id="${t.id}" aria-label="שיתוף החשבונית">${ico('share')}</button><button class="ib" data-a="fileDl" data-id="${t.id}" aria-label="הורדת החשבונית">${ico('file')}</button></span>`:'';
+const fileActs=t=>t.file?`<span class="fa"><button class="ib" data-a="fileView" data-id="${t.id}" aria-label="צפייה בחשבונית">${ico('eye')}</button><button class="ib" data-a="fileShare" data-id="${t.id}" aria-label="שיתוף החשבונית">${ico('share')}</button>${a4B('fileShare',`data-id="${t.id}"`,'ib',ico('print'))}<button class="ib" data-a="fileDl" data-id="${t.id}" aria-label="הורדת החשבונית">${ico('file')}</button></span>`:'';
 /* ---- ייצוא מרוכז ---- */
 const ymdL=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
 const entDay=t=>t.ts?ymdL(new Date(t.ts)):t.date;
@@ -4323,7 +4328,7 @@ function invxDraw(){const L=invxList(),X=INVX,noTs=X.basis==='ent'&&S.tx.some(t=
  <div class="card" style="margin:8px 0"><b>${L.length} חשבוניות סרוקות</b>${noTs?'<p class="note">חשבוניות שנכנסו לפני העדכון הזה אין להן תאריך הכנסה, ולכן נבחרות לפי תאריך החשבונית.</p>':''}</div>
  <p class="note" style="margin:6px 0">שיתוף כ:</p><div class="chips" style="margin-bottom:6px">${ch('fmt','zip','קובץ ZIP אחד')}${ch('fmt','sep','קבצים נפרדים')}</div>
  ${X.fmt==='sep'?`<p class="note" style="margin:6px 0">כמה קבצים בכל שיתוף:</p><div class="chips" style="margin-bottom:6px">${[5,10,20,50].map(n=>ch('per',n,String(n))).join('')}</div><p class="note">אפליקציות כמו וואטסאפ מגבילות כמות קבצים בהודעה, לכן השיתוף מתחלק לחלקים.</p>`:''}
- <div class="row" style="margin-top:10px"><button class="btn grow" data-a="invxGo" data-m="share" ${L.length?'':'disabled'}>שיתוף</button><button class="btn g grow" data-a="invxGo" data-m="dl" ${L.length?'':'disabled'}>הורדה (ZIP)</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">סגור</button>`;
+ <div class="row" style="margin-top:10px"><button class="btn grow" data-a="invxGo" data-m="share" ${L.length?'':'disabled'}>שיתוף</button><button class="btn g grow" data-a="invxGo" data-m="print" ${L.length?'':'disabled'}>הדפסה</button><button class="btn g grow" data-a="invxGo" data-m="dl" ${L.length?'':'disabled'}>הורדה (ZIP)</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">סגור</button>`;
  dlg(html)}
 ACT.invExp=()=>{if(!INVX.from){const t=today();INVX.from=t;INVX.to=t}IPREP=null;invxDraw()};
 ACT.invxSet=el=>{let v=el.dataset.v;if(el.dataset.k==='per')v=+v;INVX[el.dataset.k]=v;IPREP=null;invxDraw()};
@@ -4337,6 +4342,7 @@ ACT.invxGo=async el=>{const L=invxList();if(!L.length)return;const mode=el.datas
  let outs;try{outs=await invxBuild(L,(a,b)=>{const p=$('#invpg');if(p)p.textContent=a+' מתוך '+b})}catch(e){closeDlg();return toast('ההכנה נכשלה: '+(e.message||e))}
  if(!outs.length){closeDlg();return toast('לא נמצאו קבצים במכשיר')}
  const skipped=L.length-outs.length;
+ if(mode==='print'){closeDlg();if(skipped)toast(skipped+' חשבוניות לא נמצאו במכשיר');return window.A4P&&A4P.files(outs)}
  if(mode==='dl'||INVX.fmt==='zip'){const zip=mkZip(outs),name=invxName()+'.zip';closeDlg();
   if(mode==='dl'&&isNat()&&window.Capacitor.Plugins.SaveFile){try{await window.Capacitor.Plugins.SaveFile.save({filename:name,mime:'application/zip',data:u8b64(new Uint8Array(await zip.arrayBuffer()))});toast('✓ נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}}
   else await shareOut(name,zip,'application/zip');
@@ -4511,18 +4517,19 @@ async function siPull(){const P=siP();if(!P)return;if(siPull.b){siPull.again=1;r
   if(document.readyState==='loading')await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));/* groups.js נטען אחרי הקוד הזה */
   const items=Array.isArray(r&&r.items)?r.items:[];let h=false;
   if(items.length&&window.GRP&&typeof GRP.shareIn==='function'){try{h=await GRP.shareIn(r,P,()=>siPullIn(r,P))}catch(e){h=false}}
-  if(!h&&(siEdbOk(items)||arShOk(items))){h=true;const c=await siEdbAsk(items.length===1?items[0]:items);if(c==='scan')await siPullIn(r,P);else if(c==='edb')await siEdbGo(items.length===1?items[0]:items,P);else if(c==='ar')await arShGo(items,P);else items.forEach(x=>{try{P.discard({id:x.id})}catch(e){}})}
+  if(!h&&(siEdbOk(items)||arShOk(items)||siPrOk(items))){h=true;const c=await siEdbAsk(items.length===1?items[0]:items);if(c==='scan')await siPullIn(r,P);else if(c==='edb')await siEdbGo(items.length===1?items[0]:items,P);else if(c==='ar')await arShGo(items,P);else if(c==='pr')await A4P.shareIn(items,P);else items.forEach(x=>{try{P.discard({id:x.id})}catch(e){}})}
   if(!h)await siPullIn(r,P)}while(siPull.again)}
  finally{siPull.b=0}}
 /* 29.11.2026: שיתוף של תמונה או PDF אחד – גם "לדף אכיל" (edb-print.js, EdbPrint.shareIn). עם קבוצות – כפתור בחלון של groups.js; בלי – חלון קטן כאן
    9.12.2026: גם כמה תמונות / קבצי PDF (שיתוף של כמה קבצים, ACTION_SEND_MULTIPLE) – כולם להדפסה אחת (EdbPrint.fromBlobs). קובץ אחד – כמו קודם */
 const siEdbOk=items=>items.length>=1&&items.every(x=>!!x&&(!x.kind||x.kind==='doc'))&&!!(window.EdbPrint&&typeof EdbPrint.shareIn==='function'&&EdbPrint.ok()&&(items.length===1||typeof EdbPrint.fromBlobs==='function'));
+const siPrOk=items=>!!(window.A4P&&A4P.shOk(items));/* 23.12.2026: "הדפסה" למדפסת הדפים – PDF, תמונה, Word, Excel */
 const siFn=n=>window.EdbQ?EdbQ.fnH(siName(n)):esc(siName(n));/* שם קובץ מבודד – "סופגניות 12.pdf" ולא "pdf.12 סופגניות" */
 let SIE=null;
 async function siEdbAsk(x){for(let i=0;i<240&&$('#dlg').open;i++)await new Promise(ok=>setTimeout(ok,500));/* לא דורסים חלון פתוח */
  if(!siEdbAsk.on){siEdbAsk.on=1;$('#dlg').addEventListener('close',()=>{const s=SIE;if(!s)return;SIE=null;s.res(s.c||'x')})}
- return new Promise(res=>{SIE={res,c:''};dlg(`<h3>מה לעשות עם מה ששותף?</h3><p style="overflow-wrap:anywhere">${Array.isArray(x)?x.length+' קבצים: '+x.slice(0,5).map(y=>siFn(y.name)).join(', ')+(x.length>5?' ועוד':''):siFn(x.name)}</p><button class="btn w" data-a="siEScan" style="margin-bottom:8px">🧾 לסריקה</button>${siEdbOk([].concat(x))?'<button class="btn g w" data-a="siEEdb" style="margin-bottom:8px">🍰 לדף אכיל</button>':''}${arShOk([].concat(x))?'<button class="btn g w" data-a="siEAr" style="margin-bottom:8px">🛠️ לתקלה / עדכון באפליקציה</button>':''}<button class="btn g w" data-a="siEX">ביטול</button>`)})}
-ACT.siEScan=()=>{if(SIE)SIE.c='scan';closeDlg()};ACT.siEEdb=()=>{if(SIE)SIE.c='edb';closeDlg()};ACT.siEAr=()=>{if(SIE)SIE.c='ar';closeDlg()};ACT.siEX=()=>{if(SIE)SIE.c='x';closeDlg()};
+ return new Promise(res=>{SIE={res,c:''};dlg(`<h3>מה לעשות עם מה ששותף?</h3><p style="overflow-wrap:anywhere">${Array.isArray(x)?x.length+' קבצים: '+x.slice(0,5).map(y=>siFn(y.name)).join(', ')+(x.length>5?' ועוד':''):siFn(x.name)}</p>${[].concat(x).every(y=>!y.kind||y.kind==='doc')?'<button class="btn w" data-a="siEScan" style="margin-bottom:8px">🧾 לסריקה</button>':''}${siPrOk([].concat(x))?'<button class="btn g w" data-a="siEPr" style="margin-bottom:8px">🖨️ להדפסה</button>':''}${siEdbOk([].concat(x))?'<button class="btn g w" data-a="siEEdb" style="margin-bottom:8px">🍰 לדף אכיל</button>':''}${arShOk([].concat(x))?'<button class="btn g w" data-a="siEAr" style="margin-bottom:8px">🛠️ לתקלה / עדכון באפליקציה</button>':''}<button class="btn g w" data-a="siEX">ביטול</button>`)})}
+ACT.siEScan=()=>{if(SIE)SIE.c='scan';closeDlg()};ACT.siEPr=()=>{if(SIE)SIE.c='pr';closeDlg()};ACT.siEEdb=()=>{if(SIE)SIE.c='edb';closeDlg()};ACT.siEAr=()=>{if(SIE)SIE.c='ar';closeDlg()};ACT.siEX=()=>{if(SIE)SIE.c='x';closeDlg()};
 /* x – פריט אחד (כמו קודם) או כמה פריטים: כל הקבצים נקראים (read גם מוחק אותם מהתור של התוסף) ונפתחים כהדפסה אחת */
 async function siEdbGo(x,P){if(Array.isArray(x)){toast('פותח בהדפסת דף אכיל…');const F=[];let bad=0;
   for(const y of x){try{const d=await P.read({id:y.id});if(!d||typeof d.dataURL!=='string')throw 0;const b=du2b(d.dataURL);F.push({blob:b,name:siName(y.name)})}catch(e){bad++}}
@@ -5483,8 +5490,15 @@ const coOldMsg=b=>'אי אפשר לרשום הוצאה מקופה מלפני ה�
 async function coOldB(reg){if(!zcRegOk(reg))return null;if(isA())return zcB(zcPrev(reg,'9999-12-31','99:99',''));
  /* legacy (שורש): בלי קריאה נוספת (רצף הבקשות כמו בגרסה המותקנת) – רק מה שכבר נטען; החוקים בשרת עדיין דוחים */if(!bzB())return ZL[reg]?zcB(ZL[reg]):null;
  try{const z=zlParse(await fsx('/zlast/'+reg));ZL[reg]=z;return zcB(z)}catch(e){if(e.code===404){ZL[reg]=null;return null}return ZL[reg]?zcB(ZL[reg]):null}}
+/* 23.12.2026 (בעל העסק): הוצאה מקופה שכבר נסגרה לא נחסמת – שואלים, ואחרי אישור נרשמת בתאריך שלה. הסגירה שנרשמה והסגירה הבאה לא משתנות.
+ האישור (coldok) תקף רק לאותם קופה, תאריך ושעה – שינוי שואל שוב. בעובד: ההוצאה נשלחת למנהל, בלי רישום לבדיקת הסגירה (pushItem) */
+const coOldK=(reg,d,tm)=>[reg,d,zcTime(tm)].join('|');
+function coOldAsk(b,fn){PENDING=fn;const d=$('#dlg'),emb=d.open&&!!d.innerHTML.trim(),t=b?' ('+dfmt(b.d)+(b.tm?' '+b.tm:'')+')':'',
+  h=`<h3>הקופה כבר נסגרה</h3><p>${esc('ההוצאה היא מלפני הפתיחה האחרונה של הקופה'+t+'. '+(isA()?'היא תירשם בתאריך שלה, ותופיע בסיכום הסגירות תחת "הוצאות שלא נבדקו בשום סגירה".':'היא תישלח לאישור המנהל.')+' הסגירה שכבר נרשמה לא תשתנה.')}</p><button class="btn w" data-a="yes" style="margin-bottom:8px">${isA()?'רשום בכל זאת':'שלח למנהל'}</button><button class="btn g w" data-a="${emb?'dupBack':'closeDlg'}">חזרה</button>`;
+ if(!emb)return dlg(h);const o=document.getElementById('dupBox');if(o)o.remove();const e=document.createElement('div');e.id='dupBox';e.className='card';e.style.cssText='border:2px solid var(--acc);margin:0 0 12px;padding:12px';e.innerHTML=h;d.prepend(e);d.scrollTop=0}
+function coOldForm(form,f,go){const k=coOldK(f.creg,f.date,f.cotm);coOldAsk(zcB(zcPrev(f.creg,'9999-12-31','99:99','')),()=>{let i=form.elements.coldok;if(!i){i=document.createElement('input');i.type='hidden';i.name='coldok';form.append(i)}i.value=k;go()})}
 /* מנהל, טופס ההוצאה: בודקים רק בהוצאה חדשה מקופה, או כשהתאריך / הקופה / השעה השתנו (עריכת סכום בהוצאה ישנה – מותרת) */
-function coOldTx(f,t0){if(!f.co||!zcRegOk(f.creg))return '';if(t0&&t0.co&&t0.date===f.date&&t0.co.reg===f.creg&&(t0.co.tm||'')===zcTime(f.cotm))return '';const b=zcB(zcPrev(f.creg,'9999-12-31','99:99',''));return coOldX({d:f.date,tm:zcTime(f.cotm)},b)?coOldMsg(b):''}
+function coOldTx(f,t0){if(!f.co||!zcRegOk(f.creg)||f.coldok===coOldK(f.creg,f.date,f.cotm))return '';if(t0&&t0.co&&t0.date===f.date&&t0.co.reg===f.creg&&(t0.co.tm||'')===zcTime(f.cotm))return '';const b=zcB(zcPrev(f.creg,'9999-12-31','99:99',''));return coOldX({d:f.date,tm:zcTime(f.cotm)},b)?coOldMsg(b):''}
 async function coOldChk(reg,d,tm){const b=await coOldB(reg);return coOldX({d,tm:zcTime(tm)},b)?coOldMsg(b):''}
 /* 6ז (עדכון חוזה 17): עובד שרואה רק את ההוצאות שלו, או לא רואה – לא יכול לסכום את ההוצאות של אחרים. הסכום של כל ההוצאות מקופה בחלון מגיע מהשרת
  (cashoutTotal מחזיר רק מספר, בלי רשומות ובלי שמות). לסכום מתווספות רק הוצאות שלו שסימן כ"לא ברור – שייך לסגירה הזו". הרשימה שלו נשארת רק שלו */
@@ -5783,7 +5797,7 @@ function zsDetH(z,D,o){const sub=t=>`<h4 style="margin:12px 0 4px">${t}</h4>`,nt
   return `<div class="card" style="margin:6px 0;padding:8px 10px"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><b>${esc(dfmt(p.d)||'—')} · הוכנס על ידי ${esc(p.by||'—')}</b><span class="tag ${stT[1]}">${stT[0]}</span></div>
   <p class="note" style="margin:4px 0">הוקלד: <b dir="ltr">${ils(p.a)}</b> · זוהה בצילום: <b dir="ltr">${ai==null?'—':ils(ai)}</b> · הוצאות (${L.length}): <b dir="ltr">${ils(s)}</b>${Math.abs(df)>=0.01?` · הפרש <b dir="ltr" class="neg">${ils(df)}</b>`:''}${L.length>here?` · ${L.length-here} מהן מסגירות אחרות`:''}${L.length<p.items.length?` · ${p.items.length-L.length} הוצאות לא נמצאו`:''}</p>
   ${auto?zsTag('אושר אוטומטית – כדאי לבדוק את הצילום','t1'):''}${nt('הסבר העובד: ',p.why)}${nt('הערת המנהל: ',p.note)}${p.st!=='new'&&p.stBy&&!auto?`<p class="note" style="margin:2px 0">${p.st==='ok'?'אושר':'נדחה'} על ידי ${esc(p.stBy)}${p.stAt?' · '+esc(zsAt(p.stAt)):''}</p>`:''}
-  ${p.np?`<button class="btn g s" style="margin-top:4px" data-a="zsImg" data-k="d" data-id="${esc(p.id)}">${icd('img')} צילומי ההפקדה</button><button class="btn g s" style="margin-top:4px" data-a="dxShare" data-via="zsImg" data-k="d" data-id="${esc(p.id)}" aria-label="שיתוף צילומי ההפקדה">${ico('share')} שיתוף</button>`:'<p class="note" style="margin:2px 0;color:var(--bad)">אין צילומים</p>'}</div>`};
+  ${p.np?`<button class="btn g s" style="margin-top:4px" data-a="zsImg" data-k="d" data-id="${esc(p.id)}">${icd('img')} צילומי ההפקדה</button><button class="btn g s" style="margin-top:4px" data-a="dxShare" data-via="zsImg" data-k="d" data-id="${esc(p.id)}" aria-label="שיתוף צילומי ההפקדה">${ico('share')} שיתוף</button>${a4B('dxShare',`data-via="zsImg" data-k="d" data-id="${esc(p.id)}" style="margin-top:4px"`,'btn g s')}`:'<p class="note" style="margin:2px 0;color:var(--bad)">אין צילומים</p>'}</div>`};
  return `<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">
  ${z.np?`<button class="btn g w" data-a="zsImg" data-k="z" data-id="${esc(z.id)}">${icd('img')} צילומי הסגירה (3 חלקי Z ודף הפתיחה)</button>`:`<p class="note">${z.local?'הצילומים לא נשמרו בענן.':'אין צילומים.'}</p>`}
  ${(K=>K.n?nt('פירוט הספירה: ',ZCNT.filter(d=>K.m[String(d)]!=null).map(d=>zcDen(d)+' × '+K.m[String(d)]).join(' · ')):'')(zcCntSum(z.cnt))}${nt('סיבת הפער: ',z.why)}${nt('הסבר לתאריך השונה: ',z.dw)}${nt('הוצאה מקופה – אין פתק: ',z.cw)}${z.st!=='new'&&!z.self&&z.stBy?`<p class="note" style="margin:4px 0">${z.st==='ok'?'נרשם':'נדחה'} על ידי ${esc(z.stBy)}${z.stAt?' · '+esc(zsAt(z.stAt)):''}</p>`:''}${nt('הערת המנהל: ',z.note)}${(()=>{const nx=zsNsx(((S&&S.zc)||[]).find(x=>x.id===z.id));return nx?`<p class="note" style="margin:4px 0">המשך ללא התאמה (${[nx.df?'הוצאת מזומן לא תואמת':'',nx.ids.length?ZNS:''].filter(Boolean).join(', ')}) על ידי ${esc(nx.by||'—')}${nx.at?' · '+esc(zsAt(nx.at)):''}${nx.ids.length&&!nx.miss.length?' · הדף צורף אחר כך':''}</p>${nx.miss.map(id=>`<button class="btn g s" style="margin:2px 0" data-a="coSlip" data-src="${esc(id)}">📷 צרף דף הוצאה מקופה</button>`).join('')}`:''})()}
@@ -6778,7 +6792,7 @@ const supAlN=v=>[...new Set(String(v||'').split(/[,،\n]/).map(x=>s_(x).slice(0,
  if(s&&hpOk(h)&&(cat(s.cat)||{}).beh==='sup'&&!S.subs.some(x=>x.hp===h)){s.hp=h;save()}}}
 /* ---- קבלה שצורפה לחשבונית שכבר יש לה קובץ: צפייה בקבלה מפרטי הרשומה ---- */
 {const o=txDlg;txDlg=function(id){o(id);const t=S.tx.find(x=>x.id===id);if(!t||!t.rcf||!idOk(t.rcf))return;const r=$('#dlg [data-a=txDel]');const row=r&&r.closest('.row');
- if(row)row.insertAdjacentHTML('beforebegin',`<div class="row" style="margin-bottom:8px"><button class="btn g grow" data-a="dxView" data-f="${esc(t.rcf)}" data-n="${esc(t.id)}_rcpt">${ico('eye')} צפייה בקבלה</button><button class="btn g grow" data-a="dxShare" data-f="${esc(t.rcf)}" data-n="${esc(t.id)}_rcpt">${ico('share')} שיתוף הקבלה</button></div>`)}}
+ if(row)row.insertAdjacentHTML('beforebegin',`<div class="row" style="margin-bottom:8px"><button class="btn g grow" data-a="dxView" data-f="${esc(t.rcf)}" data-n="${esc(t.id)}_rcpt">${ico('eye')} צפייה בקבלה</button><button class="btn g grow" data-a="dxShare" data-f="${esc(t.rcf)}" data-n="${esc(t.id)}_rcpt">${ico('share')} שיתוף הקבלה</button>${a4B('dxShare',`data-f="${esc(t.rcf)}" data-n="${esc(t.id)}_rcpt"`)}</div>`)}}
 /* ===== סריקה אחידה, שלב 7: מסמך ליד כל פעולה (צפייה ושיתוף מהשורה), "מי הכניס", תצוגת PDF ומסך מכסה למנהל־על =====
  צפייה ושיתוף: כפתור עם data-f = קובץ במכשיר (IndexedDB, כמו t.file). כפתור עם data-via = פעולה קיימת שטוענת את הצילומים מהענן (zsImg, zsCoPic, dqImg, zcImg, supImg):
  הצפייה קוראת לה כמו שהיא, והשיתוף קורא לה עם DXS=1 והיא מסתיימת בשיתוף במקום בתצוגה. כך אין קריאות חדשות ל-Firestore, ואין שינוי בשמירה או בהרשאות.
@@ -6800,6 +6814,7 @@ async function dxShareDU(du,base){if(typeof du!=='string')return toast('הקוב
  if(pgs){pgs=(Array.isArray(pgs)?pgs:[]).filter(imgOk);if(!pgs.length)return toast('התמונה לא תקינה ולא תשותף');
   o=pgs.length===1?{name:base+'.jpg',data:new Uint8Array(await du2b(pgs[0]).arrayBuffer()),mime:'image/jpeg'}:{name:base+'.pdf',data:await mkScanPdf(pgs),mime:'application/pdf'}}
  else{if(!/^data:application\/pdf;base64,[A-Za-z0-9+/=]*$/.test(du))return toast('הקובץ לא תקין ולא ישותף');o={name:base+'.pdf',data:new Uint8Array(await du2b(du).arrayBuffer()),mime:'application/pdf'}}
+ if(window.A4P&&A4P.take())return A4P.file(o.name,o.data,o.mime);
  if(!isNat()&&typeof File==='function'&&navigator.canShare&&navigator.share){try{const f=new File([o.data],o.name,{type:o.mime});if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:o.name});return}}catch(e){if(e&&e.name==='AbortError')return}}
  await outSave(o,'share')}
 ACT.dxView=el=>{const v=el.dataset.via;if(v){if(ACT[v])return ACT[v](el);return}const f=el.dataset.f;if(f&&idOk(f))return viewImg(f,'LargePami_'+safeN(el.dataset.n||'doc'))};

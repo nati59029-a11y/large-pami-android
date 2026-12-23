@@ -40,18 +40,19 @@ const pdfPlug=()=>{try{const C=root.Capacitor;return C&&C.isNativePlatform&&C.is
 const H=()=>root.LpPosHw||null;
 /* האם במכשיר הזה יש דרך להדפיס A4 */
 function a4Ready(){if(pdfPlug())return true;const h=H();return!!(h&&typeof h.a4==='function'&&h.a4())}
-async function a4(doc){
+// auto – אוטומטית בסוף מכירה (לפי כרטיס הלקוח): עותק אחד בלי לשאול; לחיצה על כפתור – שואל כמה עותקים
+async function a4(doc,auto){
  if(!hasDoc(doc))return{ok:false,msg:'המסמך עוד לא התקבל מהשרת'};
  const P=pdfPlug();
  try{
-  if(P){const r=await fn('posDoc',{op:'pdf',sale:saleId(doc)});for(const f of(r&&r.files)||[]){const nm=String(f.name||'document').replace(/\.pdf$/,''),oth=()=>P.print({name:nm,data:f.b64});if(!(root.A4P&&await root.A4P.go({name:nm,pdf:async()=>f.b64,other:oth})))await oth()}return{ok:true}}
+  if(P){const r=await fn('posDoc',{op:'pdf',sale:saleId(doc)});let cp=auto?1:0;for(const f of(r&&r.files)||[]){const nm=String(f.name||'document').replace(/\.pdf$/,''),oth=()=>P.print({name:nm,data:f.b64});if(!(root.A4P&&await root.A4P.go({name:nm,pdf:async()=>f.b64,other:oth,copies:cp})))await oth()}return{ok:true}}
   const h=H();if(!h||typeof h.a4!=='function'||!h.a4())return{ok:false,msg:'לא הוגדרה מדפסת A4 במכשיר הזה (אזור הניהול ← ציוד ומכשירים)'};
   const data=await fn('posDoc',{op:'get',sale:saleId(doc)});const R=root.PosReceipt,cfg=UI().cfg;
   const out=R.build(data,{fmt:'a4',cashNo:doc.cashierNo,cfg:{rcptFooter:cfg('rcptFooter'),rcptCashier:cfg('rcptCashier'),rcptQr:false,rcptBarcode:false,docShowSaleId:false}});
   await h.a4Print(out.html);return{ok:true}}
  catch(e){return{ok:false,msg:errTxt(e)}}}
 /* A4 שנכשל → קבלה בקופה + הודעה */
-async function a4OrThermal(doc){const r=await a4(doc);if(r.ok){UI().toast('המסמך נשלח להדפסת A4');return r}
+async function a4OrThermal(doc,auto){const r=await a4(doc,auto);if(r.ok){UI().toast('המסמך נשלח להדפסת A4');return r}
  thermal(doc);UI().toast('הדפסת A4 לא הצליחה ('+r.msg+') – הודפסה קבלה בקופה. A4 שוב: "מכירה אחרונה"','warn');return r}
 
 /* ---------- שליחה ---------- */
@@ -83,7 +84,7 @@ function thermalNow(c,doc){const p=plan(c,doc);return!p||(!p.a4&&!p.ask&&p.rc!==
 async function after(doc,c){const p=plan(c,doc);if(!p)return;
  try{
   if(p.ch){UI().toast(hasDoc(doc)?'המסמך יישלח ללקוח ב'+CH_N[p.ch]:'המסמך יישלח ללקוח ב'+CH_N[p.ch]+' כשהמכירה תגיע לשרת');autoCheck(doc,p.ch)}
-  if(p.a4){await a4OrThermal(doc);return}
+  if(p.a4){await a4OrThermal(doc,true);return}
   if(!p.ask)return;
   const v=await chModal(c,true);
   if(v==='a4')return void await a4OrThermal(doc);

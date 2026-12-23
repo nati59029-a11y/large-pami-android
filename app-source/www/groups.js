@@ -223,7 +223,7 @@ const fIco=t=>{t=String(t||'');return t==='application/pdf'?'📄':/^image\//.te
 function fxH(m){const I=`data-id="${esc(m.id)}"`;
  if(m.k==='aud'){if(fGone(m))return '<div class="gr-file"><span class="ic">🎤</span><div class="t"><span>ההודעה הקולית נמחקה אחרי 90 יום</span></div></div>';return `<button class="gr-aud" data-a="grAud" ${I} aria-label="השמעת הודעה קולית">${audIn(m)}</button>`}
  const f=`<div class="gr-file"><span class="ic">${fIco(m.fm)}</span><div class="t"><b dir="auto">${esc(m.fn)}</b><span>${fGone(m)?'הקובץ נמחק אחרי 90 יום':esc(fsz(m.fs))}</span></div></div>`;
- return fGone(m)?f:f+`<div class="gr-cta">${m.k==='file'?`<button data-a="grFView" ${I}>📂 פתיחה</button>`:''}<button data-a="grFOpen" ${I}>📤 שיתוף</button><button data-a="grFSave" ${I}>⬇ שמירה</button></div>`}
+ return fGone(m)?f:f+`<div class="gr-cta">${m.k==='file'?`<button data-a="grFView" ${I}>📂 פתיחה</button>`:''}<button data-a="grFOpen" ${I}>📤 שיתוף</button>${m.k==='file'&&window.A4P&&A4P.canP(m.fn,m.fm)?`<button data-a="a4As" data-x="grFOpen" ${I}>🖨️ הדפסה</button>`:''}<button data-a="grFSave" ${I}>⬇ שמירה</button></div>`}
 const AP={a:null,id:'',u:'',busy:''};
 function audIn(m){const on=AP.id===m.id&&AP.a,pl=on&&!AP.a.paused,t=on?dur(AP.a.currentTime)+' / ':'';return `<span class="pb">${AP.busy===m.id?'…':pl?'⏸':'▶'}</span><span>🎤 הודעה קולית</span><span class="ad" data-apt="${esc(m.id)}">${t}${dur(m.dur)}</span>`}
 /* "מתמלל…" – רק בדקות הראשונות אחרי השליחה (או כל עוד הבקשה שלי לשרת פתוחה); אחר כך בלי תמלול */
@@ -247,7 +247,7 @@ function compH(c){const g=c.g;
  const dis=c.sending?' disabled':'',re=c.re?`<div class="gr-rebar"><div class="gr-q"><b>↩ תשובה ל${esc(nmP(c.re.byN))}</b><span>${esc(c.re.k==='img'?'📷 '+(c.re.txt||'תמונה'):c.re.k==='vid'?'🎬 '+(c.re.txt||'סרטון'):c.re.txt)}</span></div><button class="gr-circ" data-a="grReX" aria-label="בטל תשובה" style="width:36px;height:36px">✕</button></div>`:'';
  return `<div id="grty">${esc(c.tyH||'')}</div><div id="grmn"></div>${c.rqN?'<div class="gr-rebar"><div class="gr-q"><b>📢 ההודעה הבאה תדרוש אישור קריאה</b></div><button class="gr-circ" data-a="grRqOn" aria-label="בטל" style="width:36px;height:36px">✕</button></div>':''}${re}<div class="gr-comp"><button class="gr-circ" data-a="grAtt" aria-label="צרף"${dis}>📎</button><textarea id="grtx" data-i="grDraft" rows="1" maxlength="2000" placeholder="${DT.on?'מדברים… המילים נכתבות כאן':'כתוב הודעה…'}" aria-label="הודעה"${dis}${DT.on?' readonly':''}>${esc(c.draft)}</textarea>${isNat()?`<button class="gr-circ${DT.on?' rec':''}" data-a="grMic" aria-label="${DT.on?'עצור הקלטה':'הקלט והקלד'}"${dis}>${DT.on?'⏹':'🎤'}</button>`:''}${recOk()&&g.md&&!DT.on?`<button class="gr-circ gr-recb" data-a="grRec" aria-label="הקלט הודעה קולית"${dis}>🎙</button>`:''}<button class="gr-circ go" data-a="grSend" aria-label="שלח"${dis}>➤</button></div>${c.sending?`<p class="note" style="margin:6px 0 0">${esc(c.sending)}</p>`:DT.on?'<p class="note" style="margin:6px 0 0">🎤 מקליט – המילים נכתבות בתיבה. לחצו ⏹ לסיום, ואז אפשר לערוך ולשלוח.</p>':''}`}
 function topH(c){const g=c.g;
- if(c.sel){const n=c.sel.size,d=n?'':' disabled';return `<div class="gr-selbar"><button class="gr-circ" data-a="grSelX" aria-label="סיום בחירה" style="width:38px;height:38px">✕</button><b>${n?'נבחרו '+n:'לחצו על תמונות וסרטונים לבחירה'}</b><button class="chip" data-a="grSelShare"${d}>📤 שיתוף</button><button class="chip" data-a="grSelGal"${d}>⬇ שמירה</button></div>`}
+ if(c.sel){const n=c.sel.size,d=n?'':' disabled';return `<div class="gr-selbar"><button class="gr-circ" data-a="grSelX" aria-label="סיום בחירה" style="width:38px;height:38px">✕</button><b>${n?'נבחרו '+n:'לחצו על תמונות וסרטונים לבחירה'}</b><button class="chip" data-a="grSelShare"${d}>📤 שיתוף</button><button class="chip" data-a="a4As" data-x="grSelShare"${d}>🖨️ הדפסה</button><button class="chip" data-a="grSelGal"${d}>⬇ שמירה</button></div>`}
  const sb='<button class="chip" data-a="grSr" aria-label="חיפוש בקבוצה">🔍 חיפוש</button><button class="chip" data-a="grMoreTop" aria-label="עוד">⋯</button>';
  if(fbAdmin())return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px"><span class="note" style="margin:0">${g.mem.length} חברים${g.ao?' · רק המנהל שולח':''}</span><span style="display:flex;gap:6px">${sb}${g.dm?'':`<button class="chip" data-a="grSet" data-id="${esc(g.id)}">⚙ הגדרות</button>`}</span></div><div id="grpr" class="gr-pr">${prH(c)}</div>`;
  return `<div style="display:flex;justify-content:flex-end;margin-bottom:8px">${sb}</div><div id="grpr" class="gr-pr">${prH(c)}</div>`}
@@ -521,7 +521,7 @@ ACT.grMenu=el=>{const c=GR.c;if(!c)return;const id=el.dataset.id,m=c.msgs.find(x
  const r=c.rx&&c.rx.get(id),mine=r&&r.get(SY.uid)?r.get(SY.uid).e:'',I=`data-id="${esc(id)}"`,B=(a,t,cl)=>`<button class="btn ${cl||'g'} w" data-a="${a}" ${I} style="margin-bottom:8px">${t}</button>`;
  const media=m.k==='img'||(m.k==='vid'&&!m.gone&&Date.now()-m.t<=90*DAY);
  dlg(`<h3>אפשרויות הודעה</h3>${c.xoff?'':`<div class="gr-emo">${EMO.map(e=>`<button class="${e===mine?'on':''}" data-a="grReact" ${I} data-e="${e}" aria-label="סמן ${e}">${e}</button>`).join('')}</div>`}`
-  +(canSend(c.g)?B('grRe','↩ השב'):'')+(mineId(m)||adm?B('grInfo','ℹ פרטי הודעה'):'')+(mTxt(m)?B('grCopy','📋 העתקת טקסט'):'')+(canEd(m)&&(m.k==='t'||m.k==='poll')&&!stOf(m)?B('grEdit','✏ עריכה'):'')+(canEd(m)?B('grDelAll','🗑 מחק לכולם','r'):'')+B('grTask','✅ הפוך למשימה')+B('grRem','⏰ תזכיר לי')+B('grStar',isStar(c.gid,id)?'☆ הסר כוכב':'⭐ סמן בכוכב')+B('grShare','📤 שיתוף')+(media?B('grSelOn','☑ בחירת כמה תמונות וסרטונים'):'')+B('grFwd','↪ העבר לקבוצה אחרת')+(media?B('grGal',m.k==='img'?'⬇ שמור תמונה בגלריה':'⬇ שמור סרטון בגלריה'):(m.k==='file'||m.k==='aud')&&!fGone(m)?B('grGal','⬇ שמור במכשיר'):'')
+  +(canSend(c.g)?B('grRe','↩ השב'):'')+(mineId(m)||adm?B('grInfo','ℹ פרטי הודעה'):'')+(mTxt(m)?B('grCopy','📋 העתקת טקסט'):'')+(canEd(m)&&(m.k==='t'||m.k==='poll')&&!stOf(m)?B('grEdit','✏ עריכה'):'')+(canEd(m)?B('grDelAll','🗑 מחק לכולם','r'):'')+B('grTask','✅ הפוך למשימה')+B('grRem','⏰ תזכיר לי')+B('grStar',isStar(c.gid,id)?'☆ הסר כוכב':'⭐ סמן בכוכב')+B('grShare','📤 שיתוף')+(window.A4P&&!m.gone&&(m.k==='img'||(m.k==='file'&&!fGone(m)&&A4P.canP(m.fn,m.fm)))?B('grPr','🖨️ הדפסה'):'')+(media?B('grSelOn','☑ בחירת כמה תמונות וסרטונים'):'')+B('grFwd','↪ העבר לקבוצה אחרת')+(media?B('grGal',m.k==='img'?'⬇ שמור תמונה בגלריה':'⬇ שמור סרטון בגלריה'):(m.k==='file'||m.k==='aud')&&!fGone(m)?B('grGal','⬇ שמור במכשיר'):'')
   +(adm?B('grPin',pd?'בטל הצמדה':'📌 הצמד')+B('grDel','🗑 מחק הודעה','r'):'')+'<button class="btn g w" data-a="closeDlg">ביטול</button>')};
 /* העתקת טקסט: חלון עם הטקסט שאפשר לסמן בו חלק (לחיצה ארוכה), וכפתור "העתק הכל" */
 const mTxt=m=>String(m.k==='aud'?(m.tr||''):(m.txt||''));
@@ -616,11 +616,12 @@ async function shareTxt(txt){const C=window.Capacitor;
  if(isNat()&&C.Plugins.Share){try{await C.Plugins.Share.share({text:txt,dialogTitle:'שיתוף ההודעה'})}catch(e){if(!/cancel/i.test(String(e&&e.message)))toast('השיתוף נכשל')}return}
  if(navigator.share){try{await navigator.share({text:txt})}catch(e){}return}
  try{await navigator.clipboard.writeText(txt);toast('ההודעה הועתקה')}catch(e){toast('השיתוף לא נתמך במכשיר הזה')}}
-async function shareFile(o,txt){const C=window.Capacitor;
+async function shareFile(o,txt){const C=window.Capacitor;if(window.A4P&&A4P.take())return A4P.file(o.name,o.b,o.mime);
  if(isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(new Uint8Array(await o.b.arrayBuffer())),directory:'CACHE'});
   const a={title:o.name,url:r.uri,dialogTitle:'שיתוף'};if(txt)a.text=txt;try{await C.Plugins.Share.share(a)}catch(e){if(!/cancel/i.test(String(e&&e.message)))throw e}return}
  if(typeof File==='function'&&navigator.canShare&&navigator.share){const f=new File([o.b],o.name,{type:o.mime});if(navigator.canShare({files:[f]})){try{await navigator.share(txt?{files:[f],text:txt}:{files:[f]})}catch(e){if(!e||e.name!=='AbortError')throw e}return}}
  await saveFile(o.name,o.b,o.mime)}
+ACT.grPr=el=>{el.dataset.x='grShare';return ACT.a4As(el)}; // 23.12.2026: הדפסה (a4-print.js)
 ACT.grShare=async el=>{const c=GR.c;if(!c)return;closeDlg();const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m)return;
  try{if(m.k==='t')return await shareTxt(m.txt);toast(m.k==='vid'?'מכין את הסרטון לשיתוף…':m.k==='img'?'מכין את התמונה לשיתוף…':'מכין את הקובץ לשיתוף…');await shareFile(await mFile(c,m),m.txt)}
  catch(e){if(m.gone)grPaint();toast(e&&e.message?e.message:'השיתוף נכשל')}};
@@ -653,7 +654,8 @@ async function selFiles(c,what){const L=c.msgs.filter(m=>c.sel.has(m.id)),out=[]
   catch(e){bad.push((e&&e.message)||'לא נטען')}}
  if(L.some(m=>m.gone))grPaint('keep');return{out,bad,n:L.length}}
 ACT.grSelShare=async()=>{const c=GR.c;if(!c||!c.sel||!c.sel.size||c.selBusy)return;c.selBusy=1;
- try{const{out,bad,n}=await selFiles(c,'מכין לשיתוף');if(!out.length)return toast(bad[0]||'השיתוף נכשל');
+ try{const{out,bad,n}=await selFiles(c,'מכין את הקבצים');if(!out.length)return toast(bad[0]||'השיתוף נכשל');
+  if(window.A4P&&A4P.take()){c.sel=null;selPaint();grPaint('keep');return A4P.files(out)}
   const C=window.Capacitor;
   if(isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){const uris=[];for(const o of out){const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(new Uint8Array(await o.b.arrayBuffer())),directory:'CACHE'});uris.push(r.uri)}
    try{await C.Plugins.Share.share({files:uris,dialogTitle:'שיתוף'})}catch(e){if(/cancel/i.test(String(e&&e.message)))return;throw e}}
@@ -843,15 +845,16 @@ async function grShareIn(r,P,scan){if(!on()||!SY.uid)return false;cBoot();
  const media=all.some(x=>shK(x)!=='text'),L=await shGroups(media);if(!L.length||!on())return false;
  for(let i=0;i<240&&$('#dlg').open;i++)await new Promise(ok=>setTimeout(ok,500));/* לא דורסים חלון פתוח */
  shDrop();const items=Array.isArray(r.items)?r.items:[];items.slice(20).forEach(x=>{if(x&&shK(x)!=='text')try{P.discard({id:x.id})}catch(e){}});
- SH={all,P,scan,L,over:(+r.over||0)+Math.max(0,items.length-20),bad:(r.rejected||[]).length,docs:all.every(x=>shK(x)==='doc')};SH.ar=SH.docs&&typeof arShOk==='function'&&arShOk(all);SH.edb=SH.docs&&typeof siEdbOk==='function'&&siEdbOk(all);/* 29.11.2026: תמונה / PDF אחד – גם "לדף אכיל". 9.12.2026: גם כמה (הדפסה אחת – siEdbOk בודק) */
+ SH={all,P,scan,L,over:(+r.over||0)+Math.max(0,items.length-20),bad:(r.rejected||[]).length,docs:all.every(x=>shK(x)==='doc')};SH.ar=SH.docs&&typeof arShOk==='function'&&arShOk(all);SH.pr=!!(window.A4P&&A4P.shOk(all));SH.edb=SH.docs&&typeof siEdbOk==='function'&&siEdbOk(all);/* 29.11.2026: תמונה / PDF אחד – גם "לדף אכיל". 9.12.2026: גם כמה (הדפסה אחת – siEdbOk בודק) */
  const d=$('#dlg');if(!shDrop.on){shDrop.on=1;d.addEventListener('close',()=>{if(SH&&!SH.go)shDrop()})}
  if(SH.docs)shAsk();else shPick();return true}
 const shWhat=s=>{const n=s.all.length,t=s.all.filter(x=>shK(x)==='text').length;return n===1?(t?'טקסט אחד':'קובץ אחד ('+esc(s.all[0].kind==='text'?'':fnOk(s.all[0].name))+')'):n+' פריטים'};
 const shMore=s=>(s.over?`<p class="note neg">${s.over} פריטים מעבר למגבלה (עד 20 בבת אחת) לא התקבלו.</p>`:'')+(s.bad?`<p class="note neg">${s.bad} פריטים לא התקבלו (גדולים מ-25MB או לא נקראו).</p>`:'');
-function shAsk(){const s=SH;if(!s)return;dlg(`<h3>מה לעשות עם מה ששותף?</h3><p>${shWhat(s)}</p>${shMore(s)}<button class="btn w" data-a="grShScan" style="margin-bottom:8px">🧾 לסריקה</button>${s.edb?'<button class="btn g w" data-a="grShEdb" style="margin-bottom:8px">🍰 לדף אכיל</button>':''}${s.ar?'<button class="btn g w" data-a="grShAr" style="margin-bottom:8px">🛠️ לתקלה / עדכון באפליקציה</button>':''}<button class="btn g w" data-a="grShGrp" style="margin-bottom:8px">👥 לקבוצה</button><button class="btn g w" data-a="grShX">ביטול</button>`)}
-function shPick(){const s=SH;if(!s)return;dlg(`<h3>שליחה לקבוצה</h3><p>${shWhat(s)}</p>${s.docs?'':'<p class="note">לסריקה אפשר לשלוח רק תמונה או PDF – לכן אפשר לשלוח את זה רק לקבוצה.</p>'}${shMore(s)}<p class="note" style="margin:6px 0">בחרו קבוצה:</p>${s.L.map(g=>`<button class="li gr-row" data-a="grShGo" data-g="${esc(g.id)}">${grAvatar(g.name)}<div class="t"><b>${esc(g.name)}</b></div></button>`).join('')}<button class="btn g w" data-a="grShX" style="margin-top:8px">ביטול</button>`)}
+function shAsk(){const s=SH;if(!s)return;dlg(`<h3>מה לעשות עם מה ששותף?</h3><p>${shWhat(s)}</p>${shMore(s)}<button class="btn w" data-a="grShScan" style="margin-bottom:8px">🧾 לסריקה</button>${s.pr?'<button class="btn g w" data-a="grShPr" style="margin-bottom:8px">🖨️ להדפסה</button>':''}${s.edb?'<button class="btn g w" data-a="grShEdb" style="margin-bottom:8px">🍰 לדף אכיל</button>':''}${s.ar?'<button class="btn g w" data-a="grShAr" style="margin-bottom:8px">🛠️ לתקלה / עדכון באפליקציה</button>':''}<button class="btn g w" data-a="grShGrp" style="margin-bottom:8px">👥 לקבוצה</button><button class="btn g w" data-a="grShX">ביטול</button>`)}
+function shPick(){const s=SH;if(!s)return;dlg(`<h3>שליחה לקבוצה</h3><p>${shWhat(s)}</p>${s.docs?'':'<p class="note">לסריקה אפשר לשלוח רק תמונה או PDF – לכן אפשר לשלוח את זה '+(s.pr?'לקבוצה או להדפסה':'רק לקבוצה')+'.</p>'}${shMore(s)}${s.pr&&!s.docs?'<button class="btn g w" data-a="grShPr" style="margin-bottom:8px">🖨️ להדפסה</button>':''}<p class="note" style="margin:6px 0">בחרו קבוצה:</p>${s.L.map(g=>`<button class="li gr-row" data-a="grShGo" data-g="${esc(g.id)}">${grAvatar(g.name)}<div class="t"><b>${esc(g.name)}</b></div></button>`).join('')}<button class="btn g w" data-a="grShX" style="margin-top:8px">ביטול</button>`)}
 ACT.grShScan=()=>{const s=SH;if(!s||!s.docs)return;s.go=1;SH=null;closeDlg();try{s.scan()}catch(e){}};
 ACT.grShGrp=()=>{if(SH)shPick()};
+ACT.grShPr=()=>{const s=SH;if(!s||!s.pr)return;s.go=1;SH=null;closeDlg();A4P.shareIn(s.all,s.P)};
 ACT.grShEdb=()=>{const s=SH;if(!s||!s.edb||typeof siEdbGo!=='function')return;s.go=1;SH=null;closeDlg();siEdbGo(s.all.length===1?s.all[0]:s.all,s.P)};
 ACT.grShAr=()=>{const s=SH;if(!s||!s.ar)return;s.go=1;SH=null;closeDlg();arShGo(s.all,s.P)};
 ACT.grShX=()=>{shDrop();closeDlg()};
