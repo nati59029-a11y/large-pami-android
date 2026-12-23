@@ -6,6 +6,8 @@ on:
   push:
     paths:
       - 'tools/edb-helper/**'
+      - 'app-source/www/pc/**'
+      - 'scripts/build-pc-helper.py'
       - '.github/workflows/edb-helper-check.yml'
   workflow_dispatch:
 permissions:
@@ -16,6 +18,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: pc/edb-helper.json is up to date
+        run: python scripts/build-pc-helper.py --check
       - name: Check helper (Windows PowerShell 5.1)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\edb-helper\tests\check.ps1

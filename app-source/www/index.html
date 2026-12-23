@@ -3212,13 +3212,11 @@ const shBase=(top,lh,F)=>top+F*(lh/2+.3465);
 const shN=v=>{const n=+String(v).replace(',','.');if(!isFinite(n))return String(v||'');return Number.isInteger(n)?String(n):n.toFixed(2)};
 const shDate=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');return m?`${m[3]}/${m[2]}/${m[1].slice(2)}`:''};
 /* פתק מחיר: 98.5×27.5 */
-/* 22.12.2026: SHBW – עיצוב לשחור-לבן (הדפסה למדפסת הדפים): בלי משטחים שחורים, מסגרת דקה, טקסט שחור על לבן. דולק רק בזמן הציור (shJpegs) */
-let SHBW=0;
-function shSlip(x,X,Y,W,H,it){const pc=SHBW?'#000':'#fff';
+function shSlip(x,X,Y,W,H,it){
  const BW=37,price=it.p?String(it.p):'',pp=price.split('.'),a=pp[0]||'',b=(pp[1]||'00').slice(0,2);
- if(SHBW){x.fillStyle='#fff';x.fillRect(X,Y,BW,H);x.fillStyle='#000';x.fillRect(X+BW-.3,Y+2.05,.3,H-4.1)}else{x.fillStyle='#000';x.fillRect(X,Y,BW,H)}
+ x.fillStyle='#000';x.fillRect(X,Y,BW,H);
  x.fillStyle='#fff';x.fillRect(X+BW,Y,W-BW,H);
- x.strokeStyle='#000';x.lineJoin='miter';x.lineWidth=SHBW?.5:.9;x.strokeRect(X+.45,Y+.45,W-.9,H-.9);if(!SHBW){x.lineWidth=.3;x.strokeRect(X+2.05,Y+2.05,W-4.1,H-4.1)}
+ x.strokeStyle='#000';x.lineJoin='miter';x.lineWidth=.9;x.strokeRect(X+.45,Y+.45,W-.9,H-.9);x.lineWidth=.3;x.strokeRect(X+2.05,Y+2.05,W-4.1,H-4.1);
  /* טקסט */
  const aw=W-BW-6,cx=X+BW+(W-BW)/2,nm=String(it.n||''),dt=String(it.d||'');
  let dsz=dt.length<=22?4.3:dt.length<=27?3.8:3.4;while(dsz>2.8&&shW(x,dt,dsz)>aw)dsz-=.2;
@@ -3232,20 +3230,20 @@ function shSlip(x,X,Y,W,H,it){const pc=SHBW?'#000':'#fff';
  const big=a.length<=1?17.5:14.5,ls=-.8;
  const ws=shW(x,'₪',6.4,'ltr'),wn=a?shW(x,a,big,'ltr',ls):shW(x,'__',9,'ltr'),wa=shW(x,b,7,'ltr'),tot=ws+1+wn+.6+wa;
  let x0=X+(BW-tot)/2;const by=Y+H/2-big/2+.8465*big;
- shT(x,'₪',x0,by,6.4,{al:'left',dir:'ltr',c:pc,sw:.15});
- if(a){shT(x,a,x0+ws+1,by,big,{al:'left',dir:'ltr',c:pc,sw:.45,ls});
-  const ax=x0+ws+1+wn+.6,atop=by-.8465*big+1.2,ab=atop+.8465*7;shT(x,b,ax,ab,7,{al:'left',dir:'ltr',c:pc,sw:.18});x.fillStyle=pc;x.fillRect(ax,ab+.9,wa,.55)}
+ shT(x,'₪',x0,by,6.4,{al:'left',dir:'ltr',c:'#fff',sw:.15});
+ if(a){shT(x,a,x0+ws+1,by,big,{al:'left',dir:'ltr',c:'#fff',sw:.45,ls});
+  const ax=x0+ws+1+wn+.6,atop=by-.8465*big+1.2,ab=atop+.8465*7;shT(x,b,ax,ab,7,{al:'left',dir:'ltr',c:'#fff',sw:.18});x.fillStyle='#fff';x.fillRect(ax,ab+.9,wa,.55)}
  else shT(x,'__',x0+ws+1,Y+H/2+3,9,{al:'left',dir:'ltr',c:'#888'})}
 /* פתק מבצע */
 const SHPL={p8:{s:1,tt:9.4,tp:[2.6,2.9],os:17,nm:7.4,dt:3.8,bp:1.5,fp:1.2,pull:0,bt:3,br:3},p2:{s:2,tt:8.6,tp:[2.6,2.9],os:22.5,nm:8.4,dt:3.8,bp:2,fp:1.6,pull:0,bt:1.2,br:2},p1:{s:2.4,tt:8.6,tp:[3.2,3.6],os:26,nm:9.8,dt:4.8,bp:4,fp:1.6,pull:5.5,bt:1.2,br:2}};
 function shPromo(x,X,Y,W,H,it,key){
  const P=SHPL[key],s=P.s,b=1.1*s,ix=X+b,iw=W-2*b;
  x.fillStyle='#fff';x.fillRect(X,Y,W,H);
- if(SHBW){const e=.6*s;x.strokeStyle='#000';x.lineJoin='miter';x.lineWidth=e;x.strokeRect(X+e/2,Y+e/2,W-e,H-e)}else{x.fillStyle='#000';x.fillRect(X,Y,W,H);x.fillStyle='#fff';x.fillRect(ix,Y+b,iw,H-2*b)}
+ x.fillStyle='#000';x.fillRect(X,Y,W,H);x.fillStyle='#fff';x.fillRect(ix,Y+b,iw,H-2*b);
  /* כותרת */
- const th=(P.tp[0]+P.tt+P.tp[1])*s,hc=SHBW?'#000':'#fff';x.fillStyle='#000';if(SHBW){x.fillRect(ix+2*s,Y+b+th-.7*s,iw-4*s,.7*s)}else x.fillRect(ix,Y+b,iw,th);
- shT(x,it.title||"מבצע בלארג'!",X+W/2,Y+b+P.tp[0]*s+.8465*P.tt*s,P.tt*s,{c:hc,sw:.3*s});
- shT(x,'בס״ד',X+W-b-P.br*s,Y+b+P.bt*s+.9*2.5*s,2.5*s,{al:'right',c:hc});
+ const th=(P.tp[0]+P.tt+P.tp[1])*s;x.fillStyle='#000';x.fillRect(ix,Y+b,iw,th);
+ shT(x,it.title||"מבצע בלארג'!",X+W/2,Y+b+P.tp[0]*s+.8465*P.tt*s,P.tt*s,{c:'#fff',sw:.3*s});
+ shT(x,'בס״ד',X+W-b-P.br*s,Y+b+P.bt*s+.9*2.5*s,2.5*s,{al:'right',c:'#fff'});
  /* כיתוב קו העדכונים (1 ו-2 בעמוד): בתחתית הפתק, מתחת לכל השורות */
  /* 22.11.2026: מספר הטלפון תמיד מההגדרה של המנהל (גם בפתקים ישנים); בפתק נשמר רק הכיתוב */
  const lnP=shLnOk()?String(shLnDef().p||'').trim():'',ln=shLnOk()&&(key==='p1'||key==='p2')&&it.ln&&(it.ln.t||lnP)?{t:it.ln.t||'',p:lnP}:null,lf0=4.2*s,lbH=lf0*1.75,lnH=ln?lbH+2*s:0;
@@ -3301,9 +3299,9 @@ function shCanvas(k,items,px){const c=document.createElement('canvas');c.width=M
   else if(k==='p2'){shPromo(x,5.5,5+i*(142+3),199,142,it,'p2')}
   else if(k==='p1'){shPromo(x,5.5,5,199,285,it,'p1')}});
  return c}
-async function shJpegs(k,px,q,max,bw){await shFont();px=px||SHPX;const out=[];SHBW=bw?1:0;try{
+async function shJpegs(k,px,q,max){await shFont();px=px||SHPX;const out=[];
  if(k==='imp'){const L=SH.imp.items;const n=Math.ceil(L.length/20);for(let p=0;p<n&&(!max||p<max);p++)out.push(shCanvas('price',L.slice(p*20,p*20+20),px).toDataURL('image/jpeg',q||.92));return out}
- if(shCount(k))out.push(shCanvas(k,SH[k].items,px).toDataURL('image/jpeg',q||.92));return out}finally{SHBW=0}}
+ if(shCount(k))out.push(shCanvas(k,SH[k].items,px).toDataURL('image/jpeg',q||.92));return out}
 async function shOne(k,it){await shFont();const kk=k==='price'?'price':k,W=k==='price'?98.5:k==='p8'?98.5:199,H=k==='price'?27.5:k==='p8'?70:k==='p2'?142:285,px=k==='p1'?2.2:k==='p2'?3.4:5;
  const c=document.createElement('canvas');c.width=Math.round(W*px);c.height=Math.round(H*px);const x=c.getContext('2d');x.scale(px,px);if(k==='price')shSlip(x,0,0,W,H,it);else shPromo(x,0,0,W,H,it,k);return c.toDataURL('image/png')}
 /* PDF בגודל A4 */
@@ -3315,12 +3313,13 @@ function shMkPdf(imgs,pw,ph){const enc=new TextEncoder(),parts=[],offs=[];let le
   obj(p+2,()=>{push('<</Type/XObject/Subtype/Image/Width '+pw+'/Height '+ph+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+jpg.length+'>>\nstream\n');push(jpg);push('\nendstream')})});
  const xr=len,T=3+N*3;push('xref\n0 '+T+'\n0000000000 65535 f \n');for(let n=1;n<T;n++)push(String(offs[n]).padStart(10,'0')+' 00000 n \n');push('trailer\n<</Size '+T+'/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
  const out=new Uint8Array(len);let o=0;parts.forEach(b=>{out.set(b,o);o+=b.length});return out}
-async function shDoc(k,bw){const imgs=await(bw?shJpegs(k,12,.9,0,1):shJpegs(k));if(!imgs.length)throw new Error('אין פתקים בדף');const im=new Image();await new Promise(r=>{im.onload=r;im.src=imgs[0]});return shMkPdf(imgs,im.naturalWidth,im.naturalHeight)}
+/* hi – למדפסת הדפים: אותו עיצוב, בחדות גבוהה יותר (כ-300 DPI) */
+async function shDoc(k,hi){const imgs=await(hi?shJpegs(k,12,.92):shJpegs(k));if(!imgs.length)throw new Error('אין פתקים בדף');const im=new Image();await new Promise(r=>{im.onload=r;im.src=imgs[0]});return shMkPdf(imgs,im.naturalWidth,im.naturalHeight)}
 const shNat=()=>{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()?C:null};
 const shB64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
 const shFile=k=>'LargePami_'+(k==='imp'?'import':k)+'_'+stamp()+'.pdf';
 ACT.shPrint=async el=>{const k=el.dataset.k;toast('מכין להדפסה…');try{const oth=async()=>{const pdf=await shDoc(k),C=shNat();if(C&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:shName(k),data:shB64(pdf)})}else{window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}};
- /* 22.12.2026: ישר למדפסת הדפים (a4-print.js), בעיצוב שחור-לבן; בלי תחנה – כמו קודם */if(!(window.A4P&&await A4P.go({name:shName(k),pdf:()=>shDoc(k,1),other:oth})))await oth()}catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}};
+ /* 22.12.2026: ישר למדפסת הדפים (a4-print.js), באותו עיצוב כמו בתצוגה (23.12.2026); בלי תחנה – כמו קודם */if(!(window.A4P&&await A4P.go({name:shName(k),pdf:()=>shDoc(k,1),other:oth})))await oth()}catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}};
 ACT.shPdf=async el=>{const k=el.dataset.k;toast('מכין PDF…');try{const pdf=await shDoc(k),C=shNat(),f=shFile(k);
  if(C&&C.Plugins.Filesystem&&C.Plugins.Share){const r=await C.Plugins.Filesystem.writeFile({path:f,data:shB64(pdf),directory:'CACHE'});try{await C.Plugins.Share.share({title:f,url:r.uri,dialogTitle:'שליחת ה-PDF'})}catch(e){if(!/cancel/i.test(String(e&&(e.message||e))))throw e}}else await saveFile(f,pdf,'application/pdf')}catch(e){toast('יצירת ה-PDF נכשלה: '+(e&&e.message||e))}}; // 22.11.2026: "PDF" = שליחה/שיתוף; "הורד" = שמירה במכשיר
 ACT.shDev=async el=>{const k=el.dataset.k;toast('מכין קובץ…');try{const pdf=await shDoc(k),C=shNat();if(C&&C.Plugins.SaveFile){await C.Plugins.SaveFile.save({filename:shFile(k),mime:'application/pdf',data:shB64(pdf)});toast('✓ נשמר במכשיר')}else await saveFile(shFile(k),pdf,'application/pdf')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}};
