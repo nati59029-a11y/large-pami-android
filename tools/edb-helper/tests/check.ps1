@@ -50,8 +50,48 @@ function Rejected($r) {
   try { Invoke-RestMethod "$base/status" -TimeoutSec 5 | Out-Null; return $true } catch { return $false }
 }
 $st = Invoke-RestMethod "$base/status?p=CL-E321" -TimeoutSec 5
-Check 'status v2 with label mode' ($st.v -eq 2 -and $st.lbl -eq $true) ($st | ConvertTo-Json -Compress)
+Check 'status v3 with label mode' ($st.v -eq 3 -and $st.lbl -eq $true) ($st | ConvertTo-Json -Compress)
 if ($havePrinter) { Check 'status finds the label printer by name part' ($st.chosen -eq $prn) $st.chosen }
+
+# printer reset (edb-helper-reset.ps1): install, refuse other printers, run, the print service is back, queue job survives
+$rs = Join-Path $root 'edb-helper-reset.ps1'
+$tok = $null; $err = $null
+[System.Management.Automation.Language.Parser]::ParseFile($rs, [ref]$tok, [ref]$err) | Out-Null
+Check 'reset: syntax' ($err.Count -eq 0) (($err | ForEach-Object { $_.Message }) -join '; ')
+$bad = [System.IO.File]::ReadAllBytes($rs) | Where-Object { $_ -gt 127 } | Select-Object -First 1
+Check 'reset: ascii only' ($null -eq $bad) 'non-ASCII byte found'
+$sam = 'Samsung M382x TEST'; $haveSam = $false
+try { Add-PrinterPort -Name (Join-Path $env:RUNNER_TEMP 'sam.prn') -ErrorAction Stop; Add-Printer -Name $sam -DriverName 'Generic / Text Only' -PortName (Join-Path $env:RUNNER_TEMP 'sam.prn') -ErrorAction Stop; $haveSam = $true } catch { Write-Host "NOTE no Samsung test printer: $($_.Exception.Message)" }
+if ($haveSam) {
+  $none = New-Object byte[] 0
+  $r = Post '/reset?p=M382' $none
+  Check 'reset: not installed -> no-task' ($r.j.err -eq 'no-task') ($r | ConvertTo-Json -Compress)
+  $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $rs -Install
+  Check 'reset: install' ($LASTEXITCODE -eq 0) "$o"
+  if ($havePrinter) { $r = Post '/reset?p=CL-E321' $none; Check 'reset: other printer -> refused' ($r.j.err -eq 'not-supported') ($r | ConvertTo-Json -Compress) }
+  $r = Post '/reset?p=' $none
+  Check 'reset: empty name -> 404' ($r.code -eq 404) $r.code
+  try { $x = Invoke-WebRequest "$base/reset?p=M382" -Method Post -UseBasicParsing -TimeoutSec 20; $c = [int]$x.StatusCode } catch { $c = [int]$_.Exception.Response.StatusCode }
+  Check 'reset: no origin -> 403' ($c -eq 403) $c
+  # a waiting job (paused printer) must still be in the queue after the reset
+  Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $sam } | Invoke-CimMethod -MethodName Pause | Out-Null
+  'waiting job' | Out-Printer -Name $sam; Start-Sleep 3
+  $before = @(Get-PrintJob -PrinterName $sam).Count
+  $pid0 = (Get-CimInstance Win32_Service -Filter "Name='Spooler'").ProcessId
+  $r = Post '/reset?p=M382' $none
+  Check 'reset: started' ($r.j.ok -eq $true) ($r | ConvertTo-Json -Compress)
+  $r = Post '/reset?p=M382' $none
+  Check 'reset: twice in a minute -> wait' ($r.j.err -eq 'wait') ($r | ConvertTo-Json -Compress)
+  $okS = $false; for ($i = 0; $i -lt 30 -and -not $okS; $i++) { Start-Sleep 1; $sv = Get-CimInstance Win32_Service -Filter "Name='Spooler'"; $okS = ($sv.State -eq 'Running' -and $sv.ProcessId -ne $pid0) }
+  Check 'reset: the print service was restarted' $okS ''
+  Start-Sleep 3
+  $after = @(Get-PrintJob -PrinterName $sam).Count
+  Check 'reset: the waiting job stayed in the queue' ($before -ge 1 -and $after -eq $before) "$before -> $after"
+  $st = Invoke-RestMethod "$base/status?p=M382" -TimeoutSec 10
+  Check 'reset: helper alive, reports rst' ($st.rst -eq $true -and $st.chosen -eq $sam) ($st | ConvertTo-Json -Compress)
+  $lg = Join-Path $env:ProgramFiles 'LargePamiPrinterReset\reset.log'; if (Test-Path $lg) { Get-Content $lg }
+  Get-PrintJob -PrinterName $sam | Remove-PrintJob; Remove-Printer -Name $sam
+}
 
 # a 50x25 mm label at 900 dpi (1773x885), 32bpp with alpha like the app's canvas, black bars
 Add-Type -AssemblyName System.Drawing

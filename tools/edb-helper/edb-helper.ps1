@@ -14,6 +14,8 @@
   Optional: -Port 17891 -Printer L130
 
   Endpoints:
+    POST /reset?p=<name part>      (v3, 23.12.2026) Samsung laser only: starts the scheduled task LargePamiPrinterReset
+         (edb-helper-reset.ps1) when Windows stays on "out of paper". Refused while another printer has a job (busy).
     GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port, lbl}   (v 2 / lbl true: label mode)
     POST /print?p=<name part>&s=<size1,size2,...>&name=<job name>
          body = the PNG files one after another (Content-Type: application/octet-stream), sizes in "s"
@@ -63,6 +65,10 @@ $Allowed = @(
 $Jobs = @{}                                  # helper job id -> state (in memory only)
 $WaitMax = [TimeSpan]::FromHours(2)          # max wait while the printer reports a problem (paper-out, jam...)
 $JobMax = [TimeSpan]::FromHours(3)           # max total time of one job
+$ResetTask = 'LargePamiPrinterReset'
+$ResetRx = 'samsung|M382|M402|ProXpress'     # the only printers /reset accepts
+$script:ResetAt = [DateTime]::MinValue       # last reset started
+$script:RstOk = $null; $script:RstT = [DateTime]::MinValue
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -87,6 +93,32 @@ function Log([string]$m) {
     if ((Test-Path $LogFile) -and ((Get-Item $LogFile).Length -gt 1MB)) { Remove-Item $LogFile -Force }
     Add-Content -Path $LogFile -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $m)
   } catch { }
+}
+
+# Is the reset task installed (cached for 5 minutes)
+function Has-Reset {
+  if ($null -eq $script:RstOk -or ((Get-Date) - $script:RstT).TotalMinutes -gt 5) {
+    $script:RstT = Get-Date
+    try { $x = Start-Process schtasks.exe -ArgumentList "/query /tn $ResetTask" -WindowStyle Hidden -Wait -PassThru; $script:RstOk = ($x.ExitCode -eq 0) } catch { $script:RstOk = $false }
+  }
+  return [bool]$script:RstOk
+}
+
+# '' = started, else the reason
+function Start-Reset([string]$name) {
+  if ($name -notmatch $ResetRx) { return 'not-supported' }
+  $script:RstOk = $null
+  if (-not (Has-Reset)) { return 'no-task' }
+  if (((Get-Date) - $script:ResetAt).TotalSeconds -lt 60) { return 'wait' }
+  # the print queue service serves all printers: never interrupt an edible sheet or labels
+  try {
+    $o = @(Get-CimInstance -ClassName Win32_PrintJob -ErrorAction Stop | Where-Object { ([string]$_.Name).IndexOf($name + ',', [StringComparison]::OrdinalIgnoreCase) -ne 0 })
+    if ($o.Count) { return 'busy' }
+  } catch { }
+  try { $x = Start-Process schtasks.exe -ArgumentList "/run /tn $ResetTask" -WindowStyle Hidden -Wait -PassThru; if ($x.ExitCode -ne 0) { return 'failed' } } catch { return 'failed' }
+  $script:ResetAt = Get-Date
+  Log "printer reset started for '$name'"
+  return ''
 }
 
 function Get-Printers { @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ }) }
@@ -453,6 +485,8 @@ function Update-Job($j) {
   try { $pj = @(Get-CimInstance -ClassName Win32_PrintJob -Filter "Document='$($j.doc)'" -ErrorAction Stop) | Select-Object -First 1 }
   catch { $j.raw = 'WMI: ' + $_.Exception.Message; return }   # cannot read the queue now: keep the last state, try again
   if (-not $pj) {
+    # while the queue service restarts, a waiting job is missing for a moment: not done yet
+    if (($now - $script:ResetAt).TotalSeconds -lt 30 -and $j.printer -match $ResetRx) { return }
     if ($j.mask -band 260) { Set-JobEnd $j 'err' 'cancelled' } else { Set-JobEnd $j 'done' 'done' }   # 4 Deleting / 256 Deleted
     return
   }
@@ -582,7 +616,18 @@ function Handle($client) {
   if ($method -eq 'GET' -and $path -eq '/status') {
     $want = if ($Q.ContainsKey('p') -and $Q['p']) { $Q['p'] } else { $Printer }
     $ch = Find-Printer $want
-    Send-Resp $stream 200 @{ ok = $true; v = 2; lbl = $true; printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
+    Send-Resp $stream 200 @{ ok = $true; v = 3; lbl = $true; rst = (Has-Reset); printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
+    return
+  }
+
+  if ($method -eq 'POST' -and $path -eq '/reset') {
+    if (-not $okOrigin) { Send-Resp $stream 403 @{ ok = $false; err = 'origin' } $null $false; return }
+    $cl = [string]$H['content-length']
+    if ($H.ContainsKey('transfer-encoding') -or ($cl -and $cl -ne '0')) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+    $name = $null; if (-not [string]::IsNullOrWhiteSpace([string]$Q['p'])) { $name = Find-Printer ([string]$Q['p']) }
+    if (-not $name) { Send-Resp $stream 404 @{ ok = $false; err = 'no-printer' } $ao $false; return }
+    $why = Start-Reset $name
+    if ($why) { Send-Resp $stream 200 @{ ok = $false; err = $why } $ao $false } else { Send-Resp $stream 200 @{ ok = $true } $ao $false }
     return
   }
 
@@ -665,7 +710,7 @@ function Handle($client) {
     return
   }
 
-  if ($path -eq '/status' -or $path -eq '/print' -or $path.StartsWith('/job/')) { Send-Resp $stream 405 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+  if ($path -eq '/status' -or $path -eq '/print' -or $path -eq '/reset' -or $path.StartsWith('/job/')) { Send-Resp $stream 405 @{ ok = $false; err = 'bad-request' } $ao $false; return }
   Send-Resp $stream 404 @{ ok = $false; err = 'bad-request' } $ao $false
 }
 

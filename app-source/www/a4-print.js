@@ -125,14 +125,22 @@ const mineW=L=>{try{localStorage.setItem(mk1(),JSON.stringify(L.slice(-20)))}cat
 const mineUp=(id,o)=>{const L=mine(),x=L.find(y=>y.id===id);if(x)Object.assign(x,o);else L.push(Object.assign({id,t:Date.now()},o));mineW(L);bn()};
 const OTH=new Map(); // id → הדפסה במדפסת אחרת (הדרך הרגילה), כל עוד הקובץ בזיכרון
 const fin=s=>s==='done'||s==='err';
-const HOW={'paper-out':'להכניס נייר A4 למגש. ההדפסה תמשיך לבד.',jam:'לפתוח את המדפסת, להוציא את הדף התקוע ולסגור. ההדפסה תמשיך לבד.',door:'לסגור את המכסה. ההדפסה תמשיך לבד.',ink:'להחליף טונר.',offline:'להדליק את המדפסת ולבדוק את כבל ה-USB.',paused:'בתור ההדפסה של Windows ללחוץ "המשך".',error:'לבדוק מה כתוב במסך של המדפסת.'};
+const HOW={'paper-out':'להכניס נייר A4 למגש. אם ההדפסה לא ממשיכה לבד – ללחוץ "מילאתי נייר".',jam:'לפתוח את המדפסת, להוציא את הדף התקוע ולסגור. ההדפסה תמשיך לבד.',door:'לסגור את המכסה. ההדפסה תמשיך לבד.',ink:'להחליף טונר.',offline:'להדליק את המדפסת ולבדוק את כבל ה-USB.',paused:'בתור ההדפסה של Windows ללחוץ "המשך".',error:'לבדוק מה כתוב במסך של המדפסת.'};
 const TT={'paper-out':'חסר נייר במדפסת','jam':'נייר תקוע במדפסת',door:'מכסה המדפסת פתוח',ink:'נגמר הטונר במדפסת',offline:'המדפסת כבויה או מנותקת',paused:'ההדפסה מושהית במחשב',error:'תקלה במדפסת'};
+/* 23.12.2026: Windows נתקע על "חסר נייר" גם אחרי שמילאו. "מילאתי נייר – המשך": העוזר במחשב מאפס את החיבור למדפסת (edb-helper v3, /reset).
+   מהטאבלט: מסמך a4q קטן בשם KICK (בלי קובץ, בלי שינוי בחוקים) שהתחנה קולטת בזמן שהיא ממתינה. התחנה גם מנסה פעם אחת לבד אחרי 3 דקות */
+const KICK='__paper',KC=['paper-out','offline','error','jam','door'];
+const kickB=(c,a)=>KC.includes(c)?`<button class="btn grow" data-a="${a}">${c==='paper-out'?'מילאתי נייר – המשך':'טיפלתי – המשך'}</button>`:'';
+let KT=0;
+ACT.a4Kick=async el=>{if(Date.now()-KT<15000)return toast('כבר נשלח למחשב. ממתינים…');KT=Date.now();const id=rid();
+ try{await fsx('/a4q?documentId='+id,{method:'POST',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),st:'up',n:1,nm:KICK,fit:false})})});await patch(id,{st:'new'});toast('נשלח למחשב. ההדפסה אמורה להמשיך תוך כדקה')}catch(e){KT=0;return toast('לא נשלח: '+em(e))}
+ const del=async n=>{try{await fsx('/a4q/'+id,{method:'DELETE'})}catch(e){if(n)setTimeout(()=>del(n-1),60000)}};setTimeout(()=>del(5),60000)};
 function view(x){const c=String(x.code||'');if(x.st==='done')return['#2fae5b','הודפס בהצלחה',''];if(x.st==='err')return['#e0483e',c==='canceled'?'ההדפסה בוטלה':'ההדפסה נכשלה',c==='canceled'?'':x.msg||''];
- if(x.st==='taken'&&TT[c])return['#e6a21a',TT[c],HOW[c]];return['var(--acc)',x.st==='up'?'שולח למדפסת…':x.st==='new'?'ממתין למחשב של המדפסת':'מדפיס…',x.st==='taken'?x.msg||'':'']}
+ if(x.st==='taken'&&TT[c])return['#e6a21a',TT[c],x.msg&&x.msg!==TT[c]?x.msg:HOW[c]];return['var(--acc)',x.st==='up'?'שולח למדפסת…':x.st==='new'?'ממתין למחשב של המדפסת':'מדפיס…',x.st==='taken'?x.msg||'':'']}
 let ARM='';
 function bn(){const L=mine().sort((a,b)=>b.t-a.t),x=L.find(y=>!fin(y.st))||L[0],B=E()&&E().box;if(!B)return;if(!x||!inBiz()){B('a4Bn','');return}
  const [c,t,d]=view(x),n=L.length-1;
- B('a4Bn',`<div style="border-inline-start:6px solid ${c};padding-inline-start:12px"><div class="note" style="overflow-wrap:anywhere">הדפסה · <bdi>${esc(x.nm||'')}</bdi></div><div style="font-size:1.2rem;font-weight:800;color:${c}">${esc(t)}</div>${d?`<div>${esc(d)}</div>`:''}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${fin(x.st)?`<button class="btn grow" data-a="a4Ack" data-v="${esc(x.id)}">אישור</button>`:`<button class="btn r grow" data-a="a4Cx" data-v="${esc(x.id)}">${ARM===x.id?'לחצו שוב לביטול':'ביטול הדפסה'}</button>`}${OTH.has(x.id)&&x.st!=='done'&&x.st!=='taken'?`<button class="btn g" data-a="a4Oth" data-v="${esc(x.id)}">מדפסת אחרת</button>`:''}${n>0?`<span class="note" style="align-self:center">ועוד ${n}</span>`:''}</div></div>`,
+ B('a4Bn',`<div style="border-inline-start:6px solid ${c};padding-inline-start:12px"><div class="note" style="overflow-wrap:anywhere">הדפסה · <bdi>${esc(x.nm||'')}</bdi></div><div style="font-size:1.2rem;font-weight:800;color:${c}">${esc(t)}</div>${d?`<div>${esc(d)}</div>`:''}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${x.st==='taken'?kickB(String(x.code||''),'a4Kick'):''}${fin(x.st)?`<button class="btn grow" data-a="a4Ack" data-v="${esc(x.id)}">אישור</button>`:`<button class="btn r grow" data-a="a4Cx" data-v="${esc(x.id)}">${ARM===x.id?'לחצו שוב לביטול':'ביטול הדפסה'}</button>`}${OTH.has(x.id)&&x.st!=='done'&&x.st!=='taken'?`<button class="btn g" data-a="a4Oth" data-v="${esc(x.id)}">מדפסת אחרת</button>`:''}${n>0?`<span class="note" style="align-self:center">ועוד ${n}</span>`:''}</div></div>`,
   'top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:min(520px,94vw);')}
 const drop=id=>{OTH.delete(id);mineW(mine().filter(y=>y.id!==id));bn()};
 ACT.a4Ack=async el=>{const id=el.dataset.v,x=mine().find(y=>y.id===id);drop(id);try{if(x&&x.up1)await patch(id,{st:'err',msg:'השליחה נקטעה'});await fsx('/a4q/'+id,{method:'DELETE'})}catch(e){}};
@@ -247,27 +255,38 @@ ACT.a4Test=async()=>{const {c,g}=page(8);g.fillStyle='#000';g.textAlign='center'
 async function beat(force){if(!stOk())return;const c=cfg(),sig=c.on+'|'+W.hp+'|'+W.pr;if(!force&&sig===W.sig&&Date.now()-W.hb<120000)return;
  const f={by:SY.uid,at:Date.now(),on:c.on,hp:W.hp===true&&!!W.pr,pr:String(W.pr||'').slice(0,80)};try{await fsx('/a4s/main',{method:'PATCH',body:JSON.stringify({fields:fld(f)})});W.sig=sig;W.hb=Date.now();SN={t:Date.now(),v:f,b:String(SY.bizId||'')};redraw()}catch(e){}}
 const kick=ms=>{clearTimeout(W.t);W.t=setTimeout(tick,ms||0)};
-function ov(nm,code){const B=E()&&E().box;if(!B)return;B('a4Ov',code?`<div style="border-inline-start:6px solid #e6a21a;padding-inline-start:12px"><div>מדפסת הדפים · <bdi>${esc(nm)}</bdi></div><div style="font-size:1.5rem;font-weight:800;color:#e6a21a">${esc(TT[code]||TT.error)}</div><div style="font-size:1.15rem">${esc(HOW[code]||HOW.error)}</div></div>`:'','top:auto;bottom:12px;width:min(560px,94vw);border:4px solid #e6a21a;')}
+function ov(nm,code,msg){const B=E()&&E().box;if(!B)return;B('a4Ov',code?`<div style="border-inline-start:6px solid #e6a21a;padding-inline-start:12px"><div>מדפסת הדפים · <bdi>${esc(nm)}</bdi></div><div style="font-size:1.5rem;font-weight:800;color:#e6a21a">${esc(TT[code]||TT.error)}</div><div style="font-size:1.15rem">${esc(msg&&msg!==TT[code]?msg:HOW[code]||HOW.error)}</div>${KC.includes(code)?`<div style="display:flex;margin-top:8px">${kickB(code,'a4KickL')}</div>`:''}</div>`:'','top:auto;bottom:12px;width:min(560px,94vw);border:4px solid #e6a21a;')}
+let KL=0;ACT.a4KickL=()=>{KL=1;toast('מאפס את החיבור למדפסת…')};
+// בקשות "מילאתי נייר" מהטאבלטים: נתפסות ונסגרות. true – הייתה בקשה חדשה (עד 5 דקות)
+async function kicks(){let hit=false;try{const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'a4q'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:20}})});
+  for(const x of(r||[]).filter(x=>x&&x.document)){const d=dec(x.document);if(d.nm!==KICK)continue;if(await kickEnd(x.document,d)&&Date.now()-(+d.at||0)<300000)hit=true}}catch(e){}return hit}
+async function kickEnd(doc,d){try{await patch(d.id,{st:'taken',tk:SY.uid},'&currentDocument.updateTime='+encodeURIComponent(doc.updateTime));await patch(d.id,{st:'done',code:'done'});return true}catch(e){return false}}
+// איפוס דרך העוזר. מחזיר הודעה להצגה
+async function reset(H){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),20000);let j=null;try{const r=await fetch('http://127.0.0.1:'+H.port+'/reset?p='+encodeURIComponent(H.name),{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',signal:ac.signal});j=await r.json()}catch(e){}finally{clearTimeout(t)}
+ if(j&&j.ok)return'מאפס את החיבור למדפסת…';const e=j&&j.err;return e==='wait'?'האיפוס כבר בוצע. לחכות דקה':e==='busy'?'מדפסת אחרת במחשב עובדת עכשיו. לנסות שוב בעוד דקה':'צריך לכבות את המדפסת, לחכות 10 שניות ולהדליק'}
 async function pagePng(doc,i,fit){const p=await doc.getPage(i),v1=p.getViewport({scale:1}),q=place(v1.width,v1.height,fit),k=DPI/MM,v=p.getViewport({scale:(q.rot?q.h/v1.width:q.w/v1.width)*k,rotation:(p.rotate+(q.rot?270:0))%360});
  const c=document.createElement('canvas');c.width=Math.round(PW*k);c.height=Math.round(PH*k);const g=c.getContext('2d',{alpha:false});g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
  await p.render({canvasContext:g,viewport:v,transform:[1,0,0,1,q.x*k,q.y*k],intent:'print'}).promise;const b=await new Promise(r=>c.toBlob(r,'image/png'));c.width=c.height=0;p.cleanup();if(!b)throw new Error('העמוד לא נוצר');return b}
 async function one(d){const j=dec(d.document),id=j.id,X=E(),H=hc();
+ if(j.nm===KICK){await kickEnd(d.document,j);return}
  try{await patch(id,{st:'taken',tk:SY.uid,msg:'מכין…'},'&currentDocument.updateTime='+encodeURIComponent(d.document.updateTime))}catch(e){return}
  if(Date.now()-(+j.at||0)>DAY){try{await patch(id,{st:'err',msg:'לא הודפס תוך 24 שעות'})}catch(e){}stDel(id);return} // אחרי התפיסה – כך מותר בחוקים
  try{localStorage.setItem(CUR,id)}catch(e){}
  let doc=null,last='',ck=0,cx=false;const Q=[],bl=new Map();let ok=0;
- const rep=async(code,msg)=>{const s=code+'|'+msg;if(s===last)return;last=s;ov(j.nm,TT[code]?code:'');try{await patch(id,{code,msg:msg.slice(0,200),ts:Date.now()})}catch(e){}};
+ const rep=async(code,msg)=>{const s=code+'|'+msg;if(s===last)return;last=s;ov(j.nm,TT[code]?code:'',msg);try{await patch(id,{code,msg:msg.slice(0,200),ts:Date.now()})}catch(e){}};
  const isCx=async()=>{if(cx)return true;if(Date.now()-ck<9000)return false;ck=Date.now();try{const y=dec(await fsx('/a4q/'+id));if(y.st==='err'&&y.code==='canceled')cx=true}catch(e){if(e&&e.code===404)cx=true}return cx};
  const end=async(st,code,msg)=>{for(const h of Q.splice(0))await X.hCancel(H,h);ov('','');if(code!=='canceled'){for(let a=0;a<5;a++){try{await patch(id,{st,code,msg:String(msg).slice(0,200),ts:Date.now()});break}catch(e){if(!e||!e.offline)break;await sleep(4000)}}}stDel(id);try{localStorage.removeItem(CUR)}catch(e){}};
  try{const r=await fetch(stUrl(id)+'?alt=media',{headers:{Authorization:'Firebase '+await tok()},cache:'no-store'});if(!r.ok)throw new Error('הקובץ לא ירד מהענן ('+r.status+')');
   doc=await openPdf(new Uint8Array(await r.arrayBuffer()));const N=doc.numPages,C=Math.max(1,Math.min(20,+j.n||1)),Tt=N*C;if(N>MAXP)throw new Error('יותר מדי עמודים');
-  let fails=0;
+  let fails=0,wc='',w0=0,auto=0,note='',nt=0,kt=0;KL=0;
   // עוקב אחרי הדף הראשון בתור; max – כמה דפים יכולים לחכות בתור של Windows
   const drain=async max=>{while(Q.length>max){if(await isCx())return;const s=await X.hJob(H,Q[0]);beat();
-    if(!s.ok){if(s.st===404||++fails>=20)throw new Error('עוזר ההדפסה הפסיק לענות (הודפסו '+ok+' מתוך '+Tt+')');await sleep(3000);continue}fails=0;
+    if(!s.ok){if(s.st===404||++fails>=20)throw new Error('עוזר ההדפסה הפסיק לענות (הודפסו '+ok+' מתוך '+Tt+')');await sleep(3000);continue}fails=0;if(s.j.state!=='waiting'){wc='';note=''}
     if(s.j.state==='done'){Q.shift();ok++;await rep('printing','הודפסו '+ok+' מתוך '+Tt);continue}
     if(s.j.state==='err'){Q.shift();throw new Error((s.j.code==='cancelled'?'ההדפסה בוטלה במחשב':s.j.code==='timeout'?'המדפסת לא הדפיסה במשך שעתיים':'המחשב לא הצליח להדפיס')+' (הודפסו '+ok+' מתוך '+Tt+')')}
-    if(s.j.state==='waiting')await rep(TT[s.j.code]?s.j.code:'error',TT[s.j.code]||TT.error);else if(TT[last.split('|')[0]])await rep('printing','הודפסו '+ok+' מתוך '+Tt);
+    if(s.j.state==='waiting'){const c=TT[s.j.code]?s.j.code:'error',now=Date.now();if(c!==wc){wc=c;w0=now}
+     let k=KL;KL=0;if(!k&&KC.includes(c)&&now-kt>6000){kt=now;k=await kicks()}if(!k&&c==='paper-out'&&!auto&&now-w0>180000)k=auto=1;
+     if(k&&KC.includes(c)){note=await reset(H);nt=Date.now();fails=0}else if(note&&now-nt>45000)note='';await rep(c,note||TT[c])}else if(TT[last.split('|')[0]])await rep('printing','הודפסו '+ok+' מתוך '+Tt);
     await sleep(2000)}};
   for(let c=0;c<C;c++)for(let i=1;i<=N;i++){await drain(4);if(await isCx())return end('err','canceled','');
    let b=bl.get(i);if(!b){b=await pagePng(doc,i,j.fit===true);if(C>1&&N<=20)bl.set(i,b)}
