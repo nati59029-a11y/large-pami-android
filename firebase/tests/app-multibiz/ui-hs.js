@@ -92,7 +92,7 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   const q1 = LOG.filter((l) => l.coll === 'hsr');
   // מ-27.11.2026 (hsA): הממתינים לאישור נטענים יחד עם הפתוחים – שתי שאילתות על hsr: st == open (עד 500) ו-st == pend (עד 300), בלי שאילתה נוספת
   const qv = (l) => [l.body.structuredQuery.where.fieldFilter.value.stringValue, l.body.structuredQuery.limit].join(':');
-  check('1א המונה – שתי שאילתות בלבד על hsr: st == open עם limit ‏≤ 500 ו-st == pend עם limit ‏≤ 300', q1.length === 2 && q1.map(qv).sort().join() === 'open:500,pend:300', q1.map(qv));
+  check('1א המונה – שתי שאילתות בלבד על hsr: st == open עם limit ‏≤ 1500 ו-st == pend עם limit ‏≤ 500', q1.length === 2 && q1.map(qv).sort().join() === 'open:1500,pend:500', q1.map(qv));
   await mp.click('#sheet .tile[data-v=hs]'); await waitFor(() => mp.evaluate(() => document.querySelectorAll('.hs-it').length === 2));
   let mt = await mainT(mp);
   check('2 רשימה: 2 פתוחים, תווית "כללי – מופיע לכל הספקים", מי הוסיף ומתי, כמות', /קוטג 5%/.test(mt) && /שקיות גדולות/.test(mt) && /כללי – מופיע לכל הספקים/.test(mt) && /נוסף ע"י w1/.test(mt) && /כמות 4/.test(mt) && !/במבה/.test(mt), mt.slice(0, 300));

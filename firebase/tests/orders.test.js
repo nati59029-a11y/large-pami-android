@@ -386,8 +386,12 @@ describe('מלאי', () => {
     const L = (await coll(`b/${A}/stockLog`)).filter((x) => x.prod === pid && x.br === 'br1');
     assert.equal(Math.round(L.reduce((s, x) => s + x.delta, 0) * 1000) / 1000, 0);
   });
-  it('תיקון כמות / עריכת מוצר / עלות – מנהל בלבד; עובד סניף 2 לא משנה מלאי סניף 1; עובד לא קורא עלות', async () => {
-    assert.equal((await call('stockSet', E1, { reqId: rid(), pid: 'pA', br: 'br1', qty: 7 })).reason, 'manager-only');
+  it('תיקון כמות – גם עובד בסניף שלו (23.12.2026), שלילי – מנהל בלבד; עריכת מוצר / עלות; עובד סניף 2 לא משנה מלאי סניף 1; עובד לא קורא עלות', async () => {
+    assert.equal((await call('stockSet', E1, { reqId: rid(), pid: 'pA', br: 'br1', qty: 6 })).status, 'OK');
+    const sl = (await coll(`b/${A}/stockLog`)).filter((x) => x.prod === 'pA' && x.why === 'set'); assert.equal(sl.length, 1); assert.equal(sl[0].by, E1, 'נרשם מי הזין'); assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 6);
+    assert.equal((await call('stockSet', E1, { reqId: rid(), pid: 'pA', br: 'br1', qty: -1 })).reason, 'manager-only');
+    assert.equal((await call('stockSet', E2, { reqId: rid(), pid: 'pA', br: 'br1', qty: 3 })).reason, 'foreign-br');
+    assert.equal((await call('stockSet', NOORD, { reqId: rid(), pid: 'pA', br: 'br1', qty: 3 })).reason, 'no-perm');
     assert.equal((await call('stockSet', MGR, { reqId: rid(), pid: 'pA', br: 'br1', qty: 7 })).status, 'OK');
     // 18:56: עובד עם ord עורך שם/מחיר – נרשם ביומן; עובד בלי ord – לא; 00:13: גם עלות
     assert.equal((await call('saveProduct', E1, { id: 'pA', name: 'עוגה גדולה', price: 11 })).status, 'OK');
@@ -398,6 +402,16 @@ describe('מלאי', () => {
     assert.equal((await call('saveProduct', E1, { id: 'pA', name: 'עוגה גדולה', price: 11, cost: 2 })).status, 'OK');
     assert.equal((await get(`b/${A}/prod/pA/p/cost`)).cost, 2);
     assert.equal((await call('saveProduct', NOORD, { id: 'pA', name: 'x', price: 1, cost: 1 })).reason, 'no-perm');
+    // 23.12.2026: אוסף ספקים (alts)
+    const al = (alts, u) => call('saveProduct', u || E1, { id: 'pA', name: 'עוגה גדולה', price: 11, alts });
+    assert.equal((await al([{ sup: ' שטראוס ', n: 'עוגת שוקו', bc: '7290001' }, { sup: 'אסם' }])).status, 'OK');
+    assert.deepEqual((await get(`b/${A}/prod/pA`)).alts, [{ sup: 'שטראוס', n: 'עוגת שוקו', bc: '7290001' }, { sup: 'אסם' }]);
+    assert.equal((await call('saveProduct', E1, { id: 'pA', name: 'עוגה גדולה', price: 11 })).status, 'OK');
+    assert.equal((await get(`b/${A}/prod/pA`)).alts.length, 2, 'שמירה בלי alts לא מוחקת');
+    assert.equal((await al([{ n: 'בלי ספק' }])).reason, 'bad-alts'); assert.equal((await al('x')).reason, 'bad-alts');
+    assert.equal((await al(Array(10).fill({ sup: 'א' }))).reason, 'bad-alts'); assert.equal((await al([{ sup: 'א', bc: 'א' }])).reason, 'bad-barcode');
+    assert.equal((await al([], NOORD)).reason, 'no-perm');
+    assert.equal((await al([])).status, 'OK'); assert.equal((await get(`b/${A}/prod/pA`)).alts, undefined, 'ריק = מחיקה');
     assert.equal((await call('stockIn', E2, { reqId: rid(), br: 'br1', lines: [{ pid: 'pA', qty: 1 }] })).reason, 'foreign-br');
     await assertSucceeds(db(E1).doc(`b/${A}/prod/pA/p/cost`).get());
     await assertFails(db(NOORD).doc(`b/${A}/prod/pA/p/cost`).get());

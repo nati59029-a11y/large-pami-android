@@ -344,3 +344,24 @@ describe('חוסרים – אישור מנהל (27.11.2026)', () => {
     assert.equal(J(C.picks('חלב סויה טבעי', { prev: C.prevIndex(items, PM, '') }, PM))[0].n, 'חלב סויה');
   });
 });
+
+// 23.12.2026: דחיפות (ur), שם אצל ספק (sx) ואוסף ספקים (prod.alts)
+describe('מעבר על המוצרים – דחיפות ואוסף ספקים', () => {
+  const idOf = (n) => ({ 'תנובה': 's1', 'שטראוס': 's2' }[n] || C.nameId(n));
+  it('bundle: ספק ראשי + אוסף, בלי כפילות; sx רק כשהשם שונה; מוצר בלי ספק – ריק', () => {
+    const b = C.bundle({ name: 'קוטג', sup: 'תנובה', alts: [{ sup: 'שטראוס', n: 'קוטג׳ סקי', bc: '7291' }, { sup: 'תנובה' }, { sup: 'חדש' }, null] }, idOf);
+    assert.deepEqual(J(b), { sups: [{ id: 's1', name: 'תנובה' }, { id: 's2', name: 'שטראוס' }, { id: C.nameId('חדש'), name: 'חדש' }], sx: { s2: 'קוטג׳ סקי (ברקוד 7291)' } });
+    assert.deepEqual(J(C.bundle({ name: 'א' }, idOf)), { sups: [], sx: {} });
+    assert.equal(C.bundle({ name: 'א', alts: [...Array(15)].map((_, i) => ({ sup: 'ס' + i })) }, idOf).sups.length, 10);
+  });
+  it('build: ur ו-sx נשמרים; sx רק לספקים שנבחרו; ur לא מוכר נזרק', () => {
+    const r = C.build({ n: 'קוטג', why: 'store', sups: [{ id: 's1', name: 'תנובה' }], ur: 'week', sx: { s1: 'אחר', s9: 'זר' } }, PM);
+    assert.equal(r.d.ur, 'week'); assert.deepEqual(J(r.d.sx), { s1: 'אחר' });
+    const g = C.build({ n: 'קוטג', why: 'store', ur: 'x', sx: { s1: 'א' } }, PM).d; assert.ok(!('ur' in g) && !('sx' in g));
+  });
+  it('הודעה לספק: כל ספק מקבל את השם שלו, והלא דחופים בסוף', () => {
+    const L = [it_('a', { n: 'חלב', ur: 'week', sups: ['s1', 's2'], supN: ['תנובה', 'שטראוס'] }), it_('b', { n: 'קוטג', ur: 'shelf', q: 3, sups: ['s1', 's2'], supN: ['תנובה', 'שטראוס'], sx: { s2: 'סקי' } })];
+    const t = (id) => C.waText({ id, name: '', L: C.forSup(L, id), O: [] }, '');
+    assert.match(t('s1'), /• קוטג – כמות 3\n• חלב \(לשבוע הקרוב, לא דחוף\)/); assert.match(t('s2'), /• סקי – כמות 3\n/); assert.doesNotMatch(t('s2'), /קוטג/);
+  });
+});

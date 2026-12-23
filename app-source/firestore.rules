@@ -66,11 +66,12 @@ service cloud.firestore {
         && v.get('supN', []) is list && v.get('supN', []).size() <= 10 && v.get('gen', false) is bool && v.get('q', 1) is number && v.get('why', 'store') in ['store', 'order', 'both'];
     }
     // 28.11.2026: פונקציות החוסרים (hsr) משותפות לשורש ולעסק – הקטנת הקוד המהודר (מגבלת 256KB). px = קידומת הנתיב של pinv.
-    function sOk(a, b, i) { return a.size() <= i || (a[i] is string && a[i].matches('^[A-Za-z0-9_-]{1,80}$') && b[i] is string && b[i].size() <= 60); }
+    // 23.12.2026: כל המזהים והשמות נבדקים בבת אחת (היה: 10 בדיקות נפרדות – מגבלת 1000 ביטויים). hasOnly על החלקים מוודא שכל איבר הוא טקסט בלי מפריד
+    function sidsOk(a) { return a.size() == 0 || (a.join('|').matches('^[A-Za-z0-9_-]{1,80}([|][A-Za-z0-9_-]{1,80})*$') && a.hasOnly(a.join('|').split('[|]'))); }
+    function snmOk(b) { return b.join('\n').matches('^[^\n]{0,60}(\n[^\n]{0,60})*$') && b.hasOnly(b.join('\n').split('\n').concat([''])); }
     function supsOk(d) {
-      return (request.method == 'update' && d.sups == resource.data.sups && d.supN == resource.data.supN) || (d.sups is list && d.supN is list && d.sups.size() <= 10 && d.supN.size() == d.sups.size()
-        && sOk(d.sups, d.supN, 0) && sOk(d.sups, d.supN, 1) && sOk(d.sups, d.supN, 2) && sOk(d.sups, d.supN, 3) && sOk(d.sups, d.supN, 4)
-        && sOk(d.sups, d.supN, 5) && sOk(d.sups, d.supN, 6) && sOk(d.sups, d.supN, 7) && sOk(d.sups, d.supN, 8) && sOk(d.sups, d.supN, 9));
+      return (request.method == 'update' && d.sups == resource.data.sups && d.supN == resource.data.supN)
+        || (d.sups is list && d.supN is list && d.sups.size() <= 10 && d.supN.size() == d.sups.size() && sidsOk(d.sups) && snmOk(d.supN));
     }
     // היסטוריה (h): לא נשלחת ביצירה. בעדכון – או שלא השתנתה (וגם st לא השתנה), או שנוספה רשומה אחת בדיוק בסוף, והקודמות זהות
     function hInv(e, px) {
@@ -116,10 +117,15 @@ service cloud.firestore {
       return p is map && p.keys().hasOnly(['id', 'bc', 'sku']) && p.get('id', '') is string && p.get('id', '').size() <= 80
         && p.get('bc', '') is string && p.get('bc', '').size() <= 80 && p.get('sku', '') is string && p.get('sku', '').size() <= 80;
     }
+    // 23.12.2026 (מעבר על המוצרים): ur – דחיפות (shelf חסר במדף / week צריך לשבוע הקרוב); sx – { מזהה ספק: שם המוצר אצלו }
+    function urOk(d) {
+      return d.get('ur', 'week') in ['shelf', 'week'] && d.get('sx', {}) is map && d.get('sx', {}).size() <= 10 && d.get('sx', {}).values().join('').size() <= 2000;
+    }
     function itOk(d) {
       let k = d.keys();
       return k.hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
-        && k.hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr'])
+        && k.hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr', 'ur', 'sx'])
+        && (!k.hasAny(['ur', 'sx']) || urOk(d))
         && d.n is string && d.n.size() > 0 && d.n.size() <= 80
         && d.nk is string && d.nk.size() <= 200
         && d.gen is bool

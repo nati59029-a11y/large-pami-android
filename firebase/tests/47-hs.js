@@ -94,6 +94,19 @@ for (const E of ENVS) {
       await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { bc: '7', x: 1 } })), 'pr עם שדה זר');
       await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { bc: 'x'.repeat(81) } })), 'ברקוד ארוך');
       await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { id: 5 } })), 'מזהה לא מחרוזת');
+      // 23.12.2026: דחיפות (ur) ושם המוצר אצל כל ספק (sx)
+      const ten = (t) => Object.fromEntries([...Array(10)].map((_, i) => ['s' + i, t]));
+      await assertSucceeds(e.doc(N()).set(item(E.e1, { st: 'pend', ur: 'shelf' })));
+      await assertSucceeds(e.doc(N()).set(item(E.e1, { st: 'pend', ur: 'week', sups: Object.keys(ten('')), supN: Object.values(ten('ספק')), sx: ten('א'.repeat(150)), pr: { id: 'P1', bc: '7', sku: 'a' }, q: 2 })), 'המקרה הכבד: 10 ספקים עם שמות');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', ur: 'now' })), 'דחיפות לא מוכרת');
+      for (const bad of [5, true, null, { a: 1 }, 'א', '', 'a|b', 'a\nb']) await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', sups: [bad], supN: ['x'] })), 'מזהה ספק לא תקין');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', sups: ['a', 'b', 5], supN: ['x', 'x', 'x'] })), 'מזהה לא תקין במקום השלישי');
+      for (const bad of [5, null, { a: 1 }, 'x'.repeat(61), 'א\nב']) await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', sups: ['a', 'b'], supN: ['x', bad] })), 'שם ספק לא תקין');
+      for (const n of [[''], ['x', ''], ['', ''], ['א|ב', 'x']]) await assertSucceeds(e.doc(N()).set(item(E.e1, { st: 'pend', sups: ['a', 'b'].slice(0, n.length), supN: n })), 'שם ריק / עם קו – מותר כמו קודם');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', sx: 'x' })), 'sx לא מפה');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', sx: Object.assign(ten('א'), { s10: 'א' }) })), '11 ספקים');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', sx: ten('א'.repeat(250)) })), 'sx ארוך מדי');
+      await assertSucceeds(e.doc(R('hsr/h1')).update(upd(E.e1, { ur: 'week' })), 'עובד משנה דחיפות לחוסר פתוח');
       await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: 'P1' })), 'pr לא מפה');
       await assertFails(e.doc(N()).set(item(E.e1, { np: 2 })));
       await assertFails(e.doc(N()).set(item(E.e1, { ub: E.e1, ut: Date.now() })), 'ub רק בעדכון');
@@ -301,6 +314,9 @@ for (const E of ENVS) {
         await setP();
         const fix = { n: 'חלב 3% 1 ליטר', sups: ['s1', 's2'], supN: ['תנובה', 'טרה'], q: 6 };
         await assertSucceeds(mv(E.mgr, 'open', 'ok', fix), 'אישור + תיקון בכתיבה אחת (בלי or)');
+        await setP();
+        const T10 = [...Array(10)].map((_, i) => 't' + i);
+        await assertSucceeds(ed(E.hsa, { ur: 'week', sups: T10, supN: T10, sx: Object.fromEntries(T10.map((x) => [x, 'חלב אצל ' + x])), gen: false }), '10 ספקים מאוסף – מאשר מתקן ממתין (המקרה הכבד)');
         await setP();
         await assertFails(mv(E.mgr, 'open', 'ok', Object.assign({ or: OR }, fix)), 'or יחד עם תיקון – בשתי כתיבות');
         await assertFails(mv(E.mgr, 'open', 'ok', { or: Object.assign({}, OR, { n: 'א'.repeat(81) }) }), 'or: שם ארוך');

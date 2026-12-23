@@ -8,6 +8,9 @@
 'use strict';
 const WHY = ['store', 'order', 'both'];
 const WHY_L = { store: 'לחנות', order: 'להזמנה', both: 'לחנות ולהזמנה' };
+// 23.12.2026: ur – דחיפות (רשות): shelf 'חסר במדף' | week 'צריך לשבוע הקרוב' (לא דחוף). sx (רשות) – { מזהה ספק: שם המוצר אצלו }, מאוסף הספקים של המוצר (prod.alts)
+const UR = ['shelf', 'week'];
+const UR_L = { shelf: 'חסר במדף', week: 'צריך לשבוע הקרוב · לא דחוף' };
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MAXN = 80, MAXS = 10, MAXH = 30, MAXQ = 100000;
 const clean = (v, m) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, m || 1000);
@@ -53,6 +56,8 @@ function build(x, PM) {
   const o = x.ord && typeof x.ord === 'object' ? x.ord : null;
   if (o && typeof o.id === 'string' && ID.test(o.id)) d.ord = { id: o.id, no: Number.isInteger(+o.no) ? +o.no : 0 };
   const pr = prOf(x.pr); if (pr) d.pr = pr;
+  if (UR.includes(x.ur)) d.ur = x.ur;
+  if (!gen && x.sx && typeof x.sx === 'object') { const sx = {}; ids.forEach((id) => { const t = clean(x.sx[id], 150); if (t) sx[id] = t; }); if (Object.keys(sx).length) d.sx = sx; }
   return { ok: true, d };
 }
 // 6.12.2026: pr – המוצר מהמלאי שנבחר לפריט { id?, bc?, sku? } (רשות; רק בפריט שנבחר מהמלאי). מנורמל להשוואה עם שורת חשבונית
@@ -73,7 +78,20 @@ function forSup(items, supId) {
   if (!ID.test(String(supId || ''))) return [];
   const own = L.filter((x) => !x.gen && Array.isArray(x.sups) && x.sups.includes(supId)).map((it) => ({ it, all: false }));
   const gen = L.filter((x) => x.gen).map((it) => ({ it, all: true }));
-  return own.concat(gen);
+  const wk = (r) => (r.it.ur === 'week' ? 1 : 0); // הלא דחופים בסוף
+  return own.concat(gen).sort((a, b) => wk(a) - wk(b));
+}
+// השם של הפריט אצל ספק מסוים (sx), ושורה להזמנה: שם + כמות + "לא דחוף"
+const nameAt = (it, sid) => { const t = it && it.sx && typeof it.sx === 'object' && Object.prototype.hasOwnProperty.call(it.sx, sid) ? clean(it.sx[sid], 150) : ''; return t || (it && it.n) || ''; };
+const lineAt = (it, sid) => nameAt(it, sid) + (it.q ? ' – כמות ' + fmtQ(it.q) : '') + (it.ur === 'week' ? ' (לשבוע הקרוב, לא דחוף)' : '');
+// bundle(מוצר, idOf) → { sups:[{id,name}], sx }: ספק המוצר (sup) וכל הספקים באוסף (alts [{ sup, n?, bc? }]). idOf(שם) → מזהה ספק. עד 10 ספקים
+function bundle(p, idOf) {
+  const G = new Map(), put = (nm, t) => { nm = clean(nm, 60); const id = nm && idOf(nm); if (!id || !ID.test(id)) return; if (!G.has(id)) { if (G.size >= MAXS) return; G.set(id, { id, name: nm, t: [] }); } const g = G.get(id); if (!g.t.includes(t)) g.t.push(t); };
+  const n0 = clean(p && p.name, MAXN);
+  put(p && p.sup, n0);
+  (p && Array.isArray(p.alts) ? p.alts : []).forEach((a) => { if (a && typeof a === 'object') put(a.sup, (clean(a.n, 60) || n0) + (a.bc ? ' (ברקוד ' + clean(a.bc, 30) + ')' : '')); });
+  const sx = {}; G.forEach((g) => { const t = g.t.join(' / ').slice(0, 150); if (t !== n0) sx[g.id] = t; });
+  return { sups: [...G.values()].map((g) => ({ id: g.id, name: g.name })), sx };
 }
 // groups(items, sups, so, PM) → קבוצות לתצוגה לפי ספק. sups: [{id,name}] (ספקי העסק), so: שורות "להזמין מספקים" ({sup (שם), …}).
 // ספק מופיע אם יש לו פריט משויך או שורה מ"להזמין מספקים". שורת so משויכת לספק לפי שם מנורמל; אחרת – קבוצה משלה (id לפי השם).
@@ -167,7 +185,7 @@ function split(L) {
 // הודעת וואטסאפ לספק: הפריטים שלו, הכלליים ושורות "להזמין מספקים" – שם וכמות בלבד (בלי פרטי לקוחות). פריט שכבר הוזמן (od) לא נכלל
 function waText(g, biz) {
   const L = [];
-  split(g && g.L).need.forEach((r) => L.push('• ' + r.it.n + (r.it.q ? ' – כמות ' + fmtQ(r.it.q) : '')));
+  split(g && g.L).need.forEach((r) => L.push('• ' + lineAt(r.it, g.id)));
   (g && g.O || []).forEach((r) => L.push('• ' + clean(r.n, 120) + (typeof r.qty === 'number' ? ' – כמות ' + fmtQ(r.qty) : '')));
   return 'שלום' + (g && g.name ? ' ' + g.name : '') + ',\n' + (biz ? 'מ' + biz + '. ' : '') + 'אנחנו צריכים:\n' + L.join('\n') + '\nתודה!';
 }
@@ -316,6 +334,6 @@ function orDiff(x) {
   return out;
 }
 
-const api = { ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
+const api = { UR, UR_L, nameAt, lineAt, bundle, ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.HsCore = api;
 })(typeof self !== 'undefined' ? self : this);

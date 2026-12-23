@@ -237,6 +237,20 @@ function prodExt(w, input) {
     const v = input[k] === null || input[k] === '' ? '' : txt(String(input[k]), mx, 'bad-' + k, l);
     o[k] = v ? v : FV().delete();
   }
+  if (input.alts !== undefined) { // 23.12.2026: אוסף ספקים – [{ sup, n?, bc? }]: אותו מוצר (ברקוד אחר) או מוצר משלים אצל ספק נוסף. ריק = מחיקה
+    const L = input.alts === null ? [] : input.alts;
+    if (!Array.isArray(L) || L.length > 9) throw bad('bad-alts', 'אפשר עד 9 ספקים נוספים למוצר');
+    const a = L.map((x) => {
+      if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad('bad-alts', 'ספק נוסף לא תקין');
+      onlyKeys(x, ['sup', 'n', 'bc']);
+      const r = { sup: txt(x.sup, 60, 'bad-alts', 'ספק נוסף', true) }, n = txt(x.n, 60, 'bad-alts', 'שם המוצר אצל הספק'), bc = x.bc == null ? '' : String(x.bc).trim();
+      if (bc && !/^[0-9A-Za-z-]{3,30}$/.test(bc)) throw bad('bad-barcode', 'ברקוד: ספרות/אותיות, 3 עד 30');
+      if (n) r.n = n;
+      if (bc) r.bc = bc;
+      return r;
+    });
+    o.alts = a.length ? a : FV().delete();
+  }
   if (input.cto !== undefined) { // 12.11.2026 (תמחור חשבונית, החלטה 3): רק קרטונים סגורים ללקוח סיטונאי. false / null = מחיקה
     if (input.cto !== null && typeof input.cto !== 'boolean') throw bad('bad-field', 'קרטונים סגורים חייב להיות כן/לא');
     o.cto = input.cto === true ? true : FV().delete();
@@ -273,6 +287,7 @@ function prodPut(tx, db, w, id, o, c, now, extra) {
     if ((o.barcode || '') !== c.barcode) ch.push('ברקוד');
     if ((o.on !== false) !== c.on) ch.push(c.on ? 'זמין' : 'לא זמין');
     if (c.ext.bp && JSON.stringify(c.ext.bp) !== JSON.stringify(o.bp || {})) ch.push('מחיר לסניף');
+    if (c.ext.alts !== undefined && JSON.stringify(Array.isArray(c.ext.alts) ? c.ext.alts : []) !== JSON.stringify(o.alts || [])) ch.push('ספקים נוספים');
     if (c.noteIn && (o.note || '') !== (typeof c.ext.note === 'string' ? c.ext.note : '')) ch.push('הערות');
     tx.update(ref, Object.assign({ name: c.name, price: c.price, barcode: c.barcode, on: c.on, upd: now }, c.ext, extra || {}));
     if (ch.length) tx.set(stockRef(db), { prod: id, name: c.name, br: NB, delta: 0, why: 'prod', note: ch.join('; ').slice(0, 300), by: w.uid, at: now });
@@ -311,7 +326,7 @@ const NO_CAT = 'קטגוריה – חובה. בחרו קטגוריה למוצר'
 async function saveProduct(request) {
   const w = await who(request);
   const input = inputObject(request);
-  onlyKeys(input, ['id', 'name', 'price', 'barcode', 'on', 'cost', 'br', 'qty', 'reqId', 'cat', 'sub', 'bp', 'wp', 'pk', 'ct', 'cto', 'home', 'note', 'sku', 'sup']);
+  onlyKeys(input, ['id', 'name', 'price', 'barcode', 'on', 'cost', 'br', 'qty', 'reqId', 'cat', 'sub', 'bp', 'wp', 'pk', 'ct', 'cto', 'home', 'note', 'sku', 'sup', 'alts']);
   const c = prodClean(w, input);
   const db = T.tdb();
   const now = Date.now();
@@ -399,7 +414,7 @@ async function stockIn(request) {
   return { ok: true, dup, q: out };
 }
 
-// stockSet({ pid, br, qty, reqId }) – qty = 0: "נגמר במלאי" (מנהל או עובד עם ord). כל ערך אחר – תיקון, מנהל בלבד.
+// stockSet({ pid, br, qty, reqId }) – הכמות שנספרה. מנהל או עובד עם ord בסניף שלו (23.12.2026, החלטת בעל העסק: עובד מזין מלאי לבד, עם רישום ב-stockLog). כמות שלילית – מנהל בלבד.
 async function stockSet(request) {
   const w = await who(request);
   const input = inputObject(request);
@@ -408,7 +423,7 @@ async function stockSet(request) {
   const pid = idOf(input.pid, 'מוצר');
   const br = brOf(w, input.br);
   const qty = qtyOf(input.qty, true, true);
-  if (qty !== 0) mgr(w);
+  if (qty < 0) mgr(w);
   const db = T.tdb();
   const ref = db.doc('prod/' + pid);
   const mark = db.doc('ordcfg/req_' + reqId);
