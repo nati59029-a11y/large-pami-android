@@ -186,8 +186,9 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
   await D(() => { PI.readInv = async (f) => { window.__rf = f; return { lines: [{ n: 'מלפפון', qty: 4, unit: 'u', cost: 5 }] }; }; });
   await open('115300', 'tl2'); check('אין שורות: רישום ידני וכפתור זיהוי', await D(() => !!document.querySelector('[data-a="mnAi"]') && !!document.querySelector('#mnBd [data-k="pn"]')));
   if (shots) await page.screenshot({ path: path.join(shots, 'ln-none.png') });
-  await D(() => { const f0 = PI.readInv; PI.readInv = async (f) => { const r = await f0(f); r.lines.push({ n: 'כמות תוקנה', qty: 36, unit: 'ct', ct: 12, cost: 8.33, raw: '2 קרטון × 100 = 200' }, { n: 'סהכ שגוי', qty: 10, unit: 'u', cost: 5, raw: '10 יח׳ × 5 = 500' }); return r; }; });
+  await D(() => { const f0 = PI.readInv; PI.readInv = async (f) => { const r = await f0(f); r.lines.push({ n: 'כמות תוקנה', qty: 36, unit: 'ct', ct: 12, cost: 8.33, raw: '2 קרטון × 100 = 200' }, { n: 'סהכ שגוי', qty: 10, unit: 'u', cost: 5, raw: '10 יח׳ × 5 = 500' }, { n: 'כוסות', qty: 1000, unit: 'u', cost: 0.37, raw: '1000 יח׳ × 0.37 = 374' }); return r; }; });
   await D(() => document.querySelector('[data-a="mnAi"]').click()); await sleep(300); check('כמות שתוקנה: 3 קרטונים × 100 = 300', /100\.00/.test(await out('mnL1')) && /300\.00/.test(await out('mnL1')), await out('mnL1'));
+  check('מחיר של 0.374: הסה"כ 374 בלי אזהרה', /374\.00/.test(await out('mnL3')) && !/שימו לב/.test(await out('mnL3')), await out('mnL3'));
   check('סה"כ שלא מתאים: מחושב 50, עם אזהרה', /50\.00/.test(await out('mnL2')) && /שימו לב/.test(await out('mnL2')), await out('mnL2')); check('זיהוי מהצילום מציג שורות', /מלפפון/.test(await out('mnBd')) && await D(() => window.__rf) === 'FILE2'); await D(() => closeDlg());
   CRED.open = CRED.open.filter((c) => !c.man); await D(() => { PI.cred.r.open = PI.cred.r.open.filter((c) => !c.man); go('piCredS', 's1'); }); await sleep(300);
   await page.evaluate(() => document.querySelector('[data-a="pcPart"]').click()); await sleep(300);

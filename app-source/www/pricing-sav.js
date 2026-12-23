@@ -173,8 +173,9 @@ const bU=l=>l.unit==='ct'?'ct':'u',fU=(l,u)=>u==='ct'&&l.ct>1?l.ct:1,lQ=(l,u)=>r
    רק כשהעלות לא תוקנה ביד בתמחור; אחרת – לפי cost. e = מחיר ליחידת החשבונית, t = סה"כ השורה (רק כשהכמות לא תוקנה והוא מתאים לכמות × מחיר, כמו בזיהוי; לא מתאים – bad) */
 const RAW=/^([\d.]+) \S+(?: × ([\d.]+))?(?: הנחה ([\d.]+)%)?(?: = ([\d.]+))?(?: |$)/;
 function mnOr(l){if(l.e>0)return{e:l.e,t:l.t>0?l.t:0};const x=RAW.exec(String(l.raw||'')),q=x?+x[1]:0,t=x&&x[4]?+x[4]:0;if(!(q>0)||!(x[2]||t))return null;
- const e=Math.round((x[2]?x[2]*(1-(+x[3]||0)/100):t/q)*10000)/10000,c=window.PricingCalc.unitCost(e,l.unit,l.ct);
- if(!(e>0)||(c==null?null:c)!==(l.cost==null?null:l.cost))return null;
+ const r4=v=>Math.round(v*10000)/10000,k=1-(+x[3]||0)/100,C=l.cost==null?null:l.cost,fit=e=>{const c=e>0?window.PricingCalc.unitCost(e,l.unit,l.ct):-1;return(c==null?null:c)===C};
+ /* המחיר ב-raw מעוגל לאגורה (0.374 נכתב 0.37). כשהסה"כ מתאים למחיר הכתוב – המחיר המדויק הוא סה"כ / כמות */
+ const eT=t>0&&(!x[2]||r2(t/q/k)===+x[2])?r4(t/q):0,e=eT&&fit(eT)?eT:x[2]?r4(x[2]*k):0;if(!(e>0)||!fit(e))return null;
  const sq=r3(q*fU(l,bU(l)))===r3(l.qty),ok=t>0&&Math.abs(q*e-t)<=Math.max(.1,t*.005)+.001;return{e,t:sq&&ok?t:0,bad:sq&&t>0&&!ok?t:0}}
 /* מחיר ליחידה u בלי עיגול */
 const eU=(l,u)=>{const o=mnOr(l),b=bU(l),e=o?o.e:(l.cost||0)*fU(l,b);return u===b?e:e/fU(l,b)*fU(l,u)};
