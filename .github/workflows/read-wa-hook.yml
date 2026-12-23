@@ -1,0 +1,35 @@
+name: Read WhatsApp intake status (read-only)
+# Reads only. Counts of requests by hour/status and warning reasons for secWaHook and mbx*. No message content, no numbers. Changes nothing.
+on:
+  push:
+    branches: ["claude/wa-intake-check"]
+    paths: [".github/workflows/read-wa-hook.yml"]
+permissions:
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          P=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet 2>/dev/null
+          SINCE=$(date -u -d '-72 hours' +%Y-%m-%dT%H:%M:%SZ)
+          B="resource.type=\"cloud_run_revision\" AND timestamp>=\"$SINCE\""
+          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-200; }
+          echo "now $(date -u)"
+          echo "== secWaHook requests: hour, method, status, size bucket (72h) =="
+          gcloud logging read "$B AND resource.labels.service_name=\"secwahook\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 3000 --format='value(timestamp.date("%m-%d %H"),httpRequest.requestMethod,httpRequest.status)' | sort | uniq -c
+          echo "== secWaHook warnings/info reasons (72h) =="
+          gcloud logging read "$B AND resource.labels.service_name=\"secwahook\" AND jsonPayload.message:\"secretary-wa\"" --project "$P" --limit 2000 --format='value(timestamp.date("%m-%d %H"),severity,jsonPayload.message,jsonPayload.reason,jsonPayload.code,jsonPayload.name)' | mask | sort | uniq -c
+          echo "== errors in secWaHook / mbx* / secWaEsPage (72h) =="
+          gcloud logging read "$B AND severity>=WARNING AND (resource.labels.service_name=\"secwahook\" OR resource.labels.service_name:\"mbx\" OR resource.labels.service_name:\"secwaes\")" --project "$P" --limit 80 --format='value(timestamp.date("%m-%d %H:%M"),resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.code,jsonPayload.op,jsonPayload.st,jsonPayload.status,textPayload)' | mask
+          echo "== mbx* requests by status (72h) =="
+          gcloud logging read "$B AND resource.labels.service_name:\"mbx\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 3000 --format='value(resource.labels.service_name,httpRequest.status)' | sort | uniq -c
+          echo "== live revision of secWaHook =="
+          gcloud logging read "$B AND resource.labels.service_name=\"secwahook\" AND log_id(\"run.googleapis.com/requests\")" --project "$P" --limit 1 --format='value(timestamp,resource.labels.revision_name)'
