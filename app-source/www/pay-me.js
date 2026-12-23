@@ -77,7 +77,7 @@ async function ctxFor(s,m){if(!Array.isArray(s.pay.comp))return null;if(!window.
  const x=await PayComp.ensure(s,m);return x&&x.st==='ok'?x.ctx:undefined}
 async function pmSync(){if(!mgr()||Date.now()<PS.off)return;if(PS.b){PS.again=1;return}PS.b=1;try{
  let C={};try{C=JSON.parse(localStorage.getItem(PK))||{}}catch(e){}if(!C||typeof C!=='object')C={};
- const store=()=>{try{localStorage.setItem(PK,JSON.stringify(C))}catch(e){}};
+ const u0=SY.uid;const store=()=>{if(SY.uid!==u0)return;/* התנתקו באמצע */try{localStorage.setItem(PK,JSON.stringify(C))}catch(e){}};
  const M=months(),W={},want=new Set();if(M.length!==2)return;
  for(const s of emps()){if(!s.pay.show||!uidOk(s.pay.uid))continue;
   for(const m of M){const id='pay_'+m+'_'+s.pay.uid;if(want.has(id))continue;want.add(id);

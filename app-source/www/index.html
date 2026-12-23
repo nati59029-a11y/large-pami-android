@@ -2885,7 +2885,7 @@ V.sync=()=>{
 </div>`}};
 FRM.sylogin=async f=>{const x=fd(f);const b=f.querySelector('button');b.disabled=true;
  try{await syLogin(s_(x.email),x.pw);toast('התחברת');if(isW()){wkStart()}else{try{await pullInbox()}catch(e){}rerender()}siReady();}catch(e){toast(loginMsg(e))}finally{b.disabled=false}};
-ACT.syOut=()=>{const w=!isNat();ask(w?'להתנתק? כל הנתונים של האפליקציה יימחקו מהמחשב הזה.':'להתנתק מהחשבון במכשיר הזה?',async()=>{if(w&&!(await dvSafe()))return;syOut();if(w)await dvWiped();location.reload()})};
+ACT.syOut=()=>{const w=!isNat();ask(w?'להתנתק? כל הנתונים של האפליקציה יימחקו מהמחשב הזה.':'להתנתק מהחשבון במכשיר הזה?',async()=>{if(w&&!(await dvSafe()))return;syOut();if(w){dvLock();await dvWiped()}location.reload()})};
 ACT.syPub=async()=>{if(!isA())return;try{const n=await pubCfg();toast('פורסמו '+n+' קטגוריות לעובדים')}catch(e){toast(e.offline?e.message:'הפרסום נכשל: '+e.message)}};
 ACT.syPull=async()=>{if(!isA())return;try{const n=await pullInbox();if(n||!RPL.ok)toast(n?n+' הוצאות חדשות':'אין הוצאות חדשות');rerender()}catch(e){toast(e.offline?e.message:'הבדיקה נכשלה: '+e.message)}};
 ACT.syOpen=()=>{sheetClose();NAV=[{v:'sync'}];render(0)};
@@ -4914,10 +4914,10 @@ function wvWant(){const o={},L=live(),cn=t=>(cat(t.cat)||{}).name||'—',emp=t=>
   for(const u of eus)o['rpo_'+m+'_'+u]=JSON.stringify(tot('exp',t=>!emp(t)&&t.eu===u&&t.cat!=='e_dep'));  /* 2026-11-12: מצב העסק (bal) – סכומים בלבד {i,e}, כמו טבלת "לפי סניף" (הוצאות כולל משכורות, בלי משיכת בעלים כשאינה הוצאה). bal_<חודש> = כל העסק, bal_<חודש>_<סניף> = סניף (החוקים: עובד מוגבל קורא רק את הסניפים שלו) */  const bx=L.filter(t=>inM(t)&&(t.t==='inc'||(t.t==='exp'&&!ownOut(t)))),bt=l=>JSON.stringify({i:rnd(sum(l.filter(t=>t.t==='inc'),t=>num(t.amt))),e:rnd(sum(l.filter(t=>t.t==='exp'),t=>num(t.amt)))});o['bal_'+m]=bt(bx);  if(brAll().length)for(const id of new Set(brAll().map(b=>b.id).concat(bx.map(txBr))))if(/^[a-z0-9_]{2,20}$/.test(id))o['bal_'+m+'_'+id]=bt(bx.filter(t=>txBr(t)===id))}
  return o}
 function wvSched(){if(typeof WVS==='undefined'||!WVS||!isA())return;clearTimeout(WVS.t);WVS.t=setTimeout(()=>{wvSync().catch(e=>{try{console.warn('wv',e&&e.message)}catch(z){}});/* מראה השכר לעובד (pay_) – לולאה נפרדת עם טיפול שגיאות משלה, pay-me.js */try{if(typeof pmSync==='function')pmSync().catch(e=>{try{console.warn('wv pay',e&&e.message)}catch(z){}})}catch(e){}},4000)}
-async function wvSync(){if(!isA()||SY.sa||!bzB()||!S.tx.length||Date.now()<(WVS.off||0))return;if(WVS.b){WVS.again=1;return}WVS.b=1;try{
+async function wvSync(){const u0=SY.uid,z0=SY.bizId;if(!isA()||SY.sa||!bzB()||!S.tx.length||Date.now()<(WVS.off||0))return;if(WVS.b){WVS.again=1;return}WVS.b=1;try{
  let C={};try{C=JSON.parse(localStorage.getItem(WVK))||{}}catch(e){}const W=wvWant();
  for(const id of Object.keys(W)){const h=supHash(W[id]);if(C[id]===h||W[id].length>900000)continue;
-  await fsx('/wv/'+id,{method:'PATCH',body:JSON.stringify({fields:{data:sv(W[id]),h:sv(h),m:sv(id.split('_')[1]),at:iv(Date.now())}})});C[id]=h;try{localStorage.setItem(WVK,JSON.stringify(C))}catch(e){}}
+  await fsx('/wv/'+id,{method:'PATCH',body:JSON.stringify({fields:{data:sv(W[id]),h:sv(h),m:sv(id.split('_')[1]),at:iv(Date.now())}})});if(SY.uid!==u0||SY.bizId!==z0)return;/* התנתקו באמצע – לא כותבים */C[id]=h;try{localStorage.setItem(WVK,JSON.stringify(C))}catch(e){}}
  }catch(e){if(e.code===403)WVS.off=Date.now()+6e5;throw e}finally{WVS.b=0;if(WVS.again){WVS.again=0;wvSched()}}}
 const wvOn=k=>!!WVT[k]&&isW()&&bzB()&&wp(WVT[k][1]);
 const wvTiles=()=>Object.keys(WVT).filter(k=>k!=='bal'&&wvOn(k)).map(k=>`<button class="tile${k==='inc'?' inc':''}" data-a="wvGo" data-k="${k}" style="font-size:1.15rem;text-align:center${k==='inc'?'':';border-color:var(--acc);color:var(--acc)'}">${ico(WVT[k][2])}${WVT[k][0]}</button>`).join('');
@@ -6248,6 +6248,8 @@ async function dvLinkIn(oc){const e=dvGet('lp-elink');try{localStorage.removeIte
  await syLogin(e.email,'',j)}
 /* ---- התנתקות בדפדפן: מחיקת כל האחסון ---- */
 let DVW=null;
+/* 23.12.2026: שמירה שהתחילה לפני ההתנתקות והסתיימה אחרי המחיקה השאירה רישום במחשב (lp-wv). מהמחיקה ועד הטעינה מחדש שום דבר לא נכתב לאחסון. רק כשמיד אחר כך יש location.reload */
+const dvLock=()=>{try{Storage.prototype.setItem=function(){}}catch(e){}};
 function dvWipe(){try{localStorage.clear()}catch(e){}try{sessionStorage.clear()}catch(e){}
  const del=n=>new Promise(r=>{try{const q=indexedDB.deleteDatabase(n);q.onsuccess=q.onerror=()=>r()}catch(e){r()}});
  const L=['lp-files','firebaseLocalStorageDb','lp-edb'];if(BZP)L.push('lp-files:'+BZP.slice(0,-1));
