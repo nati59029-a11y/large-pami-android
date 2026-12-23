@@ -80,10 +80,12 @@ function crG(){const O=(CR.r&&CR.r.open)||[],N=new Map(),G=new Map();O.forEach(c
 const crGf=k=>crG().find(g=>g.k===k);
 const TK={sent:'סומן: נשלח לספק',new:'הוחזר ל"לא נשלח"',rej:'הספק דחה',sup:'הספק ענה',us:'אנחנו',edit:'השורה נערכה',rm:'הוסר'};
 const thH=t=>`<div style="padding:7px 10px;margin:5px 0;border-radius:10px;border:1px solid var(--line);${t.k==='us'?'margin-inline-start:18px':t.k==='sup'||t.k==='rej'?'margin-inline-end:18px;border-inline-start:4px solid var(--warn)':''}"><small style="color:var(--mut)"><b>${esc(TK[t.k]||'')}</b> · ${t.k==='us'||t.k==='sup'?'נרשם ע"י ':''}${esc(t.name||'')} · ${esc(dt(t.at))}</small>${t.x?`<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.x)}</div>`:''}</div>`;
+/* פירוט זיכוי לפי שורה: כמה, ומאיזה מחיר */
+const manD=c=>c.m==='price'?`${uQ(c.qty,c.un)}, חויבנו ${sh(c.newEx)} במקום ${sh(c.oldEx)} ${uN(c.un)} ← `:c.m==='all'||c.m==='qty'?`${uQ(c.qty,c.un)} × ${sh(c.newEx)} ← `:'';
 function crRow(c,open,dup){const part=(Number(c.lnk)||0)>0&&rest(c)>1,w=wst(c),T=Array.isArray(c.th)?c.th:[],id=esc(c.id),M=T.filter(t=>t.k==='sup'||t.k==='us');
  return`<div class="card" data-cr="${id}"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><b style="min-width:0;overflow-wrap:anywhere">${open?'':esc(c.sup||'ספק')+' – '}${esc(c.pn||'מוצר')}</b>${open?`<span class="tag ${WST[w][1]}">${WST[w][0]}</span>`:''}</div>`
   +(dup?'<p style="margin:4px 0;color:var(--bad);font-weight:700">אולי כפול: אותו מוצר מאותה חשבונית כבר מופיע ברשימה</p>':'')
-  +(c.man?`<p style="margin:6px 0">${esc(RS[c.rs]||RS.other)} · <b>${sh(c.diffInc)}</b> כולל מע"מ</p>`:`<p style="margin:6px 0">קודם ${sh(c.oldEx)}, עכשיו ${sh(c.newEx)}, כמות ${esc(String(c.qty))} ← הפרש ${sh(c.diffEx)} לפני מע"מ, <b>${sh(c.diffInc)}</b> אחרי מע"מ</p>`)
+  +(c.man?`<p style="margin:6px 0">${esc(RS[c.rs]||RS.other)} · ${manD(c)}${sh(c.diffEx)} לפני מע"מ, <b>${sh(c.diffInc)}</b> כולל מע"מ</p>`:`<p style="margin:6px 0">קודם ${sh(c.oldEx)}, עכשיו ${sh(c.newEx)}, כמות ${esc(String(c.qty))} ← הפרש ${sh(c.diffEx)} לפני מע"מ, <b>${sh(c.diffInc)}</b> אחרי מע"מ</p>`)
   +`<small style="display:block;color:var(--mut)">${[c.inv?'חשבונית '+esc(c.inv):'',c.date?esc(dfmt(c.date)):'',c.byName?'נרשם ע"י '+esc(c.byName):'',open&&w==='sent'&&c.sAt?'נשלח '+esc(dt(c.sAt)):'',c.or?'נערך':''].filter(Boolean).join(' · ')}</small>`
   +(txG(c.txi)?`<button type="button" class="btn g s" style="margin-top:6px" data-a="tx" data-id="${esc(c.txi)}">פתיחת החשבונית המקושרת</button>`:'')
   +(open&&w==='rej'&&c.why?`<p style="margin:6px 0"><b>סיבת הדחייה:</b> ${esc(c.why)}</p>`:'')
@@ -152,45 +154,138 @@ const mnIL=()=>{const q=nm(MN.iq).toLowerCase(),n=q.replace(/[₪,\s]/g,'');if(!
   .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))),K=q?20:6;
  return(L.length?L.slice(0,K).map(t=>mnLi('mnI',t.id,t.inv?'חשבונית '+esc(t.inv):t.dn?'תעודת משלוח':'בלי מספר',[MN.sid?'':esc((mnTxS(t)||{}).name||''),dfmt(t.date)].filter(Boolean).join(' · '),`<div class="a">${sh(t.amt)}</div>`)).join('')+mnMore(L.length-K):`<p class="note">${q?'לא נמצאה חשבונית כזו':'אין חשבוניות של הספק הזה'}</p>`)
   +(q&&/\d/.test(q)&&!L.some(t=>String(t.inv||'').toLowerCase()===q)?`<button type="button" class="btn g s w" data-a="mnNo">רישום "${esc(nm(MN.iq))}" כמספר חשבונית, בלי קישור</button>`:'')};
-const mnSel=(b,sm,a)=>`<div class="row" style="justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:12px"><div style="min-width:0;overflow-wrap:anywhere"><b>${b}</b>${sm?`<small style="display:block;color:var(--mut)">${sm}</small>`:''}</div>${a?`<button type="button" class="btn g s" data-a="${a}">שינוי</button>`:''}</div>`;
+const mnSel=(b,sm,a)=>`<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:12px"><div style="min-width:0;overflow-wrap:anywhere"><b>${b}</b>${sm?`<small style="display:block;color:var(--mut)">${sm}</small>`:''}</div>${a?`<button type="button" class="btn g s" data-a="${a}">שינוי</button>`:''}</div>`;
 const mnSr=(l,k,v,ph,box,h)=>`<label class="f" style="margin-bottom:6px"><span>${l}</span><input type="search" data-i="${k}" value="${esc(v||'')}" placeholder="${ph}" maxlength="60" autocomplete="off" enterkeyhint="search"></label><div class="pi-sl" id="${box}" style="max-height:34vh;margin:0 0 12px">${h}</div>`;
 const mnPk=()=>(MN.sid?'<b class="note">ספק</b>'+mnSel(esc(MN.sn),'',MN.id?'':'mnSx'):mnSr('ספק','mnSQ',MN.sq,'חיפוש ספק לפי שם','mnSl',mnSL()))
  +(!mgr()?`<label class="f"><span>מספר חשבונית (רשות)</span><input data-i="mnInv" value="${esc(MN.inv)}" maxlength="30" autocomplete="off"></label>`
-  :MN.tx||MN.inv?'<b class="note">חשבונית</b>'+mnSel(MN.inv?'חשבונית '+esc(MN.inv):'חשבונית בלי מספר',MN.tx?['מקושרת',MN.date?dfmt(MN.date):'',MN.ta!=null?sh(MN.ta):''].filter(Boolean).join(' · '):'בלי קישור לחשבונית באפליקציה','mnIx')
+  :MN.tx||MN.inv?'<b class="note">חשבונית</b>'+mnSel(MN.inv?'חשבונית '+esc(MN.inv):'חשבונית בלי מספר',MN.tx?['מקושרת',MN.date?dfmt(MN.date):'',MN.ta!=null?sh(MN.ta):''].filter(Boolean).join(' · '):'בלי קישור לחשבונית באפליקציה',MN.li!=null?'':'mnIx')
   :mnSr('חשבונית (רשות)','mnIQ',MN.iq,'חיפוש לפי מספר, סכום או תאריך','mnIl',mnIL()));
-const mnDraw=()=>{const b=document.getElementById('mnPk');if(b)b.innerHTML=mnPk()},mnSet=(i,h)=>{const b=document.getElementById(i);if(b)b.innerHTML=h};
-function mnDlg(c,g){Object.keys(MN).forEach(k=>delete MN[k]);if(c)live([c]);const t=c&&txG(c.txi);
- Object.assign(MN,{id:c?c.id:'',sid:c?c.supId:g?g.id:'',sn:c?c.sup:g?g.name:'',tx:c&&c.txi||'',inv:c&&c.inv||'',date:c&&c.date||'',ta:t?t.amt:null,sq:'',iq:'',rq:'',pk:''});
- dlg(`<h3>${c?'עריכת זיכוי':'הוספת זיכוי ידנית'}</h3><form data-f="mnF"><div id="mnPk">${mnPk()}</div>
- <label class="f"><span>סיבה</span><select name="rs" required><option value="">בחרו סיבה</option>${Object.keys(RS).map(k=>`<option value="${k}"${c&&c.rs===k?' selected':''}>${RS[k]}</option>`).join('')}</select></label>
- <label class="f"><span>על מה הזיכוי</span><input name="pn" maxlength="60" value="${esc(c?c.pn||'':'')}" placeholder="למשל: 2 קרטונים כוסות" autocomplete="off" required></label>
- <label class="f"><span>סכום הזיכוי כולל מע"מ (₪)</span><input class="amt" name="amt" inputmode="decimal" value="${c?esc(String(c.diffInc)):''}" autocomplete="off" required></label>
+const mnDraw=()=>{mnSet('mnPk',mnPk());mnSet('mnBd',mnBd())},mnSet=(i,h)=>{const b=document.getElementById(i);if(b)b.innerHTML=h};
+/* ---- לפי שורות בחשבונית (23.12.2026, בקשת בעל העסק) ----
+   השורות – מ"חשבוניות לתמחור" (pinv, נשמרות גם אחרי הסיום); אין שם – זיהוי מהצילום לפי בקשה. כל שורה שמסומנת = זיכוי נפרד.
+   לכל שורה: סיבה, ומה לזכות: כל השורה / חלק מהכמות (יחידות או קרטונים) / הפרש מחיר / סכום ידני. לפני מע"מ וכולל מע"מ – ממלאים אחד, והשני מתמלא.
+   הסכום הסופי מחושב בשרת (manIt); כאן אותו חישוב, לתצוגה. l = שורת חשבונית: qty ביחידות, cost ליחידה לפני מע"מ, ct = יחידות בקרטון. */
+const V4=()=>!!(CR.r&&CR.r.v>=4),r2=v=>Math.round(v*100)/100,r3=v=>Math.round(v*1000)/1000;
+const wV=x=>window.PricingCalc.withVat(x,MN.vat),nV=x=>window.PricingCalc.noVat(x,MN.vat);
+const uQ=(q,u)=>u==='ct'?(q===1?'קרטון אחד':q+' קרטונים'):q===1?'יחידה אחת':q+' יח׳',uN=u=>u==='ct'?'לקרטון':'ליחידה';
+const bU=l=>l.unit==='ct'?'ct':'u',fU=(l,u)=>u==='ct'&&l.ct>1?l.ct:1,lQ=(l,u)=>r3((Number(l.qty)||0)/fU(l,u));
+/* המחיר והסה"כ כמו שכתובים בחשבונית. cost מעוגל לאגורה ליחידה, וכפל חזרה לקרטון מגדיל את העיגול (100 ל-12 ← 99.96), לכן לוקחים מ-raw ("2 קרטון × 100 הנחה 5% = 190").
+   רק כשהעלות לא תוקנה ביד בתמחור; אחרת – לפי cost. e = מחיר ליחידת החשבונית, t = סה"כ השורה (רק כשהכמות לא תוקנה והוא מתאים לכמות × מחיר, כמו בזיהוי; לא מתאים – bad) */
+const RAW=/^([\d.]+) \S+(?: × ([\d.]+))?(?: הנחה ([\d.]+)%)?(?: = ([\d.]+))?(?: |$)/;
+function mnOr(l){if(l.e>0)return{e:l.e,t:l.t>0?l.t:0};const x=RAW.exec(String(l.raw||'')),q=x?+x[1]:0,t=x&&x[4]?+x[4]:0;if(!(q>0)||!(x[2]||t))return null;
+ const e=Math.round((x[2]?x[2]*(1-(+x[3]||0)/100):t/q)*10000)/10000,c=window.PricingCalc.unitCost(e,l.unit,l.ct);
+ if(!(e>0)||(c==null?null:c)!==(l.cost==null?null:l.cost))return null;
+ const sq=r3(q*fU(l,bU(l)))===r3(l.qty),ok=t>0&&Math.abs(q*e-t)<=Math.max(.1,t*.005)+.001;return{e,t:sq&&ok?t:0,bad:sq&&t>0&&!ok?t:0}}
+/* מחיר ליחידה u בלי עיגול */
+const eU=(l,u)=>{const o=mnOr(l),b=bU(l),e=o?o.e:(l.cost||0)*fU(l,b);return u===b?e:e/fU(l,b)*fU(l,u)};
+const pxD=(l,u)=>{const v=r2(eU(l,u));return v>0?String(v):''};
+const mnPair=(s,e,i)=>s[e+'L']==='i'?{inc:mnA(s[i])}:{ex:mnA(s[e])};
+/* פרטי הזיכוי לשרת + הסכום לתצוגה; err = מה חסר */
+function mnCalc(l,s){if(!RS[s.rs])return{err:'בחרו סיבה'};
+ if(s.m==='amt'){const a=mnPair(s,'ex','inc'),v=a.inc!==undefined?a.inc:a.ex;if(!(v>0&&r2(v)>0))return{err:'כתבו סכום'};
+  return a.inc!==undefined?{d:{m:'amt',amt:r2(v)},ex:nV(v),inc:r2(v)}:{d:{m:'amt',amtEx:r2(v)},ex:r2(v),inc:wV(v)}}
+ const all=s.m==='all',u=all?bU(l):s.un,mx=lQ(l,u),q=all?mx:r3(mnA(s.q)),pd=pxD(l,u),px=r2(mnA(all&&pd?pd:s.px));
+ if(!(q>0))return{err:all?'אין כמות בשורה. בחרו "חלק מהכמות" או סכום ידני':'כתבו כמות'};if(mx>0&&q>mx)return{err:'בחשבונית יש רק '+uQ(mx,u)};
+ if(!(px>0))return{err:'כתבו את המחיר שבחשבונית'};
+ const d={m:s.m,un:u,q,px};let ok=0;
+ if(s.m==='price'){const a=mnPair(s,'okE','okI');ok=a.inc!==undefined?(a.inc>=0?nV(a.inc):NaN):r2(a.ex);if(!(ok>=0))return{err:'כתבו את המחיר הנכון'};if(!(ok<px))return{err:'המחיר הנכון צריך להיות נמוך מהמחיר שחויבנו'};d.ok=ok}
+ let ex=Math.round((Math.round(px*100)-Math.round(ok*100))*q)/100;
+ if(ex>0&&pd&&px===+pd){const o=all&&mnOr(l),t=o&&o.t>0?o.t:r2((eU(l,u)-ok)*q);if(t>0&&t!==ex)d.tot=ex=t}/* המחיר מהחשבונית – הסכום המדויק */
+ return ex>0?{d,ex,inc:wV(ex)}:{err:'סכום לא תקין'}}
+const mnTot=r=>`${sh(r.ex)} לפני מע"מ · <b>${sh(r.inc)}</b> כולל מע"מ`;
+const mnO=(l,s)=>{const r=mnCalc(l,s);return r.err?`<span style="color:var(--mut)">${esc(r.err)}</span>`:'לזיכוי: '+mnTot(r)};
+const mnIn=(x,k,l,v)=>`<label class="f grow" style="min-width:0;margin-bottom:8px"><span>${l}</span><input name="${k}" data-i="mnV" data-x="${x}" data-k="${k}" inputmode="decimal" value="${esc(v==null?'':String(v))}" autocomplete="off" style="width:100%;box-sizing:border-box"></label>`;
+const mnP2=(x,s,e,i,t)=>`<div class="row" style="gap:8px;align-items:flex-end">${mnIn(x,e,t+' לפני מע"מ',s[e])}${mnIn(x,i,t+' כולל מע"מ',s[i])}</div>`;
+const mnRs=(x,s)=>`<label class="f" style="margin-bottom:8px"><span>סיבה</span><select name="rs" data-i="mnV" data-x="${x}" data-k="rs"><option value="">בחרו סיבה</option>${Object.keys(RS).map(k=>`<option value="${k}"${s.rs===k?' selected':''}>${RS[k]}</option>`).join('')}</select></label>`;
+const mnCh=(x,k,v,cur1,t)=>`<button type="button" class="chip${cur1===v?' on':''}" aria-pressed="${cur1===v}" data-a="mnSt" data-x="${x}" data-k="${k}" data-v="${v}">${t}</button>`;
+const MD={all:'כל השורה',qty:'חלק מהכמות',price:'הפרש מחיר',amt:'סכום ידני'};
+function mnCfg(i){const l=MN.L[i],s=MN.sel[i],P=s.m==='price',Q=s.m==='qty'||P,mx=lQ(l,s.un);
+ return`<div style="margin-top:8px">${mnRs(i,s)}<div class="chips" role="group" aria-label="מה לזכות" style="margin-bottom:8px">${(s.rs==='price'?['price','amt']:['all','qty','amt']).map(m=>mnCh(i,'m',m,s.m,MD[m])).join('')}</div>`
+  +(Q&&l.ct>1?`<div class="chips" role="group" aria-label="יחידה" style="margin-bottom:8px">${mnCh(i,'un','ct',s.un,'בקרטונים ('+l.ct+' יח׳)')}${mnCh(i,'un','u',s.un,'ביחידות')}</div>`:'')
+  +(P?mnIn(i,'px',`המחיר שחויבנו ${uN(s.un)}, לפני מע"מ`,s.px)+mnP2(i,s,'okE','okI','המחיר הנכון'):'')
+  +(Q?mnIn(i,'q',(P?'על כמה':'כמה לזכות')+(mx>0?' (מתוך '+uQ(mx,s.un)+')':''),s.q):'')
+  +(!P&&s.m!=='amt'&&(Q||!pxD(l,bU(l)))?mnIn(i,'px',`המחיר בחשבונית ${uN(s.m==='all'?bU(l):s.un)}, לפני מע"מ`,s.px):'')
+  +(s.m==='amt'?mnP2(i,s,'ex','inc','סכום'):'')+`<p style="margin:4px 0" id="mnO${i}" aria-live="polite">${mnO(l,s)}</p></div>`}
+const mnNm=(l,i)=>nm(String(l.n||l.nm||'').replace(/\d{8,}/g,' '))||'שורה '+(i+1);
+/* שורה שכבר נמצאת בזיכויים (ידני, או "צריך חשבונית זיכוי" מהתמחור) */
+const mnDup=i=>{const R=CR.r||{};return(R.open||[]).concat(R.done||[]).some(c=>(MN.pid&&c.id===MN.pid+'_'+i)||(c.man&&MN.tx&&c.txi===MN.tx&&c.ln&&c.ln.i===i))};
+const mnLn=i=>{const l=MN.L[i],on=!!MN.sel[i],u=bU(l),q=lQ(l,u),p=pxD(l,u),o=mnOr(l),v=u==='ct'?'u':'ct';
+ return`<label class="cb" style="min-width:0;font-weight:400;align-items:flex-start"><input type="checkbox" style="flex:none;width:22px;height:22px" data-c="mnCk" value="${i}"${on?' checked':''}><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(mnNm(l,i))}</b><small style="display:block;color:var(--mut)">${[q>0?uQ(q,u)+(l.ct>1&&(u==='ct'||q>=l.ct)?' ('+uQ(lQ(l,v),v)+')':''):'בלי כמות',p?sh(+p)+' '+uN(u):'בלי מחיר',q>0&&p?'סה"כ '+sh(o&&o.t||r2(eU(l,u)*q))+' לפני מע"מ':''].filter(Boolean).join(' · ')}</small>${on&&l.raw?`<small style="display:block;color:var(--mut)">בחשבונית: ${esc(l.raw)}</small>`:''}${o&&o.bad?`<small style="display:block;color:var(--bad)">שימו לב: בחשבונית זוהה סה"כ ${sh(o.bad)}, ולא כמות × מחיר. כדאי לבדוק מול החשבונית</small>`:''}${mnDup(i)?'<small style="display:block;color:var(--bad)">השורה הזו כבר ברשימת הזיכויים</small>':''}</span></label>${on?mnCfg(i):''}`};
+const mnSum=()=>{const K=Object.keys(MN.sel);if(!K.length)return'<span style="color:var(--mut)">סמנו את השורות שצריך לזכות</span>';let e=0,n=0,b=0;K.forEach(i=>{const r=mnCalc(MN.L[i],MN.sel[i]);if(r.err)b++;else{e+=r.ex;n+=r.inc}});
+ return`<b>${K.length===1?'שורה אחת':K.length+' שורות'}</b> · ${mnTot({ex:r2(e),inc:r2(n)})}${b?`<br><span style="color:var(--bad)">${b===1?'בשורה אחת':'ב-'+b+' שורות'} חסרים פרטים</span>`:''}`};
+const mnMan=()=>{const s=MN.mm;return mnRs('m',s)+`<label class="f" style="margin-bottom:8px"><span>על מה הזיכוי</span><input name="pn" data-i="mnV" data-x="m" data-k="pn" maxlength="60" value="${esc(s.pn)}" placeholder="למשל: 2 קרטונים כוסות" autocomplete="off"></label>`+mnP2('m',s,'ex','inc','סכום')};
+function mnBd(){if(MN.li!=null)return`<div class="card"><b>${esc(mnNm(MN.L[0],0))}</b>${mnCfg(0)}</div>`;
+ if(MN.id||!MN.tx||!V4())return mnMan();
+ if(MN.ls==='load')return'<p class="note" role="status">טוען את שורות החשבונית…</p>';
+ if(MN.ls==='ai')return'<p class="note" role="status">מזהה את השורות מהצילום. זה יכול לקחת עד דקה או שתיים…</p>';
+ const t=txG(MN.tx),F=t&&t.file?`<button type="button" class="btn g s w" style="margin-bottom:12px" data-a="mnAi">זיהוי השורות מהצילום</button>`:'';
+ if(MN.ls!=='ok')return`<p class="note">${esc(MN.le||'השורות של החשבונית הזו עוד לא זוהו.')}${F?'':' אפשר לרשום את הזיכוי ידנית.'}</p>${MN.ls==='err'?'<button type="button" class="btn g s w" style="margin-bottom:12px" data-a="mnRe">נסה שוב</button>':''}${F}`+mnMan();
+ return`<div class="chips" role="group" aria-label="איך לרשום" style="margin-bottom:10px"><button type="button" class="chip${MN.md==='ln'?' on':''}" aria-pressed="${MN.md==='ln'}" data-a="mnMd" data-v="ln">סימון שורות</button><button type="button" class="chip${MN.md==='man'?' on':''}" aria-pressed="${MN.md==='man'}" data-a="mnMd" data-v="man">רישום ידני</button></div>`
+  +(MN.md==='man'?mnMan():MN.L.map((l,i)=>`<div class="card" style="padding:10px 12px;margin-bottom:8px" id="mnL${i}">${mnLn(i)}</div>`).join('')+`<p id="mnT" aria-live="polite" style="margin:8px 0 12px">${mnSum()}</p>`)}
+const mnBox=i=>MN.li!=null?mnSet('mnBd',mnBd()):(mnSet('mnL'+i,mnLn(i)),mnSet('mnT',mnSum()));
+/* שורות החשבונית מהענן: אותו מזהה כמו בתמחור (rqOf) – לפי הקובץ, או לפי ההוצאה של העובד */
+async function mnLoad(){const t=txG(MN.tx);if(!t||!V4()||MN.id)return;const k=MN.k,n=++mnK,mine=()=>MN.k===k&&MN.n===n&&MN.tx===t.id;Object.assign(MN,{n,ls:'load',L:[],sel:{},pid:'',le:''});mnDraw();
+ const ids=[...new Set([t.src?'i'+PI.rqOf('o'+t.src):'',t.file?'i'+PI.rqOf(t.file):''].filter(Boolean))];let L=[],pid='',er='';
+ for(const id of ids){try{const d=await fsx('/pinv/'+id),x=d&&d.fields&&fvj(d.fields.lines);if(Array.isArray(x)&&x.length){L=x;pid=id;break}}catch(e){if(e&&e.code!==404)er=errOf(e)}}
+ if(!mine())return;Object.assign(MN,L.length?{ls:'ok',L,pid,md:'ln'}:er?{ls:'err',le:'טעינת השורות נכשלה: '+er}:{ls:'none'});mnDraw()}
+ACT.mnRe=()=>mnLoad();
+ACT.mnAi=async()=>{const t=txG(MN.tx);if(!t||!t.file||MN.ls==='ai')return;const k=MN.k,n=++mnK,mine=()=>MN.k===k&&MN.n===n&&MN.tx===t.id;MN.n=n;MN.ls='ai';mnDraw();let L=[],er='';
+ try{const r=await PI.readInv(t.file);L=(r&&r.lines||[]).slice(0,100)}catch(e){er=String(e&&e.message||'')}
+ if(!mine())return;Object.assign(MN,L.length?{ls:'ok',L,pid:'',sel:{},md:'ln',le:''}:{ls:'none',le:er?'הזיהוי נכשל: '+er:'לא זוהו שורות בצילום.'});mnDraw()};
+ACT.mnMd=el=>{MN.md=el.dataset.v;mnDraw()};
+const mnNew=l=>{const rs=MN.lr||'',u=l.ct>1?'ct':bU(l),p=rs==='price';return{rs,m:p?'price':'all',un:u,q:p?String(lQ(l,u)||''):'1',px:pxD(l,u),okE:'',okI:'',ex:'',inc:''}};
+CHG.mnCk=el=>{const i=+el.value;if(!MN.L[i])return;if(el.checked)MN.sel[i]=mnNew(MN.L[i]);else delete MN.sel[i];mnBox(i)};
+/* שינוי מצב בשורה: סיבה / מה לזכות / יחידה */
+function mnPut(i,k,v){const l=MN.L[i],s=MN.sel[i];if(!l||!s||s[k]===v)return;const was=s.m;s[k]=v;
+ if(k==='rs'){MN.lr=v;s.m=v==='price'?'price':s.m==='price'?'all':s.m}
+ if(k==='un'||s.m!==was){Object.assign(s,{px:pxD(l,s.m==='all'?bU(l):s.un)||s.px,q:s.m==='price'?String(lQ(l,s.un)||''):'1'});if(k==='un')Object.assign(s,{okE:'',okI:''})}
+ mnBox(i)}
+ACT.mnSt=el=>mnPut(+el.dataset.x,el.dataset.k,el.dataset.v);
+const PR={ex:['inc',1,'ex'],inc:['ex',0,'ex'],okE:['okI',1,'okE'],okI:['okE',0,'okE']};
+INP.mnV=el=>{const x=el.dataset.x,k=el.dataset.k,s=x==='m'?MN.mm:MN.sel[+x];if(!s)return;if(k==='rs'&&x!=='m')return mnPut(+x,k,el.value);s[k]=el.value;
+ const p=PR[k];if(p){const v=mnA(el.value),o=v>=0?String(p[1]?wV(v):nV(v)):'';s[p[0]]=o;s[p[2]+'L']=p[1]?'e':'i';const q=document.querySelector(`#mnBd [data-x="${x}"][data-k="${p[0]}"]`);if(q)q.value=o}
+ if(x!=='m'){mnSet('mnO'+x,mnO(MN.L[+x],s));mnSet('mnT',mnSum())}};
+let mnK=0;
+function mnDlg(c,g){Object.keys(MN).forEach(k=>delete MN[k]);if(c)live([c]);const t=c&&txG(c.txi),ln=c&&c.ln&&V4()?c.ln:null;
+ Object.assign(MN,{k:++mnK,id:c?c.id:'',sid:c?c.supId:g?g.id:'',sn:c?c.sup:g?g.name:'',tx:c&&c.txi||'',inv:c&&c.inv||'',date:c&&c.date||'',ta:t?t.amt:null,sq:'',iq:'',rq:'',pk:'',L:[],sel:{},pid:'',ls:'',le:'',md:'ln',lr:'',li:null,
+  vat:c&&c.vat!=null?c.vat:CR.r&&CR.r.vat!=null?CR.r.vat:18,mm:{rs:c&&c.rs||'',pn:c&&c.pn||'',ex:c?String(c.diffEx):'',inc:c?String(c.diffInc):'',exL:'i'}});
+ if(ln){const P=c.m==='price',A=c.m==='amt';MN.li=ln.i;MN.L=[{n:c.pn,qty:ln.q||0,cost:ln.c||0,ct:ln.ct||0,unit:ln.un==='ct'?'ct':'u',e:ln.e||0,t:ln.t||0}];const l=MN.L[0],u=c.un||(l.ct>1?'ct':'u');
+  MN.sel={0:{rs:c.rs,m:c.m,un:u,q:A?'1':String(c.qty),px:A?pxD(l,u):String(c.newEx),okE:P?String(c.oldEx):'',okI:P?String(wV(c.oldEx)):'',okEL:'e',ex:A?String(c.diffEx):'',inc:A?String(c.diffInc):'',exL:'i'}}}
+ dlg(`<h3>${c?'עריכת זיכוי':'הוספת זיכוי ידנית'}</h3><form data-f="mnF"><div id="mnPk">${mnPk()}</div><div id="mnBd">${mnBd()}</div>
  <div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div>${c&&mgr()?`<button type="button" class="btn g w" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" data-a="pcRm" data-id="${esc(c.id)}">הסרה מהרשימה</button>`:''}</form>`)}
 ACT.pcAdd=el=>{if(!canCrd()||!MAN())return;mnDlg(null,el.dataset.k?crGf(el.dataset.k):null)};
 /* Enter בשדות החיפוש לא שולח את הטופס */document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&t&&t.dataset&&(t.dataset.i==='mnSQ'||t.dataset.i==='mnIQ')){e.preventDefault();t.blur()}});
 INP.mnSQ=el=>{MN.sq=el.value;mnSet('mnSl',mnSL())};INP.mnIQ=el=>{MN.iq=el.value;mnSet('mnIl',mnIL())};INP.mnInv=el=>{const v=nm(el.value);if(v!==MN.inv)Object.assign(MN,{inv:v,tx:'',date:''})};/* עובד ששינה מספר – הקישור הקודם כבר לא נכון */
 ACT.mnS=el=>{const s=mnSubs().find(x=>x.id===el.dataset.id);if(!s)return;Object.assign(MN,{sid:s.id,sn:s.name,sq:''});mnDraw()};
-ACT.mnSx=()=>{Object.assign(MN,{sid:'',sn:''});if(MN.tx)Object.assign(MN,{tx:'',inv:'',date:'',ta:null});mnDraw()};
-ACT.mnI=el=>{const t=mnTx().find(x=>x.id===el.dataset.id),s=t&&mnTxS(t);if(!s)return;if(MN.id&&s.id!==MN.sid)return;Object.assign(MN,{sid:s.id,sn:s.name,tx:t.id,inv:String(t.inv||'').slice(0,30),date:/^\d{4}-\d{2}-\d{2}$/.test(t.date||'')?t.date:'',ta:t.amt,iq:'',sq:''});mnDraw()};
+ACT.mnSx=()=>{Object.assign(MN,{sid:'',sn:''});if(MN.tx)Object.assign(MN,{tx:'',inv:'',date:'',ta:null,L:[],sel:{},ls:''});mnDraw()};
+ACT.mnI=el=>{const t=mnTx().find(x=>x.id===el.dataset.id),s=t&&mnTxS(t);if(!s)return;if(MN.id&&s.id!==MN.sid)return;Object.assign(MN,{sid:s.id,sn:s.name,tx:t.id,inv:String(t.inv||'').slice(0,30),date:/^\d{4}-\d{2}-\d{2}$/.test(t.date||'')?t.date:'',ta:t.amt,iq:'',sq:'',L:[],sel:{},ls:''});mnDraw();mnLoad()};
 ACT.mnNo=()=>{Object.assign(MN,{tx:'',inv:nm(MN.iq).slice(0,30),date:'',ta:null,iq:''});mnDraw()};
-ACT.mnIx=()=>{Object.assign(MN,{tx:'',inv:'',date:'',ta:null,iq:''});mnDraw()};
+ACT.mnIx=()=>{Object.assign(MN,{tx:'',inv:'',date:'',ta:null,iq:'',L:[],sel:{},ls:''});mnDraw()};
 /* 1,180 = אלף מאה ושמונים; 11,80 = 11.80 */
 const mnA=v=>{const t=String(v||'').replace(/[₪\s]/g,'');return nu(/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)?t.replace(/,/g,''):t)};
-FRM.mnF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])'),a=mnA(x.amt);if(!MN.sid)return toast('בחרו ספק מהרשימה');if(!RS[x.rs])return toast('בחרו סיבה');if(!nm(x.pn))return toast('כתבו על מה הזיכוי');if(!(a>0))return toast('סכום לא תקין');if(mgr()&&nm(MN.iq))return toast('בחרו חשבונית מהרשימה, או מחקו את מה שכתבתם בחיפוש');
- const mk=()=>Object.assign({pn:nm(x.pn),rs:x.rs,amt:Math.round(a*100)/100,inv:MN.inv,date:MN.date,txId:MN.tx},MN.id?{op:'edm',id:MN.id}:{op:'add',supId:MN.sid,sup:String(MN.sn||'').slice(0,60)});
+FRM.mnF=async f=>{const b=f.querySelector('button:not([type])');if(MN.ls==='load'||MN.ls==='ai')return toast('רגע, השורות עוד נטענות');if(!MN.sid)return toast('בחרו ספק מהרשימה');
+ if(mgr()&&nm(MN.iq))return toast('בחרו חשבונית מהרשימה, או מחקו את מה שכתבתם בחיפוש');
+ const byL=MN.li!=null||(!MN.id&&MN.tx&&V4()&&MN.ls==='ok'&&MN.md==='ln'),hd=()=>({inv:MN.inv,date:MN.date,txId:MN.tx}),wh=()=>MN.id?{op:'edm',id:MN.id}:{op:'add',supId:MN.sid,sup:String(MN.sn||'').slice(0,60)};let body;
+ if(byL){const K=Object.keys(MN.sel).map(Number).sort((x,y)=>x-y),L=[];if(!K.length)return toast('סמנו לפחות שורה אחת, או עברו ל"רישום ידני"');
+  for(const i of K){const l=MN.L[i],s=MN.sel[i],r=mnCalc(l,s),pn=mnNm(l,i).slice(0,60);if(r.err){const e=document.getElementById('mnO'+i);if(e)e.scrollIntoView({block:'center'});return toast(pn+': '+r.err)}
+   const ln={i:MN.li!=null?MN.li:i};if(l.qty>0)ln.q=l.qty;if(l.cost>0)ln.c=l.cost;if(l.ct>1)ln.ct=l.ct;ln.un=bU(l);const o=mnOr(l);if(o){ln.e=o.e;if(o.t>0)ln.t=o.t}L.push(Object.assign({pn,rs:s.rs},r.d,{ln}))}
+  body=MN.li!=null?L[0]:{L}}
+ else{const s=MN.mm,r=mnCalc({},Object.assign({},s,{m:'amt'}));if(!RS[s.rs])return toast('בחרו סיבה');if(!nm(s.pn))return toast('כתבו על מה הזיכוי');if(r.err)return toast('סכום לא תקין');
+  body=Object.assign({pn:nm(s.pn),rs:s.rs},V4()?r.d:{amt:r.inc})}
  /* אותו תוכן אחרי תקלת רשת – אותו מזהה, כדי שלא יירשם פעמיים. תוכן שונה – קודם בודקים אם הניסיון הקודם בכל זאת נשמר, ואז עורכים אותו */
- let d=mk(),k=JSON.stringify(d);b.disabled=true;
- if(MN.pk&&MN.pk!==k&&!MN.id){const t0=Date.now();await crLoad(true);if(!(CR.t>=t0)){b.disabled=false;return toast('אין תשובה מהשרת. נסו שוב בעוד רגע')}
-  const o=crFind('m_'+MN.rq);if(o&&o.supId!==MN.sid){closeDlg();return toast('הזיכוי הקודם כבר נשמר אצל '+(o.sup||'הספק הקודם')+'. בדקו את הרשימה')}if(o){MN.id=o.id;d=mk();k=JSON.stringify(d)}}
+ const mk=()=>Object.assign({},body,hd(),wh());let d=mk(),k=JSON.stringify(d);b.disabled=true;
+ if(MN.pk&&MN.pk!==k&&!MN.id){const t0=Date.now(),K0=MN.k;await crLoad(true);if(MN.k!==K0||!f.isConnected)return;if(!(CR.t>=t0)){b.disabled=false;return toast('אין תשובה מהשרת. נסו שוב בעוד רגע')}
+  const was=((CR.r&&CR.r.open)||[]).filter(c=>c.id==='m_'+MN.rq||c.id.startsWith('m_'+MN.rq+'_')),o=was[0];
+  if(o&&(byL||was.length>1||o.id!=='m_'+MN.rq||o.supId!==MN.sid)){closeDlg();return toast('הניסיון הקודם כבר נשמר אצל '+(o.sup||'הספק')+'. בדקו את הרשימה וערכו שם')}if(o){MN.id=o.id;d=mk();k=JSON.stringify(d)}}
  if(MN.pk!==k){MN.pk=k;MN.rq=crid()}
- try{await crUpd(Object.assign({rq:MN.rq},d));closeDlg();sdFix();toast(d.op==='add'?'הזיכוי נוסף לרשימה':'נשמר')}catch(e){crFail(e,b)}};
+ try{const r=await crUpd(Object.assign({rq:MN.rq},d)),n=r&&r.rows?r.rows.length:1;closeDlg();sdFix();toast(d.op!=='add'?'נשמר':n>1?n+' זיכויים נוספו לרשימה':'הזיכוי נוסף לרשימה')}catch(e){crFail(e,b)}};
 
 /* ---------- עריכה ושליחה לספק ---------- */
 const SD={k:'',sel:new Set(),txt:'',man:false,ph:''};PI.credSend=SD;
 const sdG=()=>crGf(SD.k),sdL=()=>{const g=sdG();return g?g.L.filter(c=>SD.sel.has(c.id)):[]};
 function credTx(L){const I=new Map();L.forEach(c=>{const k=c.inv?'חשבונית '+c.inv+(c.date?' מתאריך '+dfmt(c.date):''):c.date?'תאריך '+dfmt(c.date):'בלי מספר חשבונית';if(!I.has(k))I.set(k,[]);I.get(k).push(c)});
  let n=0;const part=L.some(c=>(Number(c.lnk)||0)>0);let biz='';try{biz=bzNm()}catch(e){}
- return'שלום,\nנבקש חשבונית זיכוי'+(L.some(c=>c.man)?'':' על הפרשי מחיר')+':\n'+[...I].map(([h,A])=>'\n'+h+'\n'+A.map(c=>c.man?`${++n}. ${c.pn||''}\n${c.rs==='other'?'':(RS[c.rs]||'')+'. '}סכום ${sh(c.diffInc)} כולל מע"מ${(Number(c.lnk)||0)>0?` (כבר התקבלו ${sh(c.lnk)})`:''}`:`${++n}. ${c.pn||'מוצר'}\nכמות ${c.qty}, מחיר קודם ${sh(c.oldEx)}, חויבנו ${sh(c.newEx)}. הפרש ${sh(c.diffEx)} לפני מע"מ${(Number(c.lnk)||0)>0?` (כבר התקבלו ${sh(c.lnk)} כולל מע"מ)`:''}`).join('\n')).join('\n')
+ return'שלום,\nנבקש חשבונית זיכוי'+(L.some(c=>c.man)?'':' על הפרשי מחיר')+':\n'+[...I].map(([h,A])=>'\n'+h+'\n'+A.map(c=>c.man?`${++n}. ${c.pn||''}\n${c.rs==='other'?'':(RS[c.rs]||'')+'. '}${c.m==='price'?`${uQ(c.qty,c.un)}, חויבנו ${sh(c.newEx)} במקום ${sh(c.oldEx)} ${uN(c.un)}. הפרש ${sh(c.diffEx)} לפני מע"מ`:c.m==='all'||c.m==='qty'?`${uQ(c.qty,c.un)}, מחיר ${sh(c.newEx)} ${uN(c.un)}. סכום ${sh(c.diffEx)} לפני מע"מ`:`סכום ${sh(c.diffInc)} כולל מע"מ`}${(Number(c.lnk)||0)>0?` (כבר התקבלו ${sh(c.lnk)})`:''}`:`${++n}. ${c.pn||'מוצר'}\nכמות ${c.qty}, מחיר קודם ${sh(c.oldEx)}, חויבנו ${sh(c.newEx)}. הפרש ${sh(c.diffEx)} לפני מע"מ${(Number(c.lnk)||0)>0?` (כבר התקבלו ${sh(c.lnk)} כולל מע"מ)`:''}`).join('\n')).join('\n')
   +'\n\n'+(part?'':`סה"כ לפני מע"מ: ${sh(L.reduce((a,c)=>a+(Number(c.diffEx)||0),0))}\n`)+`${part?'יתרה לזיכוי':'סה"כ'} כולל מע"מ: ${sh(L.reduce((a,c)=>a+rest(c),0))}\n\nתודה,\n${biz}`}
 /* אחרי שינוי: הודעה שלא נערכה ביד נבנית מחדש; הודעה שנערכה נשארת, עם כפתור לעדכון */
 const sdFix=()=>{if(!SD.k)return;const g=sdG(),A=new Set(g?g.L.map(c=>c.id):[]);[...SD.sel].forEach(i=>{if(!A.has(i))SD.sel.delete(i)});if(!SD.man)SD.txt=credTx(sdL());else SD.old=true;re('piCredSend')};

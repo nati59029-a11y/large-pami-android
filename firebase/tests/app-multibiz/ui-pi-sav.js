@@ -8,7 +8,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ALL = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders'].map((k) => [k, true]));
 const ok = (route, result) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result }) });
 const calls = [];
-const CRED = { open: [{ id: 'c1', st: 'open', sup: 'שמאי', supId: 's1', pn: 'נייר טואלט', oldEx: 1, newEx: 2, qty: 50, diffEx: 50, diffInc: 59, inv: '77', date: '2026-11-20', byName: 'דני', lnk: 20, links: [{ tx: 't0', amt: 20, inv: 'ז1', date: '2026-11-25' }] }], done: [], v: 3 };
+const CRED = { open: [{ id: 'c1', st: 'open', sup: 'שמאי', supId: 's1', pn: 'נייר טואלט', oldEx: 1, newEx: 2, qty: 50, diffEx: 50, diffInc: 59, inv: '77', date: '2026-11-20', byName: 'דני', lnk: 20, links: [{ tx: 't0', amt: 20, inv: 'ז1', date: '2026-11-25' }] }], done: [], v: 4, vat: 18 };
 CRED.open.push(Object.assign({}, CRED.open[0], { id: 'c2', pn: 'מפית', lnk: 0, links: [], diffEx: 10, diffInc: 11.8, oldEx: 1, newEx: 2, qty: 10, at: 1 }), Object.assign({}, CRED.open[0], { id: 'c3', pn: 'מפית', lnk: 0, links: [], diffEx: 10, diffInc: 11.8, oldEx: 1, newEx: 2, qty: 10, at: 2 }), Object.assign({}, CRED.open[0], { id: 'c4', sup: 'פאלאס', supId: 's4', pn: 'צלחות', lnk: 0, links: [], diffEx: 70.2, diffInc: 82.84 }));
 const SAV = { ok: true, ym: '2026-11', emps: [{ emp: 'e_a', name: 'אבי', all: 12.5, m: { '2026-11': 7 } }], rows: [{ emp: 'e_a', name: 'אבי', pid: 'pA', pn: 'במבה', sup: 'אסם', pinv: 'i1', inv: '5001', date: '2026-11-12', ym: '2026-11', qty: 10, hi: 3, lo: 2.5, unit: 0.5, total: 5 }, { emp: 'e_a', name: 'אבי', pid: 'pA', pn: 'במבה', sup: 'אסם', pinv: 'i2', inv: '5002', date: '2026-11-14', ym: '2026-11', qty: 4, hi: 3, lo: 2.5, unit: 0.5, total: 2 }] };
 const LINES = [{ n: 'במבה', bc: '729001', qty: 10, unit: 'u', cost: 2.5, pid: 'pA' }, { n: 'ביסלי', bc: '729002', qty: 5, unit: 'u', cost: 4, pid: 'pB' }];
@@ -24,7 +24,9 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
     if (fn === 'piSavList') return ok(route, SAV);
     if (fn === 'piCredList') return ok(route, CRED);
     if (fn === 'piCredUpd') { // כמו השרת: מעדכן ומחזיר את השורות
+      if (b.op === 'add' && b.L) { const rows = b.L.map((x, i) => ({ id: 'm_' + b.rq + '_' + i, st: 'open', man: true, vat: 18, pn: x.pn, rs: x.rs, m: x.m, un: x.un || '', ln: x.ln, oldEx: x.ok || 0, newEx: x.px || x.amtEx, qty: x.q || 1, diffEx: x.m === 'amt' ? x.amtEx : Math.round((x.px - (x.ok || 0)) * x.q * 100) / 100, diffInc: x.m === 'amt' ? x.amtEx * 1.18 : Math.round((x.px - (x.ok || 0)) * x.q * 118) / 100, sup: b.sup, supId: b.supId, inv: b.inv, date: b.date, txi: b.txId, at: 9 })); CRED.open.push(...rows); return ok(route, { ok: true, rows, dup: false }); }
       if (b.op === 'add') { if (b.pn === 'נפילה') { CRED.open.push({ id: 'm_' + b.rq, st: 'open', man: true, pn: b.pn, rs: b.rs, diffInc: b.amt, diffEx: 1, sup: b.sup, supId: b.supId, inv: '', date: '', txi: '', at: 9 }); return route.abort(); } const row = { id: 'm_' + b.rq, st: 'open', man: true, pn: b.pn, rs: b.rs, diffInc: b.amt, diffEx: b.amt / 1.18, oldEx: 0, newEx: b.amt / 1.18, qty: 1, sup: b.sup, supId: b.supId, inv: b.inv, date: b.date, txi: b.txId, at: 9 }; CRED.open.push(row); return ok(route, { ok: true, rows: [row], dup: false }); }
+      if (b.op === 'edm' && b.m) Object.assign(CRED.open.find((c) => c.id === b.id) || {}, { pn: b.pn, rs: b.rs });
       const rows = CRED.open.filter((c) => (b.ids || [b.id]).includes(c.id)); rows.forEach((c) => { c.th = (c.th || []).concat([{ k: b.op === 'st' ? b.to : b.op === 'msg' ? b.who : b.op, x: b.note || b.txt || '', name: 'דני', at: Date.now(), rq: b.rq }]); if (b.op === 'st') { c.wst = b.to === 'new' ? '' : b.to; c.why = b.to === 'rej' ? b.note : ''; } if (b.op === 'edit') Object.assign(c, { pn: b.pn, qty: b.qty, diffEx: 20, diffInc: 23.6 }); if (b.op === 'rm') c.st = 'del'; });
       CRED.open = CRED.open.filter((c) => c.st === 'open'); return ok(route, { ok: true, rows }); }
     if (fn === 'piClaim') return ok(route, { ok: true, id: b.id, inv: { st: 'new', sup: 'אסם', inv: '1', date: '2026-11-12', lines: JSON.parse(JSON.stringify(LINES)), np: 0 }, rev: 0, lk: { uid: 'm', name: 'm', t: Date.now() }, until: Date.now() + 1e6, vat: 18, ord: true, m: M, sav: 1 });
@@ -102,7 +104,8 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
   await typ('mnIQ', '1,180'); check('חיפוש לפי סכום', (await lst('mnIl')).length === 1);
   if (shots) await page.screenshot({ path: path.join(shots, 'man-search.png') });
   await D(() => document.querySelector('#mnIl [data-id="tm1"]').click()); await sleep(100);
-  const sub = (o) => D((o1) => { const f = document.querySelector('#dlg form[data-f="mnF"]'); Object.entries(o1).forEach(([k, v]) => { f.elements[k].value = v; }); f.requestSubmit(); }, o);
+  const fill = (x, o) => D(([x1, o1]) => { Object.entries(o1).forEach(([k, v]) => { const e = document.querySelector(`#mnBd [data-x="${x1}"][data-k="${k}"]`); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }); }, [x, o]);
+  const send = () => D(() => document.querySelector('#dlg form[data-f="mnF"]').requestSubmit()), sub = async (o) => { const q = Object.assign({}, o); if (q.amt) { q.inc = q.amt; delete q.amt; } await fill('m', q); await send(); };
   const m0 = calls.length; await sub({ rs: 'dmg', pn: '2 קרטונים פגומים', amt: '1,000' }); await sleep(500);
   const ad = upd();
   check('נשמר: הספק מהחשבונית, קישור, מספר מלא וסכום 1,000', calls.length === m0 + 1 && ad.op === 'add' && ad.supId === 'm1' && ad.txId === 'tm1' && ad.inv === '900123456' && ad.date === '2026-12-01' && ad.amt === 1000 && ad.rs === 'dmg', ad);
@@ -140,6 +143,52 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
   // מספר שתוקן בהוצאה אחרי הקישור – מוצג המעודכן
   await D(async () => { S.tx.find((t) => t.id === 'tm1').inv = '900999'; ACT.pcRe(); }); await sleep(600);
   check('מספר חשבונית עדכני מההוצאה', await D(() => PI.cred.r.open.find((c) => c.txi === 'tm1').inv === '900999'));
+  // לפי שורות בחשבונית
+  const V = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : { stringValue: v }), pinvs = [];
+  await ctx.route('**/pinv/**', (route) => { const u = route.request().url(); pinvs.push(u); if (!/pinv\/ipiFILE1/.test(u)) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 404, status: 'NOT_FOUND' } }) });
+    const Ls = [{ n: 'תותים קפואים', qty: 24, unit: 'ct', ct: 12, cost: 8.33, raw: '2 קרטון × 100 = 200' }, { n: 'אגסים 7290001234567', qty: 10, unit: 'u', cost: 7.5 }, { n: 'ענבים', qty: 3, unit: 'u' }];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x', fields: { lines: { arrayValue: { values: Ls.map((l) => ({ mapValue: { fields: Object.fromEntries(Object.entries(l).map(([k, v]) => [k, V(v)])) } })) } } } }) }); });
+  await D(() => { const k = S.cats.find((c) => c.beh === 'sup').id; S.tx.push({ id: 'tl1', t: 'exp', cat: k, sub: 'm1', inv: '115299', amt: 300, date: '2026-12-01', file: 'FILE1' }, { id: 'tl2', t: 'exp', cat: k, sub: 'm1', inv: '115300', amt: 300, date: '2026-12-01', file: 'FILE2' }); });
+  const open = async (q, id) => { await D(() => document.querySelector('[data-a="pcAdd"]').click()); await sleep(150); await typ('mnIQ', q); await D((i1) => document.querySelector('#mnIl [data-id="' + i1 + '"]').click(), id); await sleep(700); };
+  const ck = (i) => D((i1) => { const e = document.querySelector('[data-c="mnCk"][value="' + i1 + '"]'); e.checked = !e.checked; e.dispatchEvent(new Event('change', { bubbles: true })); }, i), chip = (x, k, v) => D(([x1, k1, v1]) => document.querySelector(`[data-a="mnSt"][data-x="${x1}"][data-k="${k1}"][data-v="${v1}"]`).click(), [x, k, v]), out = (i) => D((i1) => document.getElementById(i1).innerText.replace(/[\u200e\u200f\u00a0]/g, ''), i), fv = (x, k) => D(([x1, k1]) => document.querySelector(`#mnBd [data-x="${x1}"][data-k="${k1}"]`).value, [x, k]);
+  await open('115299', 'tl1');
+  check('שורות החשבונית מוצגות עם כמות, קרטונים ומחיר', await D(() => document.querySelectorAll('[data-c="mnCk"]').length) === 3 && /2 קרטונים \(24 יח׳\)/.test(await out('mnL0')) && /100\.00/.test(await out('mnL0')), await out('mnL0'));
+  if (shots) await page.screenshot({ path: path.join(shots, 'ln-list.png') });
+  const c0 = calls.length; await send(); await sleep(150); check('בלי שורה מסומנת – לא נשלח', calls.length === c0);
+  await ck(0); check('חייבים לבחור סיבה', /בחרו סיבה/.test(await out('mnO0'))); await fill(0, { rs: 'miss' }); check('כל השורה = הסה"כ שבחשבונית (200, לא 199.92)', /200\.00/.test(await out('mnO0')) && /236\.00/.test(await out('mnO0')), await out('mnO0'));
+  await chip(0, 'm', 'qty'); check('קרטון אחד – 100 לפני מע"מ, 118 כולל', /100\.00/.test(await out('mnO0')) && /118\.00/.test(await out('mnO0')), await out('mnO0'));
+  await fill(0, { q: '3' }); check('יותר ממה שבחשבונית – נחסם', /רק 2 קרטונים/.test(await out('mnO0')), await out('mnO0'));
+  await chip(0, 'un', 'u'); await fill(0, { q: '5' }); check('5 יחידות מקרטון של 100 = 41.67', /41\.67/.test(await out('mnO0'))); await chip(0, 'un', 'ct');
+  await ck(1); await fill(1, { rs: 'price' });
+  check('הפרש מחיר: המחיר שחויבנו מזוהה לבד', await fv(1, 'px') === '7.5' && await fv(1, 'q') === '10');
+  await fill(1, { okI: '7.08' }); check('מחיר נכון כולל מע"מ ממלא את לפני מע"מ; ההפרש 15 / 17.70', await fv(1, 'okE') === '6' && /15\.00/.test(await out('mnO1')) && /17\.70/.test(await out('mnO1')), await out('mnO1'));
+  await fill(1, { okE: '6.2' }); check('ולהפך', await fv(1, 'okI') === '7.32' && /13\.00/.test(await out('mnO1')));
+  if (shots) await page.screenshot({ path: path.join(shots, 'ln-cfg.png') }), await D(() => document.getElementById('mnL1').scrollIntoView()), await page.screenshot({ path: path.join(shots, 'ln-price.png') });
+  await ck(2); await fill(2, { rs: 'other' }); await chip(2, 'm', 'amt'); const c1 = calls.length; await send(); await sleep(150); check('שורה בלי פרטים – השמירה נעצרת', calls.length === c1);
+  await fill(2, { inc: '118' }); check('סכום כולל ממלא לפני מע"מ', await fv(2, 'ex') === '100'); await fill(2, { ex: '50' }); check('סכום לפני ממלא כולל', await fv(2, 'inc') === '59');
+  check('סה"כ: 100 + 13 + 50 = 163', /163\.00/.test(await out('mnT')) && /192\.34/.test(await out('mnT')), await out('mnT'));
+  const ovL = await D(() => [...document.querySelectorAll('#dlg *')].filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.right > innerWidth + 1 || q.left < -1); }).length); check('שורות: 360px בלי גלישה', ovL === 0, ovL);
+  await send(); await sleep(600); const bl = upd();
+  check('נשלח: שלוש שורות, כל אחת עם הפרטים שלה', bl.op === 'add' && bl.txId === 'tl1' && bl.inv === '115299' && JSON.stringify(bl.L) === JSON.stringify([
+    { pn: 'תותים קפואים', rs: 'miss', m: 'qty', un: 'ct', q: 1, px: 100, ln: { i: 0, q: 24, c: 8.33, ct: 12, un: 'ct', e: 100, t: 200 } }, { pn: 'אגסים', rs: 'price', m: 'price', un: 'u', q: 10, px: 7.5, ok: 6.2, ln: { i: 1, q: 10, c: 7.5, un: 'u' } }, { pn: 'ענבים', rs: 'other', m: 'amt', amtEx: 50, ln: { i: 2, q: 3, un: 'u' } }]), bl);
+  await D(() => go('piCredS', 'm1')); await sleep(300); if (shots) await page.screenshot({ path: path.join(shots, 'ln-rows.png'), fullPage: true });
+  const t1 = (await txt()).replace(/[\u200e\u200f\u00a0]/g, ''); check('הרשימה: כמות ומחירים', /קרטון אחד × 100\.00/.test(t1) && /10 יח׳, חויבנו 7\.50\s?₪ במקום 6\.20/.test(t1), t1.slice(0, 700));
+  await D(() => { [...document.querySelectorAll('[data-cr^="m_"]')].find((x) => /תותים/.test(x.innerText)).querySelector('[data-a="pcEd"]').click(); }); await sleep(200);
+  check('עריכה: אותה כמות ויחידה, בלי שינוי חשבונית', await fv(0, 'q') === '1' && await D(() => !document.querySelector('[data-a="mnIx"]')));
+  await fill(0, { q: '2' }); await send(); await sleep(500); check('עריכה נשלחת עם החישוב', upd().op === 'edm' && upd().q === 2 && upd().un === 'ct' && upd().px === 100 && upd().ln.i === 0 && upd().txId === 'tl1', upd());
+  await D(() => document.querySelector('[data-a="pcSend"]').click()); await sleep(300); const mt = (await D(() => document.querySelector('textarea[data-i="pcTxt"]').value)).replace(/[\u200e\u200f\u00a0]/g, '');
+  check('ההודעה לספק מפרטת מחיר נכון והפרש', /חויבנו 7\.50\s?₪ במקום 6\.20\s?₪ ליחידה\. הפרש 13\.00/.test(mt), mt);
+  await D(() => { while (cur().v !== 'piCred') goBack(); }); await sleep(300);
+  await open('115299', 'tl1'); check('שורה שכבר בזיכויים מסומנת', /כבר ברשימת הזיכויים/.test(await out('mnL0')));
+  await D(() => document.querySelector('[data-a="mnMd"][data-v="man"]').click()); await sub({ rs: 'other', pn: 'הובלה' , inc: '' }); await fill('m', { ex: '20' }); await send(); await sleep(500);
+  check('רישום ידני לפני מע"מ', upd().op === 'add' && !upd().L && upd().amtEx === 20 && upd().amt === undefined && upd().pn === 'הובלה', upd());
+  // אין שורות שמורות – זיהוי מהצילום
+  await D(() => { PI.readInv = async (f) => { window.__rf = f; return { lines: [{ n: 'מלפפון', qty: 4, unit: 'u', cost: 5 }] }; }; });
+  await open('115300', 'tl2'); check('אין שורות: רישום ידני וכפתור זיהוי', await D(() => !!document.querySelector('[data-a="mnAi"]') && !!document.querySelector('#mnBd [data-k="pn"]')));
+  if (shots) await page.screenshot({ path: path.join(shots, 'ln-none.png') });
+  await D(() => { const f0 = PI.readInv; PI.readInv = async (f) => { const r = await f0(f); r.lines.push({ n: 'כמות תוקנה', qty: 36, unit: 'ct', ct: 12, cost: 8.33, raw: '2 קרטון × 100 = 200' }, { n: 'סהכ שגוי', qty: 10, unit: 'u', cost: 5, raw: '10 יח׳ × 5 = 500' }); return r; }; });
+  await D(() => document.querySelector('[data-a="mnAi"]').click()); await sleep(300); check('כמות שתוקנה: 3 קרטונים × 100 = 300', /100\.00/.test(await out('mnL1')) && /300\.00/.test(await out('mnL1')), await out('mnL1'));
+  check('סה"כ שלא מתאים: מחושב 50, עם אזהרה', /50\.00/.test(await out('mnL2')) && /שימו לב/.test(await out('mnL2')), await out('mnL2')); check('זיהוי מהצילום מציג שורות', /מלפפון/.test(await out('mnBd')) && await D(() => window.__rf) === 'FILE2'); await D(() => closeDlg());
   CRED.open = CRED.open.filter((c) => !c.man); await D(() => { PI.cred.r.open = PI.cred.r.open.filter((c) => !c.man); go('piCredS', 's1'); }); await sleep(300);
   await page.evaluate(() => document.querySelector('[data-a="pcPart"]').click()); await sleep(300);
   await page.evaluate(() => { const f = document.querySelector('#dlg form[data-f="pcDoneF"]'); f.querySelector('input[name=note]').value = 'ז-9'; f.requestSubmit(); }); await sleep(800);
