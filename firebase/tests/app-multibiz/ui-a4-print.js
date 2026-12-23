@@ -123,7 +123,7 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   let k6 = await stuck(); await shot(ph, 'a4-9-kick.png'); check('13 לפני הלחיצה – אין איפוס', !B.rst);
   await ph.click('#a4Bn [data-a=a4Kick]'); check('13 מהטאבלט: איפוס של סמסונג, וההדפסה ממשיכה', await until(() => (B.rst || []).length === 1 && B.hj[k6].state === 'done', 40000) && /M382/.test(B.rst[0]), B.rst);
   check('13 הבקשה נסגרה בלי להדפיס', await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000), Object.values(B.q).map((x) => x.nm + ':' + x.st)); const nk = B.printed.length;
-  B.rsE = 'no-task'; k6 = await stuck(); await st.click('#a4Ov [data-a=a4KickL]'); check('13 מהמחשב, בלי רכיב האיפוס – הוראה לכבות ולהדליק', await until(async () => /לכבות את המדפסת/.test(await txt(st, '#a4Ov')) && /לכבות את המדפסת/.test(await txt(ph, '#a4Bn')), 40000), await txt(ph, '#a4Bn')); check('13 בלי הדפסה כפולה', B.printed.length === nk + 1);
+  B.rsE = 'no-task'; k6 = await stuck(); await st.click('#a4Ov [data-a=a4KickL]'); check('13 מהמחשב, בלי רכיב האיפוס – הוראה להפעיל מחדש את המחשב', await until(async () => /להפעיל מחדש את המחשב/.test(await txt(st, '#a4Ov')) && /להפעיל מחדש את המחשב/.test(await txt(ph, '#a4Bn')), 40000), await txt(ph, '#a4Bn')); check('13 בלי הדפסה כפולה', B.printed.length === nk + 1);
   B.hj[k6] = { state: 'done' }; B.rsE = ''; await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000);
   // ביטול באמצע
   await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n0 + 5, 30000); const j3 = B.printed[n0 + 4].id;

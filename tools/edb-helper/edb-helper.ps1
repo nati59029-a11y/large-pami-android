@@ -624,6 +624,8 @@ function Handle($client) {
     if (-not $okOrigin) { Send-Resp $stream 403 @{ ok = $false; err = 'origin' } $null $false; return }
     $cl = [string]$H['content-length']
     if ($H.ContainsKey('transfer-encoding') -or ($cl -and $cl -ne '0')) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+    # right after a reset the printer list is not available for a moment - answer before asking Windows
+    if (((Get-Date) - $script:ResetAt).TotalSeconds -lt 60) { Send-Resp $stream 200 @{ ok = $false; err = 'wait' } $ao $false; return }
     $name = $null; if (-not [string]::IsNullOrWhiteSpace([string]$Q['p'])) { $name = Find-Printer ([string]$Q['p']) }
     if (-not $name) { Send-Resp $stream 404 @{ ok = $false; err = 'no-printer' } $ao $false; return }
     $why = Start-Reset $name
