@@ -190,7 +190,7 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.equal(u.searchParams.get('state'), s);
     assert.equal(u.searchParams.get('redirect_uri'), WE.pageUrl());
     assert.equal(u.searchParams.get('response_type'), 'code');
-    assert.equal(JSON.parse(u.searchParams.get('extras')).featureType, 'whatsapp_business_app_onboarding');
+    assert.deepEqual(JSON.parse(u.searchParams.get('extras')), { setup: {}, featureType: 'whatsapp_business_app_onboarding' }, 'בלי version / sessionInfoVersion (הגרסה נקבעת ב-Configuration)');
     assert.ok(!/<script/.test(res.body), 'בלי סקריפטים');
     assert.doesNotMatch(res.headers['Content-Security-Policy'], /script-src/);
     assert.ok(!res.body.includes(process.env.WA_APP_SECRET));
@@ -513,6 +513,21 @@ describe('תבניות: סנכרון, חיבור אוטומטי לשליחה, we
     assert.equal(wt.oc, 'lp_oc_v1'); assert.equal(wt.inv, 'my_own_inv', 'לא דורסים בחירה של העסק');
     assert.equal(metaReqs(/message_templates$/).filter((x) => x.method === 'POST').length, before + 1, 'רק החסרה הוגשה');
     assert.equal(r.r.tpls.find((t) => t.name === 'lp_oc_v1').st, 'ok');
+  });
+  it('דו־קיום שלא הושלם אצל Meta (ON_PREMISE): לא מוצג דף אישור, שום דבר לא נכתב; במספר חדש זה לא חוסם', async () => {
+    const m = meta(); WM.state.es.phones[m.pnid].pt = 'ON_PREMISE';
+    const res = await post({ s: stateOf(await startUrl(M1, 'coexist')), code: m.code, waba: m.waba, pnid: m.pnid });
+    assert.equal(res.code, 409); assert.match(res.body, /Meta עוד לא סיימה/); assert.equal(confirmTok(res), '');
+    assert.equal(metaReqs(/subscribed_apps/).length, 0);
+    const m2 = meta(); WM.state.es.phones[m2.pnid].pt = 'NOT_APPLICABLE';
+    assert.notEqual(confirmTok(await post({ s: stateOf(await startUrl(M1, 'new')), code: m2.code, waba: m2.waba, pnid: m2.pnid })), '');
+  });
+  it('status: מצב החיבור אצל Meta – ok / part, ובלי חיבור ריק', async () => {
+    assert.equal((await call(M1, { op: 'status' })).r.live, '');
+    await connected();
+    assert.equal((await call(M1, { op: 'status' })).r.live, 'ok');
+    WM.state.es.phones[PNID].pt = 'ON_PREMISE';
+    assert.equal((await call(M1, { op: 'status' })).r.live, 'part');
   });
   it('tplSync בלי חיבור אוטומטי / עובד – נדחה; status לא חושף אסימון', async () => {
     assert.equal((await call(M1, { op: 'tplSync' })).reason, 'no-waba');

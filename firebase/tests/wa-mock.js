@@ -55,7 +55,7 @@ function esRoute(req, path, q, body, json) {
   if (req.method === 'GET' && (m = /^\/v\d+\.\d+\/(\d+)$/.exec(path)) && es.phones[m[1]]) {
     const t = es.tokens[tokOf()];
     const ph = es.phones[m[1]];
-    return t && t.wabas.includes(ph.waba) ? (json(200, { id: m[1], display_phone_number: ph.num, verified_name: ph.name || '' }), true) : (json(403, { error: { message: 'no access' } }), true);
+    return t && t.wabas.includes(ph.waba) ? (json(200, { id: m[1], display_phone_number: ph.num, verified_name: ph.name || '', platform_type: ph.pt || 'CLOUD_API', is_on_biz_app: ph.biz !== false }), true) : (json(403, { error: { message: 'no access' } }), true);
   }
   return false;
 }
