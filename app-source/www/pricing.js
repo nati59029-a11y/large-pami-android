@@ -110,16 +110,20 @@ async function upImg(j,P){if(!P){try{P=await pages(j.fid)}catch(e){if(e&&e.perm)
  for(let k=0;k<np;k++)await fnc('piImg',{id:'i'+j.rq,k,np,data:du.slice(k*PI.ch,(k+1)*PI.ch)})}
 /* מע"מ העסק (ordcfg/main.vat, כמו במודול ההזמנות) – רק לחשבונית שהמחירים בה כוללים מע"מ. לא נקרא / אין – ברירת המחדל */
 let VAT=null;async function vatOf(){if(VAT!=null)return VAT;try{const d=await fsx('/ordcfg/main');const v=d&&d.fields&&d.fields.vat?fvj(d.fields.vat):null;VAT=typeof v==='number'&&v>=0&&v<=100?v:undefined}catch(e){return undefined}return VAT}
-async function run(j){
- if(j.t==='v'){await fnc('piVoid',{id:'i'+j.rq});return}
- let P0=null;
- if(j.cr){if(j.fid)await upImg(j);return}
- if(!j.r){P0=await pages(j.fid);const parts=P0.map(p=>({inline_data:p}));
+/* זיהוי השורות מהצילום (גם לזיכוי ידני, pricing-sav.js – שם בלי ליצור חשבונית לתמחור) */
+async function readInv(P0){const parts=P0.map(p=>({inline_data:p}));
   const ai=ps=>shAIcall({contents:[{parts:[{text:''}].concat(ps)}],generationConfig:{responseMimeType:'application/json',temperature:0}},'srv',PI.tmo,false,'invlines');
   let x;try{x=PricingLines.invLines(String(await ai(parts)||''),await vatOf())}
   catch(e){/* 25.11.2026: חשבונית של כמה עמודים שלא הספיקה בזמן – מזהים עמוד-עמוד ומחברים את השורות */
    if(parts.length<2||!(e&&(e.ab||e.http===504||e.rs==='time-budget'||e.rs==='timeout'||e.st==='DEADLINE_EXCEEDED')))throw e;
    x={sup:'',inv:'',date:'',lines:[]};for(let pk=0;pk<parts.length;pk++){const p=parts[pk],y=PricingLines.invLines(String(await ai([p])||''),await vatOf());(y.lines||[]).forEach(l=>{if(l.bx)l.bx[0]=pk});/* עמוד שזוהה לבד – מספר העמוד האמיתי */x.sup=x.sup||y.sup;x.inv=x.inv||y.inv;x.date=x.date||y.date;x.lines=x.lines.concat(y.lines||[])}}
+  return x}
+PI.readInv=async fid=>readInv(await pages(fid));
+async function run(j){
+ if(j.t==='v'){await fnc('piVoid',{id:'i'+j.rq});return}
+ let P0=null;
+ if(j.cr){if(j.fid)await upImg(j);return}
+ if(!j.r){P0=await pages(j.fid);const x=await readInv(P0);
   j.r={sup:x.sup,inv:x.inv,date:x.date,lines:x.lines};
   const L=qGet(),k=L.findIndex(y=>y.rq===j.rq&&y.t===j.t);if(k>=0){L[k].r=j.r;qSet(L)}}
  const r=j.r,d={reqId:j.rq,sup:String(j.sup||r.sup||'').slice(0,60),inv:String(j.inv||r.inv||'').slice(0,30),date:DATE_OK(j.date)?j.date:(DATE_OK(r.date)?r.date:''),lines:(r.lines||[]).slice(0,100)};
