@@ -31,7 +31,13 @@ async function fields(id, token, list) { const o = {}; for (const f of list) { c
   const s = await get(APP + '/subscriptions', at); out.appSubs = s.err ? s : (s.data || []).filter((x) => x.object !== 'user').map((x) => [x.active, x.callback_url, (x.fields || []).map((f) => f.name + ':' + f.version)]);
   const sa = await get(WB + '/subscribed_apps', at); out.wabaApps = sa.err ? sa : (sa.data || []).map((x) => ({ ours: (x.whatsapp_business_api_data || {}).id === APP }));
   out.phone = await fields(N, at, ['status', 'platform_type', 'health_status']);
-  out.excl = process.env.EXCL; out.probe = process.env.PROBE; out.logs2 = process.env.LOGS2;
+  out.vers = process.env.VERS; out.used = process.env.USED;
+  const ut = (process.env.AT || '').trim(); hide.push(ut); out.at = { len: ut.length, looks: /^EAA/.test(ut) };
+  if (/^EAA/.test(ut)) {
+    const d = await get('debug_token', at, { input_token: ut }), x = d.data || {}; out.at.dbg = d.err ? d : { valid: x.is_valid, type: x.type, app: x.app_id === APP, exp: x.expires_at, scopes: x.scopes, g: (x.granular_scopes || []).map((g) => [g.scope, (g.target_ids || []).length, (g.target_ids || []).includes(WB)]), e: x.error && x.error.message };
+    const sb = await get(WB + '/subscribed_apps', ut); out.wabaApps = sb.err ? sb : (sb.data || []).map((x) => ({ ours: (x.whatsapp_business_api_data || {}).id === APP, name: (x.whatsapp_business_api_data || {}).name, ov: x.override_callback_uri || null }));
+    out.phone = await fields(N, ut, ['status', 'platform_type', 'account_mode', 'code_verification_status', 'name_status', 'webhook_configuration', 'health_status']);
+  }
   out.logs = (process.env.LOGS || '').split('\n').slice(0, 60);
   const k = crypto.randomBytes(32), iv = crypto.randomBytes(12), ci = crypto.createCipheriv('aes-256-gcm', k, iv);
   const e = Buffer.concat([ci.update(JSON.stringify(clean(out))), ci.final(), ci.getAuthTag()]);

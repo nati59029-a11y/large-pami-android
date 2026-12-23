@@ -28,10 +28,9 @@ jobs:
           get() { gcloud secrets versions access latest --secret="$1" --project "$P" 2>/dev/null || true; }
           export K="$(get WA_TOK_KEY)" AS="$(get WA_APP_SECRET)"
           export LOGS="$(gcloud logging read "(resource.labels.service_name=\"secwahook\" OR resource.labels.function_name=\"secWaHook\" OR httpRequest.requestUrl:\"secWaHook\") AND timestamp>=\"$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)\"" --project "$P" --limit 60 --format='value(timestamp,logName.basename(),httpRequest.requestMethod,httpRequest.status,severity,jsonPayload.message,jsonPayload.reason,textPayload)' 2>&1 | sed -E 's/[0-9]{9,}/<num>/g' | cut -c1-260)"
-          export EXCL="$(gcloud logging sinks describe _Default --project "$P" --format='value(exclusions)' 2>&1 | cut -c1-600)"
-          export PROBE="$(curl -s -o /dev/null -w '%{http_code}' "https://us-central1-$P.cloudfunctions.net/secWaHook?hub.mode=probe")"
-          sleep 25
-          export LOGS2="$(gcloud logging read "resource.labels.service_name=\"secwahook\" AND timestamp>=\"$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)\"" --project "$P" --limit 10 --format='value(timestamp,logName.basename(),httpRequest.requestMethod,httpRequest.status)' 2>&1)"
+          export AT="$(get WA_ACCESS_TOKEN)"
+          export VERS="$(gcloud secrets versions list WA_ACCESS_TOKEN --project "$P" --format='value(name.basename(),state,createTime)' 2>&1 | head -5)"
+          export USED="$(for f in secwahook mbxwork mbxwa; do for r in us-central1 europe-west1; do gcloud run services describe $f --region $r --project "$P" --format=json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["metadata"]["name"],[(e["name"],e["valueFrom"]["secretKeyRef"]["key"]) for c in d["spec"]["template"]["spec"]["containers"] for e in c.get("env",[]) if "valueFrom" in e and e["name"].startswith("WA_")])' 2>/dev/null; done; done)"
           [ -n "$K" ] && echo "key readable: yes" || echo "key readable: no"
           [ -n "$AS" ] && echo "app secret readable: yes" || echo "app secret readable: no"
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" NODE_PATH="$RUNNER_TEMP/n/node_modules" node .github/wa-check.js
