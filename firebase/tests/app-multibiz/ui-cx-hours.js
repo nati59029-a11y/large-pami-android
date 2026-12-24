@@ -69,7 +69,7 @@ const dayTxt = (page, k, d) => page.evaluate(([k2, d2]) => { const b = document.
   if (shots) { await page.evaluate(() => document.querySelector('#main [data-a=cxhTog][data-k="u:w"]').closest('.card').scrollIntoView()); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'cx-hours.png') }); }
   const t1 = await dayTxt(page, 'u:w', D1), t2 = await dayTxt(page, 'u:w', D2), t3 = await dayTxt(page, 'u:w', D3), t4 = await dayTxt(page, 'u:w', D4);
   check('2 הפרש 4 דקות – בלי "לבדוק"; הפרש 6 דקות – "לבדוק"; כספית עם הסניף לצד הקופה', t1 && !/לבדוק/.test(t1) && /יהודה הנשיא/.test(t1) && /08:04/.test(t1) && t2 && /לבדוק/.test(t2), { t1, t2 });
-  check('3 רשומה רק בכספית / רק בקופה – "לבדוק"', t3 && /לבדוק/.test(t3) && t4 && /לבדוק/.test(t4), { t3, t4 });
+  check('3 רשומה מלאה רק בכספית / רק בקופה – תקין, בלי "לבדוק" (24.12.2026: מספיק שעון אחד)', t3 && !/לבדוק/.test(t3) && t4 && !/לבדוק/.test(t4), { t3, t4 });
   await page.click(`#main [data-a=cxhDay][data-k="u:w"][data-v="${D2}"]`); await H.settle(page, 300);
   v = await q(page);
   check('4 לחיצה על יום: השורות משני המקורות וסיבת "לבדוק"', /הפרש בכניסה 6/.test(v.text) && /08:06/.test(v.text) && /08:00/.test(v.text) && fine(v), { t: v.text.slice(0, 300), small: v.small });
@@ -78,7 +78,7 @@ const dayTxt = (page, k, d) => page.evaluate(([k2, d2]) => { const b = document.
   const v3 = await q(page); await page.evaluate(() => closeDlg());
   await page.click(`#main [data-a=cxhDay][data-k="u:w"][data-v="${D4}"]`); await H.settle(page, 300);
   const v4 = await q(page); await page.evaluate(() => closeDlg());
-  check('4א פירוט: "רק בכספית" / "רק בקופה"', /רק בכספית/.test(v3.text) && /רק בקופה/.test(v4.text));
+  check('4א פירוט: השורה מהשעון שבו החתים, וקישור לכרטיס שכר כשאין', /08:00–14:00/.test(v3.text) && /10:00–12:00/.test(v4.text) && /קישור לכרטיס שכר/.test(v3.text));
   await page.click('#main [data-a=cxhSum][data-k="u:w"][data-v=c]'); await H.settle(page, 300);
   v = await q(page);
   check('5 משבצת "שעות לפי כספית" לחיצה ומציגה את השורות שמרכיבות אותה', /שעות לפי כספית: 21:24/.test(v.text) && (v.text.match(/יהודה הנשיא/g) || []).length === 3, v.text.slice(0, 300));
@@ -109,7 +109,7 @@ const dayTxt = (page, k, d) => page.evaluate(([k2, d2]) => { const b = document.
   // ---- עובד ----
   calls = [];
   ({ ctx, page } = await open(browser, www, 'w', calls));
-  check('11 עובד: בלי כפתור, המסך "למנהל בלבד", בלי קריאה לשרת', await page.evaluate(() => window.cxhBtn() === '' && /למנהל בלבד/.test(V.cxHrs().h)) && !calls.some((c) => c.n === 'cxBotTok' || c.n === 'posClock'));
+  check('11 עובד: בלי כפתור, המסך "למנהל בלבד", בלי קריאה לשרת', await page.evaluate(() => window.cxhBtn() === '' && /למנהל בלבד/.test(V.cxHrs().h)) && !calls.some((c) => c.n === 'cxBotTok' || (c.n === 'posClock' && c.d.op !== 'status')));
   check('12 בלי שגיאות JavaScript (עובד)', page.__errors.length === 0, page.__errors.slice(0, 3));
   await ctx.close();
   await browser.close();

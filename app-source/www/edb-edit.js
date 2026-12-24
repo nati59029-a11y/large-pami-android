@@ -33,9 +33,15 @@ function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.k
  if(CG){const B=(o.bl||0)*o.ppm,G=C.cgCells(CG.length,wp+2*B,hp+2*B,C.CG_GAP*o.ppm);g.imageSmoothingQuality='high';
   G.forEach((c,i)=>{const m=o.cg(CG[i]);if(!m||!m.img||!m.src||!(m.img.w>0&&m.img.h>0))return;const x=o.ox-B+c.x,y=o.oy-B+c.y,k=Math.max(c.w/m.img.w,c.h/m.img.h),iw=m.img.w*k,ih=m.img.h*k;
    g.save();g.beginPath();g.rect(x,y,c.w,c.h);g.clip();g.drawImage(m.src,x+(c.w-iw)/2,y+(c.h-ih)/2,iw,ih);g.restore()})}
- else if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
-  g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
-  g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
+ else if(I&&SRC){const B=(o.bl||0)*o.ppm,f=cov(I,d,wp,hp,0),sc=f.sc,cx=o.ox+wp/2,cy=o.oy+hp/2;g.imageSmoothingQuality='high';
+  // 24.12.2026 (בעל העסק: עיגולים חתוכים בימין): עד קו החיתוך – בדיוק כמו בתצוגה (cov בלי הגלישה). הגלישה – המשך של שפת הצורה עצמה (טבעות, כל אחת מתוחה מהמרכז),
+  // ולא מה שיש בתמונה מעבר לקו: שוליים לבנים שהוצאו מהצורה לא חוזרים בהדפסה, והתמונה לא מוקטנת / מוגדלת / זזה
+  const put=(kx,ky)=>{g.translate(cx,cy);g.scale(kx,ky);g.translate(f.tx,f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)};
+  if(B>0){const n=Math.max(1,Math.min(6,Math.ceil(B/2)));for(let i=n;i>0;i--){const b=B*i/n+(i===n?2:0),b0=B*(i-1)/n-2;g.save();shapePath(g,o.shape,o.ox,o.oy,wp,hp,b);
+    if(o.shape==='c'){g.moveTo(cx+wp/2+b0,cy);g.arc(cx,cy,wp/2+b0,0,Math.PI*2)}else g.rect(o.ox-b0,o.oy-b0,wp+2*b0,hp+2*b0);
+    g.clip('evenodd');put((wp/2+b)/(wp/2-1),(hp/2+b)/(hp/2-1));g.restore()}
+   g.save();shapePath(g,o.shape,o.ox,o.oy,wp,hp,0);g.clip();put(1,1);g.restore()}
+  else put(1,1)}
  if(C.adjNeeded(d)){const L=C.luts(I&&I.lv,d.auto,d.br,d.ct);for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),id=g.getImageData(0,y,W,h);C.adjust(id.data,L,d.sat);g.putImageData(id,0,y)}}
  X.all(g,d.tx,o,wp,hp);
  if(d.fr&&C.hexRgb(d.fr)){const lw=Math.max(1,(+d.fw||2)*o.ppm),h2=lw/2;g.lineWidth=lw;g.strokeStyle=d.fr;g.setLineDash([]); // 11.12.2026: מסגרת בתוך קו המתאר של הצורה

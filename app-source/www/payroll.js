@@ -73,6 +73,7 @@ V.payCfg=id=>{const T='הגדרות שכר';if(!on())return{t:T,h:'<div class="e
  const st=staff(),L=st.L||[],known=!p.uid||L.some(u=>u.uid===p.uid);
  const opts=[['','בלי קישור'],...L.map(u=>[u.uid,uName(u)+(u.active===false?' (מושבת)':'')]),...(known?[]:[[p.uid,'משתמש שמור (לא ברשימה)']])];
  h+=`<div class="card"><div class="sec" style="margin-top:0"><h3>קישור למשתמש באפליקציה</h3></div>${selO('המשתמש של העובד','uid',opts,p.uid)}<p class="note" style="margin:0">${st.L?(L.length?'מחברים פעם אחת. לפי הקישור יופיעו בהמשך השעות והמשימות של העובד.':'אין עדיין משתמשים בעסק. אפשר להוסיף במסך "עובדים".'):esc(st.why)+' אפשר לשמור בלי קישור ולחבר אחר כך.'}</p></div>`;
+ if(typeof window.payCxRowH==='function')h+=window.payCxRowH(s);/* עובד בכספית – payroll-cx.js */
  /* כללי תעריף */
  h+=`<div class="sec"><h3>שכר שונה לשעות מסוימות</h3></div>`;
  if(!hr)h+=`<p class="note">בשכר חודשי כללי התעריף לא משמשים לחישוב.${p.rules.length?' הכללים שהוגדרו נשמרים.':''}</p>`;
@@ -167,8 +168,8 @@ V.payMon=id=>{const T='שכר חודשי';if(!on())return{t:T,h:'<div class="emp
  if(slip&&typeof window.pslMonH==='function')h+=window.pslMonH(s,m);/* תלוש החודש – שלב ה', payroll-psl.js */
  /* שעות */
  const W=whOf(s.id,m),P=PC();
- h+=`<div class="sec"><h3>שעות עבודה</h3></div>`;
- h+=W.length?W.map(w=>{const sm=P.shiftMin(w),x=[];x.push(sm.ok?hmF(sm.min)+' שעות':'שורה לא תקינה');if(+w.brk>0)x.push('הפסקה '+(+w.brk)+' דק׳');if(w.src==='cx')x.push('כספית');if(w.n)x.push(String(w.n));
+ h+=`<div class="sec"><h3>שעות עבודה</h3></div>`+(typeof window.payCxMonH==='function'?window.payCxMonH(s,m):'');/* קישור לכספית וחריגים – payroll-cx.js */
+ h+=W.length?W.map(w=>{const sm=P.shiftMin(w),x=[];x.push(sm.ok?hmF(sm.min)+' שעות':'שורה לא תקינה');if(+w.brk>0)x.push('הפסקה '+(+w.brk)+' דק׳');if(w.src==='cx')x.push(w.sr==='app'?'אפליקציה':w.sr==='both'?'כספית + אפליקציה':'כספית');if(w.n)x.push(String(w.n));
   return `<button class="li" data-a="payWhEd" data-id="${esc(w.id)}"><div class="m"><b>${esc(dfmt(w.d))} · <bdi dir="ltr">${esc(w.in||'')}–${esc(w.out||'')}</bdi></b><small>${esc(x.join(' · '))}</small></div>${typeof ico==='function'?ico('chev','chev'):''}</button>`}).join(''):'<p class="note">אין שעות בחודש הזה.</p>';
  h+=`<button type="button" class="btn g w" ${big_} data-a="payWhEd">＋ הוספת שעות</button>`;
  /* בונוס */
@@ -226,9 +227,9 @@ FRM.payWhF=f=>{if(!on())return;const s=empOf(PM.sub);if(!s||!s.pay)return toast(
  let w=null;if(id){w=AR('wh').find(x=>x&&x.id===id&&x.sub===s.id);if(!w)return toast('השורה לא נמצאה')}
  if(!w){w={id:uid(),sub:s.id,d,in:a,out:b,brk,src:'man',n};S.wh.push(w)}
  else{if(w.src==='cx'&&!(w.cx&&typeof w.cx==='object'&&!Array.isArray(w.cx)))w.cx=Object.assign(w.cx!=null&&w.cx!==''?{ref:w.cx}:{},{d:w.d,in:w.in,out:w.out,brk:w.brk});
-  Object.assign(w,{d,in:a,out:b,brk,n});if(w.src!=='cx')w.src='man'}
+  Object.assign(w,{d,in:a,out:b,brk,n});if(w.src!=='cx')w.src='man';else if(w.ck){w.okv=1;delete w.chg}}
  save();closeDlg();const mm=d.slice(0,7);if(mm!==PM.mon){PM.mon=mm;toast('השעות נשמרו ב'+mfmt(mm))}else toast('השעות נשמרו');rerender()};
-ACT.payWhDel=el=>{if(!on())return;const id=el.dataset.id;ask('למחוק את שורת השעות?',()=>{const L=AR('wh'),i=L.findIndex(x=>x&&x.id===id&&x.sub===PM.sub);if(i>=0){L.splice(i,1);save();toast('השורה נמחקה')}rerender()},'מחיקה')};
+ACT.payWhDel=el=>{if(!on())return;const id=el.dataset.id;ask('למחוק את שורת השעות?',()=>{const L=AR('wh'),i=L.findIndex(x=>x&&x.id===id&&x.sub===PM.sub);if(i>=0){if(typeof window.payCxDel==='function')window.payCxDel(L[i]);/* שורה מכספית שנמחקה לא חוזרת – payroll-cx.js */L.splice(i,1);save();toast('השורה נמחקה')}rerender()},'מחיקה')};
 
 /* בונוס חודשי */
 ACT.payBonEd=el=>{if(!on())return;const s=empOf(PM.sub);if(!s||!s.pay)return;const id=el.dataset.id||'',b=id?AR('bon').find(x=>x&&x.id===id&&x.sub===s.id):null;if(id&&!b)return toast('הבונוס לא נמצא');
