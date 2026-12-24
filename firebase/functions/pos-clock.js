@@ -13,6 +13,10 @@
 //                                          העובד מקליד רק את הקוד האישי (4 ספרות, posAuth ecSet); השרת מוצא את כרטיס העובד ומחליף כניסה ↔ יציאה.
 //                                          נרשם על who = 'c_' + מזהה הכרטיס (הקישור כרטיס ↔ משתמש לא מגיע לשרת – lib/pos-ecode.js).
 //                                          הגנה: מונה קודים שגויים למכשיר ולעסק (poseclk) עם נעילה מדורגת והתראה למנהל.
+//   op 'cfg', { self?, g? }                → { self } – מנהל (24.12.2026): self – עובד בלי הרשאת קופה מחתים מהטלפון שלו (רק את עצמו).
+//                                          g = [{ w:[מזהי who של אותו אדם: משתמש, 'c_'+כרטיס], c:['סניף|מזהה בכספית'] }] – הקישורים מהמכשיר של המנהל.
+//   שעון אחד עם כספית (24.12.2026): אדם אחד = כל ה-w שלו. נכנס בכספית ולא כאן → החתמה הבאה כאן היא יציאה: רשומה { in: out, xo: 1 } (יציאה בלבד).
+//     כניסה פתוחה מעל 14 שעות (היציאה הייתה בכספית, או שנשכחה) נסגרת ב-{ out: in, eo: 1 } (כניסה בלבד) ולא חוסמת. החיבור עצמו – www/pay-cx-core.js.
 // שגיאות: bad-op, bad-input, bad-time, clocked-in, not-in, no-rec, no-user, not-manager, not-lead, + שגיאות PIN;
 //   קוד: bad-code, code-locked, no-card, just-in, no-card-key.
 
@@ -22,35 +26,47 @@ const { inputObject } = require('./lib/roles');
 const AG = require('./lib/pos-agg');
 const G = require('./lib/pos-gate');
 const EC = require('./lib/pos-ecode');
+const TK = require('./lib/tk-time');
 
 const RANGE_MAX = 62 * AG.DAY_MS;
+const STALE = 14 * 3600e3, CLK = 'paycfg/clock', G_MAX = 300;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}_[0-9]{13}$/;
 
 async function clock(request) {
   const input = inputObject(request);
   const op = input.op;
-  if (!['in', 'out', 'status', 'list', 'fix', 'code'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (!['in', 'out', 'status', 'list', 'fix', 'code', 'cfg'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
   if (op === 'code') return byCode(request, input);
   if (op === 'list') return list(request, input);
   if (op === 'fix') return fix(request, input);
-  const { who, role, db } = await G.gate(request, { sell: true });
+  if (op === 'cfg') return cfg(request, input);
+  const { who, role, db } = await G.gate(request, {});
+  const ck = await clkCfg(db);
+  // בלי הרשאת קופה: רק עובד פעיל, רק על עצמו, ורק כשהמנהל הפעיל החתמה מהטלפון
+  if (!role && !(who.role === 'employee' && ck.self && (input.uid == null || input.uid === who.uid))) {
+    if (op === 'status' && who.role === 'employee') return { ok: true, open: null, self: false };
+    throw G.deny('not-pos', 'אין לך הרשאת קופה');
+  }
   const uid = input.uid == null ? who.uid : input.uid;
   if (typeof uid !== 'string' || !G.UID_RE.test(uid)) throw G.bad('bad-input', 'עובד לא תקין');
   const other = uid !== who.uid;
-  const openQ = db.collection('posclock').where('who', '==', uid).where('out', '==', null).limit(1);
+  const gr = groupOf(ck, uid);
+  const openQ = openQOf(db, gr);
 
   if (op === 'status') {
     if (other && role !== 'lead' && role !== 'manager') throw G.deny('not-lead', 'הפעולה זמינה לאחראי משמרת או למנהל');
     const s = await openQ.get();
-    return { ok: true, open: s.empty ? null : { id: s.docs[0].id, in: s.docs[0].get('in') } };
+    const n0 = Date.now(), od = s.docs.find((x) => n0 - x.get('in') < STALE), cx = od ? null : await cxOpen(db, gr, n0);
+    return Object.assign({ ok: true, open: od ? { id: od.id, in: od.get('in') } : null, self: role ? true : ck.self }, cx ? { cx } : {});
   }
 
   const x = other ? await G.roleOfUid(db, uid) : { role, name: (who.staff && who.staff.exists && who.staff.get('name')) || '' };
-  if (!x.role) throw G.nf('no-user', 'העובד לא נמצא או שאין לו הרשאת קופה');
+  if (other && !x.role) throw G.nf('no-user', 'העובד לא נמצא או שאין לו הרשאת קופה');
   if (other && typeof input.pin !== 'string') throw G.bad('bad-pin', 'כתבו את הקוד של העובד');
   const dev = G.K.isDev(input.dev) ? input.dev : null;
   const now = Date.now();
   let out, r = null;
+  const cxIn = op === 'out' ? await cxOpen(db, gr, now) : null;
   await G.runTx(db, async (tx) => {
     r = null;
     if (other) {
@@ -59,15 +75,22 @@ async function clock(request) {
     }
     const s = await tx.get(openQ);
     if (r) G.pinWrite(tx, db, r, who, uid, now, dev);
+    const od = freeOf(tx, s, now);
     if (op === 'in') {
-      if (!s.empty) throw G.pre('clocked-in', 'כבר החתמת כניסה. החתימו יציאה קודם');
+      if (od) throw G.pre('clocked-in', 'כבר החתמת כניסה. החתימו יציאה קודם');
       const id = uid + '_' + now;
       tx.create(db.doc('posclock/' + id), { who: uid, name: x.name || '', in: now, out: null, day: AG.dayOf(now), dev, br: x.br && typeof x.br === 'string' ? x.br : null, by: who.uid });
       out = { ok: true, id, in: now };
       return;
     }
-    if (s.empty) throw G.pre('not-in', 'אין החתמת כניסה פתוחה');
-    const d = s.docs[0];
+    if (!od) {
+      if (!cxIn && input.xo !== true) throw G.pre('not-in', 'אין החתמת כניסה פתוחה');
+      const id = uid + '_' + now;
+      tx.create(db.doc('posclock/' + id), { who: uid, name: x.name || '', in: now, out: now, xo: 1, day: AG.dayOf(now), dev, br: x.br && typeof x.br === 'string' ? x.br : null, by: who.uid });
+      out = Object.assign({ ok: true, id, xo: true, out: now }, cxIn ? { in: cxIn, min: AG.clockMin({ in: cxIn, out: now }, now).min } : {});
+      return;
+    }
+    const d = od;
     tx.update(d.ref, { out: now, outBy: who.uid });
     out = { ok: true, id: d.id, in: d.get('in'), out: now, min: AG.clockMin({ in: d.get('in'), out: now }, now).min };
   });
@@ -78,6 +101,48 @@ async function clock(request) {
     try { await require('./shifts')._core.posLate(uid, now, send ? { send } : {}); } catch (e) { logger.warn('posClock: late check failed', { name: e && e.name, code: e && e.code }); }
   }
   return out;
+}
+
+// ---------- שעון אחד עם כספית (24.12.2026) ----------
+async function clkCfg(db) { const s = await db.doc(CLK).get(); return { self: s.exists && s.get('self') === true, g: s.exists && Array.isArray(s.get('g')) ? s.get('g') : [] }; }
+const groupOf = (ck, w) => { const g = ck.g.find((x) => x && Array.isArray(x.w) && x.w.includes(w)); return { w: g ? g.w.slice(0, 10) : [w], c: g && Array.isArray(g.c) ? g.c : [] }; };
+const openQOf = (db, gr) => { const q = db.collection('posclock'); return (gr.w.length === 1 ? q.where('who', '==', gr.w[0]) : q.where('who', 'in', gr.w)).where('out', '==', null).limit(5); };
+// הכניסה הפתוחה (עד 14 שעות). ישנה יותר – נסגרת כ"כניסה בלבד"
+function freeOf(tx, s, now) {
+  let od = null;
+  for (const d of s.docs) { if (now - d.get('in') >= STALE) tx.update(d.ref, { out: d.get('in'), eo: 1 }); else if (!od || d.get('in') > od.get('in')) od = d; }
+  return od;
+}
+// כניסה פתוחה בכספית מהיום (מה שהרובוט העלה), לפחות 10 דקות לפני עכשיו. → זמן | null
+async function cxOpen(db, gr, now) {
+  if (!gr.c.length) return null;
+  const today = TK.dayStr(TK.ymdOf(now)), q = await db.collection('cxHrs').where('m', '==', today.slice(0, 7)).limit(1000).get();
+  let t = null;
+  for (const d of q.docs) {
+    if (!gr.c.includes(d.get('br') + '|' + d.get('e'))) continue;
+    for (const r of d.get('rows') || []) {
+      if (!r || r.d !== today || r.o || typeof r.i !== 'string') continue;
+      const [h, mi] = r.i.split(':').map(Number), o = TK.ymdOf(now), z = TK.zoned(o.y, o.m, o.d, h, mi);
+      if (now - z >= 600e3 && now - z < STALE && (t === null || z > t)) t = z;
+    }
+  }
+  if (t === null) return null;
+  // כבר נרשמה כאן יציאה אחרי הכניסה הזו
+  const x = await (gr.w.length === 1 ? db.collection('posclock').where('who', '==', gr.w[0]) : db.collection('posclock').where('who', 'in', gr.w)).where('day', '==', AG.dayOf(now)).limit(50).get();
+  return x.docs.some((d) => Number.isInteger(d.get('out')) && d.get('out') > t && !d.get('eo')) ? null : t;
+}
+async function cfg(request, input) {
+  const { who, db } = await G.gate(request, { mgr: true });
+  if (Object.keys(input).some((k) => !['op', 'self', 'g'].includes(k)) || (input.self !== undefined && typeof input.self !== 'boolean')) throw G.bad('bad-input', 'בקשה לא תקינה');
+  const u = {};
+  if (input.self !== undefined) u.self = input.self;
+  if (input.g !== undefined) {
+    const sL = (a, n, re) => Array.isArray(a) && a.length <= n && a.every((v) => typeof v === 'string' && re.test(v));
+    if (!Array.isArray(input.g) || input.g.length > G_MAX || !input.g.every((x) => x && Object.keys(x).every((k) => k === 'w' || k === 'c') && sL(x.w, 10, G.UID_RE) && x.w.length && sL(x.c, 20, /^[^|]{0,80}\|[^|]{1,40}$/))) throw G.bad('bad-input', 'הקישורים לא תקינים');
+    u.g = input.g.map((x) => ({ w: x.w, c: x.c }));
+  }
+  if (Object.keys(u).length) await db.doc(CLK).set(Object.assign(u, { at: Date.now(), by: who.uid }), { merge: true });
+  return { ok: true, self: (await clkCfg(db)).self };
 }
 
 async function list(request, input) {
@@ -121,6 +186,7 @@ async function byCode(request, input) {
   const dev = G.K.isDev(input.dev) ? input.dev : null;
   const k = EC.lookup(who.bizId, input.code); // סוד חסר → שגיאה לפני כל ספירה
   const cards = await EC.cardsOf(db);
+  const ck = await clkCfg(db);
   const now = Date.now();
   let out = null, f = null;
   await G.runTx(db, async (tx) => {
@@ -136,14 +202,22 @@ async function byCode(request, input) {
     if (!g.ok) { f = g.f; return; }
     if (!cards.has(card)) { f = { why: 'no-card' }; return; } // הכרטיס הוסר מרשימת העובדים – לא נספר כשגוי
     const whoK = EC.WHO_PFX + card, name = cards.get(card);
-    const s = await tx.get(db.collection('posclock').where('who', '==', whoK).where('out', '==', null).limit(1));
-    if (s.empty) {
+    const gr = groupOf(ck, whoK), s = await tx.get(openQOf(db, gr));
+    const cxIn = s.docs.some((x) => now - x.get('in') < STALE) ? null : await cxOpen(db, gr, now);
+    const od = freeOf(tx, s, now);
+    if (!od && cxIn) { // נכנס בכספית → זו היציאה
+      const id = whoK + '_' + now;
+      tx.create(db.doc('posclock/' + id), { who: whoK, name, in: now, out: now, xo: 1, day: AG.dayOf(now), dev, br: null, by: who.uid, card, src: 'code' });
+      out = { ok: true, act: 'out', name, id, in: cxIn, out: now, min: AG.clockMin({ in: cxIn, out: now }, now).min };
+      return;
+    }
+    if (!od) {
       const id = whoK + '_' + now;
       tx.create(db.doc('posclock/' + id), { who: whoK, name, in: now, out: null, day: AG.dayOf(now), dev, br: null, by: who.uid, card, src: 'code' });
       out = { ok: true, act: 'in', name, id, in: now };
       return;
     }
-    const d = s.docs[0];
+    const d = od;
     if (Number.isInteger(d.get('in')) && now - d.get('in') < EC.JUST_IN_MS) { f = { why: 'just-in' }; return; }
     tx.update(d.ref, { out: now, outBy: who.uid });
     out = { ok: true, act: 'out', name, id: d.id, in: d.get('in'), out: now, min: AG.clockMin({ in: d.get('in'), out: now }, now).min };

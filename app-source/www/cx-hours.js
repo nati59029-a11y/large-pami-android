@@ -47,30 +47,30 @@ const reload=()=>{S.d=null;S.P=null;S.err='';load()};
 /* ---------- בניית הנתונים: אנשים → ימים → השוואה ---------- */
 function cRow(r,br){const i=hmMin(r.i),o=r.o?hmMin(r.o)+(r.n===1?1440:0):null;
  return{src:'c',br,d:r.d,i:r.i,o:r.o||'',b:r.b||0,n:r.n===1,im:i,om:o,min:Number.isInteger(r.t)?r.t:(o!=null&&i!=null?Math.max(0,o-i-(r.b||0)):0)}}
-function pRow(x){const a=wall(x.in),b=Number.isInteger(x.out)?wall(x.out):null,im=hmMin(a.hm);
+function pRow(x){if(x.xo||x.eo){const a=wall(x.in),im=hmMin(a.hm);return{src:'p',id:x.id,br:x.br||'',d:a.d,i:x.xo?'?':a.hm,o:x.xo?a.hm:'',im,om:x.xo?im:null,xd:0,min:0,open:!x.xo,xo:!!x.xo,fix:false}}const a=wall(x.in),b=Number.isInteger(x.out)?wall(x.out):null,im=hmMin(a.hm);
  return{src:'p',id:x.id,br:x.br||'',d:a.d,i:a.hm,o:b?b.hm:'',im,om:b?dDiff(a.d,b.d)*1440+hmMin(b.hm):null,xd:b?dDiff(a.d,b.d):0,min:b?Math.max(0,Math.floor((x.out-x.in)/6e4)):0,open:!b,fix:Array.isArray(x.fix)&&x.fix.length>0}}
 /* התאמת שורות של יום אחד: לכל שורת כספית – שורת הקופה הקרובה ביותר בכניסה (עד 3 שעות). → [{ c, p, why:[] }] */
 function pair(cs,ps){const used=new Set(),out=[];
  for(const c of cs.slice().sort((a,b)=>a.im-b.im)){let best=-1,bd=181;ps.forEach((p,j)=>{if(used.has(j))return;const d=Math.abs(p.im-c.im);if(d<bd){bd=d;best=j}});
-  if(best<0){out.push({c,p:null,why:['רק בכספית']});continue}
+  if(best<0){out.push({c,p:null,why:c.om==null?['אין יציאה']:[]});continue}/* 24.12.2026: מספיק שעון אחד – כספית או האפליקציה */
   used.add(best);const p=ps[best],why=[];
   if(Math.abs(p.im-c.im)>TOL)why.push('הפרש בכניסה '+Math.abs(p.im-c.im)+' דק׳');
   if(c.om!=null&&p.om!=null){if(Math.abs(p.om-c.om)>TOL)why.push('הפרש ביציאה '+Math.abs(p.om-c.om)+' דק׳')}else if(c.om!=null||p.om!=null)why.push(c.om==null?'אין יציאה בכספית':'אין יציאה בקופה');
   out.push({c,p,why})}
- ps.forEach((p,j)=>{if(!used.has(j))out.push({c:null,p,why:['רק בקופה']})});
+ ps.forEach((p,j)=>{if(!used.has(j))out.push({c:null,p,why:p.om==null&&!p.xo?['אין יציאה']:[]})});
  return out.sort((a,b)=>(a.c||a.p).im-(b.c||b.p).im)}
 function build(D){const m=D.m,cfg=D.cfg||{},staff=Array.isArray(cfg.staff)?cfg.staff:[],cards=Array.isArray(cfg.cards)?cfg.cards:[],mapK=new Map();
  for(const [k,u] of Object.entries(cfg.map||{}))if(typeof u==='string')mapK.set(nk(k),u);
  const stN=u=>{const s=staff.find(x=>x.uid===u)||cards.find(x=>x.uid===u);return s?s.name:''};
  /* קבוצות כספית לפי שם (אותו אדם בשני הסניפים = אותו שם); שם כפול = שני מזהים שונים באותו סניף */
  const G=new Map();
- for(const x of D.list){const key=nk(x.nm)||('#'+x.e);let g=G.get(key);if(!g){g={nm:nk(x.nm)||('עובד '+x.e),key,ids:{},brs:new Set(),rows:[],dup:false};G.set(key,g)}
-  const k=x.br+'|';if(g.ids[k]&&g.ids[k]!==x.e)g.dup=true;g.ids[k]=x.e;g.brs.add(x.br);for(const r of x.rows||[])if(r&&r.d&&r.d.slice(0,7)===m)g.rows.push(cRow(r,x.br))}
+ for(const x of D.list){const key=nk(x.nm)||('#'+x.e);let g=G.get(key);if(!g){g={nm:nk(x.nm)||('עובד '+x.e),key,ids:{},el:[],brs:new Set(),rows:[],dup:false};G.set(key,g)}
+  const k=x.br+'|';if(g.ids[k]&&g.ids[k]!==x.e)g.dup=true;g.ids[k]=x.e;g.el.push({br:x.br,e:x.e,nm:nk(x.nm)});g.brs.add(x.br);for(const r of x.rows||[])if(r&&r.d&&r.d.slice(0,7)===m)g.rows.push(cRow(r,x.br))}
  const P=new Map(),un=[];
  for(const g of G.values()){const u=g.nm&&!g.key.startsWith('#')?mapK.get(g.key):null;
-  if(!u){un.push(g);P.set('c:'+g.key,{k:'c:'+g.key,nm:g.nm,cx:[g.nm],brs:g.brs,uid:'',c:g.rows,p:[]});continue}
+  if(!u){un.push(g);P.set('c:'+g.key,{k:'c:'+g.key,nm:g.nm,el:g.el,cx:[g.nm],brs:g.brs,uid:'',c:g.rows,p:[]});continue}
   let x=P.get('u:'+u);if(!x){x={k:'u:'+u,nm:stN(u)||g.nm,cx:[],brs:new Set(),uid:u,c:[],p:[]};P.set(x.k,x)}
-  x.cx.push(g.nm);g.brs.forEach(b=>x.brs.add(b));x.c.push(...g.rows)}
+  x.cx.push(g.nm);x.el=(x.el||[]).concat(g.el);g.brs.forEach(b=>x.brs.add(b));x.c.push(...g.rows)}
  const pos=D.pos;
  if(pos)for(const r of pos){if(!r||typeof r.who!=='string'||!Number.isInteger(r.in))continue;const q=pRow(r);if(q.d.slice(0,7)!==m)continue;
   let x=P.get('u:'+r.who);if(!x){x={k:'u:'+r.who,nm:stN(r.who)||r.name||'עובד',cx:[],brs:new Set(),uid:r.who,c:[],p:[]};P.set(x.k,x)}x.p.push(q)}
@@ -84,7 +84,7 @@ function build(D){const m=D.m,cfg=D.cfg||{},staff=Array.isArray(cfg.staff)?cfg.s
  const sug=un.filter(g=>!g.key.startsWith('#')).map(g=>{const q=nq(g.nm),hit=staff.filter(s=>nq(s.name)===q);
   const ok=!g.dup&&qc.get(q)===1&&hit.length===1&&cnt.get(q)===1;return{nm:g.nm,brs:[...g.brs],s:ok?hit[0]:null,why:g.dup?'שם כפול בכספית':hit.length>1?'כמה משתמשים עם השם הזה':hit.length?'':'אין משתמש עם שם זהה'}});
  const at=D.list.reduce((a,x)=>Math.max(a,x.at||0),0);
- return{list,sug,staff,cards,at,pos:!!pos,map:cfg.map||{}}}
+ return{m,list,sug,staff,cards,at,pos:!!pos,map:cfg.map||{}}}
 
 /* ---------- תצוגה ---------- */
 const cTxt=r=>`<span dir="ltr">${esc(r.i)}–${r.o?esc(r.o):'?'}</span>${r.n?' ☾':''}`;
@@ -92,11 +92,11 @@ const pTxt=r=>`<span dir="ltr">${esc(r.i)}–${r.o?esc(r.o):'?'}</span>${r.xd?' 
 const tile=(l,v,cls,a,k,x)=>`<button type="button" class="k${cls?' '+cls:''}" data-a="${a}" data-k="${esc(k)}"${x?` data-v="${esc(x)}"`:''} style="width:100%;min-height:64px;text-align:start;color:inherit;font:inherit;cursor:pointer"><small>${l}</small><b dir="ltr">${v}</b></button>`;
 function dayBtn(x,z){const brs=[...new Set(z.c.map(r=>r.br))].join(', ');
  return `<button type="button" class="li" data-a="cxhDay" data-k="${esc(x.k)}" data-v="${esc(z.d)}" style="width:100%;min-height:48px;text-align:start;font:inherit;color:inherit;cursor:pointer"><div class="m"><b>יום ${DN[dow(z.d)]} ${dm(z.d)}${z.chk?' <span class="tag t4">לבדוק</span>':''}</b>
- <small>כספית: ${z.c.length?z.c.map(cTxt).join(' , '):'—'}${brs?' · '+esc(brs):''}</small>${x.cmp?`<small>קופה: ${z.p.length?z.p.map(pTxt).join(' , '):'—'}</small>`:''}</div></button>`}
+ <small>כספית: ${z.c.length?z.c.map(cTxt).join(' , '):'—'}${brs?' · '+esc(brs):''}</small>${x.cmp?`<small>קופה: ${z.p.length?z.p.map(pTxt).join(' , '):'—'}</small>`:''}${z.sal&&z.sal.length?`<small><b>נספר: ${z.sal.map(w=>`<span dir="ltr">${esc(w.in)}–${esc(w.out)}</span>`).join(' , ')}</b></small>`:''}</div></button>`}
 function person(x){const op=!!S.open[x.k];
  let h=`<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(x.nm)}</h3>${x.nChk?`<span class="tag t4">${x.nChk} ימים לבדוק</span>`:''}</div>`;
  h+=`<p class="note" style="margin:4px 0">${x.cx.length&&x.cx[0]!==x.nm?'בכספית: '+esc(x.cx.join(', '))+' · ':''}${x.brs.size?esc([...x.brs].join(', ')):'רק בקופה'}${!x.uid?' · <span class="tag t1">לא מותאם למשתמש – בלי השוואה לקופה</span>':''}</p>`;
- h+=`<div class="kg">${tile('שעות לפי כספית',dur(x.cMin),'','cxhSum',x.k,'c')}${x.cmp?tile('שעות לפי הקופה',dur(x.pMin),'','cxhSum',x.k,'p'):''}${x.cmp?tile('ימים לבדוק',String(x.nChk),x.nChk?'neg':'','cxhSum',x.k,'x'):''}${tile('ימי עבודה',String(x.days.length),'','cxhSum',x.k,'d')}</div>`;
+ h+=`<div class="kg">${tile('שעות לפי כספית',dur(x.cMin),'','cxhSum',x.k,'c')}${x.cmp?tile('שעות לפי הקופה',dur(x.pMin),'','cxhSum',x.k,'p'):''}${x.cmp?tile('ימים לבדוק',String(x.nChk),x.nChk?'neg':'','cxhSum',x.k,'x'):''}${tile('ימי עבודה',String(x.days.length),'','cxhSum',x.k,'d')}</div>`;if(x.sal!=null)h+=`<p style="margin:8px 0 0" data-sal><b>נספר בשכר: ${dur(x.sal)} שעות</b></p>`;if(typeof window.payPerH==='function')h+=window.payPerH(x);
  h+=`<button class="btn g w" ${big} data-a="cxhTog" data-k="${esc(x.k)}" style="margin-top:8px">${op?'הסתר ימים':'פירוט ימים ('+x.days.length+')'}</button>`;
  if(op)h+=`<div style="margin-top:6px">${x.days.map(z=>dayBtn(x,z)).join('')||'<p class="note">אין שורות בחודש הזה.</p>'}</div>`;
  return h+'</div>'}
@@ -105,14 +105,18 @@ function sugH(P){if(!P.sug.length)return'';const st=P.staff,cd=P.cards||[];
  ${P.sug.map((g,i)=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${esc(g.nm)}</b> <small class="note">${esc(g.brs.join(', '))}</small><br>
  ${g.s?`<span class="note">הצעה: <b>${esc(g.s.name)}</b></span> <button class="btn s" style="min-height:44px" data-a="cxhOk" data-v="${i}">אשר</button>`:`<span class="tag t4">לבדוק</span> <span class="note">${esc(g.why||'אין הצעה')} – בחרו ידנית</span>`}
  <div class="row" style="align-items:flex-end;margin-top:4px"><label class="f grow" style="margin:0"><span>או בחירה ידנית</span><select id="cxhSel${i}" style="min-height:48px"><option value="">— בחרו משתמש —</option>${st.map(s=>`<option value="${esc(s.uid)}">${esc(s.name)}${s.mgr?' (מנהל)':''}</option>`).join('')}${cd.length?`<optgroup label="כרטיסי עובדים (שעון בקוד)">${cd.map(s=>`<option value="${esc(s.uid)}">${esc(s.name)} (כרטיס)</option>`).join('')}</optgroup>`:''}</select></label><button class="btn g s" style="min-height:48px" data-a="cxhPick" data-v="${i}">שמירה</button></div></div>`).join('')}</div>`}
+/* 24.12.2026: לעובד עם כרטיס שכר – "לבדוק" ומה שנספר נקבעים לפי השכר (payroll-cx.js), אחרי איחוד השעונים והתיקונים */
+function mark(P){if(typeof window.payCardOf!=='function'||typeof window.payDay!=='function')return;if(window.PayAll)window.PayAll.load();
+ P.list.forEach(x=>{const s=window.payCardOf(x);x.sal=null;if(!s)return;let min=0;const have=new Set(x.days.map(z=>z.d));(window.PayUI.AR('wh')).forEach(w=>{if(w&&w.sub===s.id&&String(w.d).slice(0,7)===P.m&&!have.has(w.d)){have.add(w.d);x.days.push({d:w.d,c:[],p:[],pr:null,chk:false})}});x.days.sort((a,b)=>a.d<b.d?-1:1);
+  x.days.forEach(z=>{const D=window.payDay(s,z.d);z.sal=D.rows;if(D.ok)z.chk=D.iss.length>0;D.rows.forEach(w=>{min+=PayCx.minOf(w)})});x.nChk=x.days.filter(z=>z.chk).length;x.sal=min});}
 V.cxHrs=()=>{const T='שעות עובדים';if(!on())return{t:T,h:'<div class="empty">המסך זמין למנהל בלבד</div>'};
  if(!S.m)S.m=curM();
  const nav=`<div class="row" style="margin-bottom:8px"><button class="btn g grow" ${big} data-a="cxhM" data-v="-1" aria-label="חודש קודם">› הקודם</button><button class="btn g grow" ${big} data-a="cxhM" data-v="0">${esc(mLbl(S.m))}</button><button class="btn g grow" ${big} data-a="cxhM" data-v="1" aria-label="חודש הבא"${S.m>=curM()?' disabled':''}>הבא ‹</button></div>`;
  if(S.err)return{t:T,h:nav+`<div class="card"><p class="note">${esc(S.err)}</p><button class="btn g w" ${big} data-a="cxhRe">נסו שוב</button></div>`};
  if(!S.d){load();return{t:T,h:nav+'<div class="empty">טוען…</div>'}}
- const P=S.P,nChk=P.list.reduce((a,x)=>a+x.nChk,0);
+ mark(S.P);const P=S.P,nChk=P.list.reduce((a,x)=>a+x.nChk,0);
  let h=nav+`<div class="card" style="padding:12px"><div class="kg">${tile('עובדים',String(P.list.length),'','cxhAll','n')}${P.pos?tile('ימים לבדוק',String(nChk),nChk?'neg':'','cxhAll','x'):''}</div>
- <p class="note" style="margin:6px 0 0">${P.at?'עדכון אחרון מכספית: '+esc(new Date(P.at).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})):'עוד לא הגיעו שעות מכספית לחודש הזה.'}${P.pos?'':'<br>השעון של הקופה החדשה לא זמין בעסק הזה – מוצגת רק כספית.'}<br>"לבדוק" = הפרש של יותר מ-${TOL} דקות בכניסה או ביציאה, או רשומה שקיימת רק באחד המקורות.</p></div>`;
+ <p class="note" style="margin:6px 0 0">${P.at?'עדכון אחרון מכספית: '+esc(new Date(P.at).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})):'עוד לא הגיעו שעות מכספית לחודש הזה.'}${P.pos?'':'<br>השעון של הקופה החדשה לא זמין בעסק הזה – מוצגת רק כספית.'}<br>מספיק להחתים בשעון אחד, וגם כניסה באחד ויציאה בשני. "לבדוק" = חסרה כניסה או יציאה, או הפרש גדול בין השעונים. לחיצה על יום פותחת עריכה.</p></div>`;
  h+=sugH(P);
  h+=P.list.map(person).join('')||'<p class="empty">אין שעות בחודש הזה.</p>';
  return{t:T,s:mLbl(S.m),h}};
@@ -129,7 +133,8 @@ function dayH(x,z){
   h+=z.p.map(r=>`<div class="li" style="cursor:default;min-height:48px"><div class="m"><b>קופה: ${pTxt(r)}</b><small>${r.open?'כניסה פתוחה':dur(r.min)+' ש׳'}</small></div></div>`).join('');
   if(!x.cmp)h+='<p class="note">'+(x.uid?'השעון של הקופה לא זמין – בלי השוואה.':'העובד עוד לא הותאם למשתמש – בלי השוואה לקופה.')+'</p>'}
  return h}
-ACT.cxhDay=el=>{const x=byK(el.dataset.k);if(!x)return;const z=x.days.find(q=>q.d===el.dataset.v);if(!z)return;dlg(dayH(x,z)+`<button class="btn g w" ${big} data-a="closeDlg" style="margin-top:8px">סגור</button>`)};
+window.cxhPerson=k=>byK(k)||null;
+ACT.cxhDay=el=>{const x=byK(el.dataset.k);if(!x)return;const z=x.days.find(q=>q.d===el.dataset.v);if(!z)return;dlg(dayH(x,z)+(typeof window.payDayH==='function'?window.payDayH(x,z.d):'')+`<button class="btn g w" ${big} data-a="closeDlg" style="margin-top:8px">סגור</button>`)};
 /* משבצת סיכום: השורות שמרכיבות אותה */
 ACT.cxhSum=el=>{const x=byK(el.dataset.k);if(!x)return;const v=el.dataset.v;let h;
  if(v==='c')h=`<h3>${esc(x.nm)} – שעות לפי כספית: ${dur(x.cMin)}</h3>`+(x.c.slice().sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.im-b.im).map(r=>`<div class="li" style="cursor:default;min-height:44px"><div class="m"><b>${dm(r.d)} · ${cTxt(r)} · ${dur(r.min)} ש׳</b><small>${esc(r.br)}${r.b?' · הפסקה '+r.b+' דק׳':''}${r.o?'':' · לא הוחתמה יציאה'}</small></div></div>`).join('')||'<p class="note">אין שורות.</p>');
