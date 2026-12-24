@@ -808,7 +808,7 @@ ACT.wtab=el=>{if(!isW())return;const w=el.dataset.w;WS='home';tab(w==='tk'?'tk':
 V.wkMore=()=>({t:'עוד',s:esc((SY.email||'').split('@')[0]),h:`<button class="btn g" style="width:100%" data-a="updChk">בדוק עדכון והתקן</button><button class="btn g" style="width:100%;margin-top:8px" data-a="syOut">התנתק</button><p class="note" style="margin:12px 0 0">הכנסות, הוצאות, סריקה ושאר המסכים נמצאים בבית.</p>`});
 let SCROLL={};
 /* 16.12.2026: רענון ברקע בזמן הקלדה לגיטי – תיבת הכתיבה עצמה לא מוחלפת (sec-layout.js), כדי שהטקסט, הסמן והמקלדת יישארו */
-function mainPut(h){let k=false;try{k=!!(window.__secKeep&&window.__secKeep(h))}catch(e){}if(!k)$('#main').innerHTML=h}
+function mainPut(h){let k=false;try{k=!!(window.__secKeep&&window.__secKeep(h))}catch(e){}if(!k)try{k=!!(window.__keepPut&&window.__keepPut(h))}catch(e){k=false}/* keep-text.js: כל שאר השדות */if(!k)$('#main').innerHTML=h}
 function render(dir,keep){
  try{catFix()}catch(e){}const c=cur();try{if(c.v!=='brand'&&BR)brFree()}catch(e){}/* 7: שחרור תמונות המיתוג ביציאה מהמסך */const sp=dsPar(),px=sp?V[sp.v](sp.a):null;/* תצוגת מחשב שלב 2: הרשימה (המסך הקודם) מצוירת לפני המסך הנוכחי, כדי שמצב המסך הנוכחי יגבר */const x=V[c.v]?V[c.v](c.a):{t:'?',h:''};
  const y=window.scrollY;
