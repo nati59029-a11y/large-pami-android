@@ -806,7 +806,7 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
     assert.equal(await cost(), 2.95, 'עריכת הזיכוי לא נוגעת בעלות במלאי');
     assert.equal((await U(CR, { op: 'rm', id: B0, note: 'כפול' })).reason, 'manager-only');
     assert.equal((await U(MGR, { op: 'rm', id: B0, note: 'כפול' })).status, 'OK');
-    const l = await call('piCredList', CR, {}); assert.equal(l.result.v, 3); assert.deepEqual(l.result.open.map((c) => c.id), [A0]); assert.equal(l.result.done.length, 0);
+    const l = await call('piCredList', CR, {}); assert.equal(l.result.v, 4); assert.equal(l.result.vat, 18); assert.deepEqual(l.result.open.map((c) => c.id), [A0]); assert.equal(l.result.done.length, 0);
     assert.equal((await call('piCredClose', CR, { id: A0 })).status, 'OK');
     assert.equal((await U(CR, { op: 'st', ids: [A0], to: 'sent' })).reason, 'closed');
   });
@@ -842,6 +842,35 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
     // שורה מתמחור חשבונית – לא נערכת בעריכה הידנית
     await fin({ qty: 10, cost: 2.5 }); const f = await fin({ qty: 10, cost: 3, up: 'cr' });
     assert.equal((await U(MGR, { op: 'edm', id: f.id + '_0', pn: 'א', rs: 'ret', amt: 5 })).reason, 'not-man');
+  });
+
+  it('זיכוי לפי שורות בחשבונית (23.12.2026): כל השורה, חלק מהכמות, הפרש מחיר, סכום לפני מע"מ; ניסיון חוזר, עריכה וקלט לא תקין', async () => {
+    const U = (u, d) => call('piCredUpd', u, Object.assign({ rq: rid() }, d)), HD = { op: 'add', supId: 's_1', sup: 'אסם', inv: '5001', date: '2026-12-01', txId: 'tx_9' };
+    const L = [
+      { pn: 'תותים', rs: 'miss', m: 'all', un: 'u', q: 24, px: 4.17, ln: { i: 0, q: 24, c: 4.17, ct: 12 } },
+      { pn: 'תפוחים', rs: 'miss', m: 'qty', un: 'ct', q: 1, px: 100, ln: { i: 1, q: 36, c: 8.33, ct: 12 } },
+      { pn: 'אגסים', rs: 'price', m: 'price', un: 'u', q: 10, px: 7.5, ok: 6.2, ln: { i: 2, q: 10, c: 7.5 } },
+      { pn: 'ענבים', rs: 'other', m: 'amt', amtEx: 100, ln: { i: 3, q: 1 } }];
+    for (const [i, o, why] of [[0, { px: 0 }, 'bad-num'], [0, { q: 0 }, 'bad-num'], [0, { un: 'kg' }, 'bad-field'], [2, { ok: 7.5 }, 'no-diff'], [2, { ok: 9 }, 'no-diff'], [2, { ok: undefined }, 'bad-num'], [3, { amt: 5 }, 'bad-amt'], [3, { amtEx: undefined }, 'bad-amt'], [0, { m: 'zz' }, 'bad-field'], [0, { ln: { i: -1 } }, 'bad-field'], [0, { x: 1 }, 'bad-field']]) {
+      const r = await U(MGR, Object.assign({}, HD, { L: L.map((x, k) => (k === i ? Object.assign({}, x, o) : x)) })); assert.notEqual(r.status, 'OK', JSON.stringify(o)); if (o.x !== 1) assert.equal(r.reason, why, JSON.stringify(o) + r.text);
+    }
+    assert.equal((await U(MGR, Object.assign({ L: [] }, HD))).reason, 'bad-lines'); assert.equal((await U(MGR, Object.assign({ L, amt: 5 }, HD))).reason, 'bad-field');
+    assert.equal((await U(NOP, Object.assign({ L }, HD))).reason, 'no-perm'); assert.equal((await coll(PFX() + 'pcred')).length, 0, 'שורה אחת לא תקינה – שום שורה לא נשמרת');
+    const q = Object.assign({ rq: 'rq_ln_1', L }, HD); let r = await call('piCredUpd', CR, q); assert.equal(r.status, 'OK', r.text);
+    assert.deepEqual(r.result.rows.map((x) => [x.diffEx, x.diffInc]), [[100.08, 118.09], [100, 118], [13, 15.34], [100, 118]]);
+    assert.deepEqual([r.result.rows[1].un, r.result.rows[1].qty, r.result.rows[1].ln.i, r.result.rows[1].txi, r.result.rows[2].oldEx, r.result.rows[2].newEx], ['ct', 1, 1, 'tx_9', 6.2, 7.5]);
+    r = await call('piCredUpd', CR, q); assert.equal(r.result.dup, true); assert.equal(r.result.rows.length, 4); assert.equal((await coll(PFX() + 'pcred')).length, 4);
+    const id = r.result.rows[1].id;
+    r = await U(CR, Object.assign({ op: 'edm', id, inv: '5001', date: '2026-12-01', txId: 'tx_9' }, L[1], { q: 2 })); assert.equal(r.status, 'OK', r.text);
+    assert.deepEqual([r.result.rows[0].diffEx, r.result.rows[0].diffInc, r.result.rows[0].qty], [200, 236, 2]);
+    // מחיר ליחידה מעוגל: הסכום המדויק נשמר (tot), אבל רק כתיקון עיגול
+    const T5 = { pn: 'תפוחים', rs: 'miss', m: 'qty', un: 'u', q: 5, px: 8.33, tot: 41.67, ln: { i: 1, q: 24, c: 8.33, ct: 12, un: 'ct', e: 100, t: 200 } };
+    r = await U(CR, Object.assign({ op: 'edm', id }, T5)); assert.equal(r.status, 'OK', r.text); assert.equal(r.result.rows[0].diffEx, 41.67); assert.equal(r.result.rows[0].ln.e, 100);
+    assert.equal((await U(CR, Object.assign({ op: 'edm', id }, T5, { tot: 60 }))).reason, 'bad-amt');
+    assert.equal((await U(CR, Object.assign({ op: 'edm', id }, T5, { m: 'all', un: 'ct', q: 2, px: 100, tot: 2000 }))).reason, 'bad-amt');
+    // אפליקציה מהגרסה הקודמת עורכת בסכום בלבד – השורה הופכת לסכום ידני, בלי שאריות
+    r = await U(CR, { op: 'edm', id, pn: 'תפוחים', rs: 'miss', amt: 59, inv: '5001', date: '', txId: 'tx_9' }); const x = r.result.rows[0];
+    assert.deepEqual([x.m, x.un, x.ln, x.qty, x.oldEx, x.diffEx, x.diffInc], ['amt', '', null, 1, 0, 50, 59]);
   });
 
   it('סגירה חלקית (הבהרת בעל העסק): רק מנהל, רק על שורה שהתקבל בה חלק; נשמר מה שהתקבל וההפרש; עובד עם crd – רק "התקבל זיכוי" הרגיל', async () => {
