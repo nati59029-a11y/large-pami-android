@@ -185,7 +185,7 @@ describe('שעון בקוד בלבד (posClock op code)', () => {
     assert.equal(c.r.act, 'in'); assert.notEqual(c.r.id, a.r.id);
     const y = await code(CASH, '3691');
     assert.equal(y.r.name, 'יוסי');
-    assert.equal(R(await code(NOPOS, '2580')), 'not-pos');
+    assert.equal(R(await code(NOPOS, '2580')), 'just-in'); // 27.12.2026: כל עובד פעיל, גם בלי הרשאת קופה
     assert.equal(R(await code(FMGR, '2580')), 'feature-off');
     assert.equal(R(await clk(CASH, { op: 'code', code: '25' })), 'bad-code');
     assert.equal(R(await clk(CASH, { op: 'code' })), 'bad-code');
