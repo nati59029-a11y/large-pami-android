@@ -25,8 +25,8 @@ function run(){if(!ok()||typeof ADM==='undefined'||!Array.isArray(ADM.staff))ret
   const s={id:uid(),cat:C[0].id,name,ext:Object.assign({suid:u.uid},br?{br}:{})};S.subs.push(s);E.push(s);n++});
  if(!ch)return;mark(D);try{save()}catch(e){}if(n){try{toast(n===1?'נפתח כרטיס משכורת לעובד החדש':'נפתחו '+n+' כרטיסי משכורת לעובדים');rerender()}catch(e){}}}
 /* אחרי כל טעינה של רשימת העובדים */
-if(typeof window.admStaffLoad==='function'){const L0=window.admStaffLoad;window.admStaffLoad=async function(){const r=await L0.apply(this,arguments);try{run()}catch(e){}return r}}
+if(typeof window.admStaffLoad==='function'){const L0=window.admStaffLoad;window.admStaffLoad=async function(){const r=await L0.apply(this,arguments);try{if(window.empPend)await window.empPend(1)}catch(e){}try{run()}catch(e){}return r}}/* 27.12.2026: קודם עובדים שמנהל־העל הוסיף עם קוד (emp-code.js), כדי שלא ייפתח כרטיס כפול */
 /* בפתיחת האפליקציה – טעינה שקטה של הרשימה במכשיר המנהל */
-setTimeout(()=>{try{if(!ok())return;if(ADM.staff)run();else if(!ADM.sbusy)window.admStaffLoad()}catch(e){}},9000);
+setTimeout(()=>{try{if(!ok())return;if(ADM.staff)Promise.resolve(window.empPend&&window.empPend(1)).catch(()=>{}).then(run);else if(!ADM.sbusy)window.admStaffLoad()}catch(e){}},9000);
 window.empAutoCard=run;
 })();
