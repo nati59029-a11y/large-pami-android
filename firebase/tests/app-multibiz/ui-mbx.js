@@ -8,7 +8,7 @@ let fail = 0; const check = (n, ok, i) => { if (!ok) fail++; console.log((ok ? '
 const T = H.T0, PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const hid = (n) => 'm' + String(n).padStart(40, '0');
 let S;
-const seed = () => { S = { calls: [], inc: [], staff: [{ uid: 'w1', name: 'רחל כהן', mail: 'w', wa: 'r', mb: null }, { uid: 'w2', name: 'משה לוי', mail: '', wa: 'w', mb: null }], waDef: 'show', hid: [] }; };
+const seed = () => { S = { cats: [{ id: 'inv', n: 'חשבוניות וקבלות', s: 'inv' }, { id: 'promo', n: 'פרסומות וספאם', s: 'promo' }, { id: 'ali', n: 'אלי אקספרס' }], rules: [{ a: '@aliexpress.com', c: ['ali'] }], quota: 1, calls: [], inc: [], staff: [{ uid: 'w1', name: 'רחל כהן', mail: 'w', wa: 'r', mb: null }, { uid: 'w2', name: 'משה לוי', mail: '', wa: 'w', mb: null }], waDef: 'show', hid: [] }; };
 const rows = [
   { id: 't1', subj: 'הזמנת כלים חד-פעמיים לאירוע', who: ['שרה פרידמן'], to: ['העסק'], snip: 'שלום, רציתי לדעת אם אפשר לקבל 200 צלחות זהב עד יום חמישי', t: T - 36e5, n: 2, un: true, star: false, att: true },
   { id: 't2', subj: 'חשבונית 10482', who: ['מפעלי נייר בע"מ'], to: ['העסק'], snip: 'מצורפת חשבונית עבור המשלוח האחרון', t: T - 9e6, n: 1, un: true, star: true, att: true },
@@ -24,9 +24,19 @@ function reply(who, fn, d) {
   const mgr = who === 'm', st = S.staff.find((x) => x.uid === who) || {}, mail = mgr ? 'w' : st.mail || '', wa = mgr ? 'w' : st.wa || '';
   if (fn === 'mbxState') return { ok: true, mail, wa, mgr, mailN: 12, waN: 2 };
   if (fn === 'mbxMail') {
-    if (d.op === 'boxes') return { ok: true, boxes: [{ id: 'gm0000000000000001', addr: 'office@example.com', st: 'ok', mod: true }], w: mail === 'w', mgr };
-    if (d.op === 'list') return { ok: true, L: d.q ? rows.slice(1, 2) : rows, next: '' };
-    if (d.op === 'thread') return thread; if (d.op === 'att') return { ok: true, b64: PNG }; if (d.op === 'send') return { ok: true, id: 'z', thr: 't1' }; return { ok: true };
+    if (d.op === 'boxes') return { ok: true, boxes: [{ id: 'gm0000000000000001', addr: 'office@example.com', st: 'ok', mod: true }], w: mail === 'w', mgr, cats: S.cats, rules: mgr ? S.rules : undefined };
+    const CT = { cats: S.cats, rules: mgr ? S.rules : undefined }, R = (i, fr, c) => Object.assign({}, rows[i], { fr: [fr], c });
+    const ali = [Object.assign(R(1, 'noreply@notice.aliexpress.com', ['inv', 'ali']), { id: 'x1', subj: 'Invoice 8811', who: ['AliExpress'], iv: true }), Object.assign(R(2, 'noreply@notice.aliexpress.com', ['ali']), { id: 'x2', subj: 'ההזמנה נשלחה', who: ['AliExpress'] })];
+    const known = (a) => S.rules.some((r) => r.a === a);
+    if (d.op === 'list' && d.cat) return Object.assign({ ok: true, next: '', L: d.cat === '_' ? [R(0, 'sara@example.com', []), Object.assign(R(2, 'david@sapak.example', []), { id: 't9' }), Object.assign(R(2, 'sara@example.com', []), { id: 't8', who: ['שרה פרידמן'], subj: 'תודה' })].filter((t) => !known(t.fr[0])) : d.cat === 'ali' ? ali : d.cat === 'inv' ? [ali[0], R(1, 'info@paper.example', ['inv'])] : [] }, CT);
+    if (d.op === 'catSet') { const id = d.id || 'cnew' + S.cats.length; if (d.id) S.cats.find((c) => c.id === id).n = d.n; else S.cats.push({ id, n: d.n }); return Object.assign({ ok: true, id }, CT); }
+    if (d.op === 'sort') { if (d.sc !== 'one') S.rules.push({ a: d.a, c: d.c }); return Object.assign({ ok: true, c: d.c }, CT); }
+    if (d.op === 'rule') { S.rules.push({ a: d.a, c: [d.cat] }); return Object.assign({ ok: true }, CT); }
+    if (d.op === 'catScan') return { ok: true, next: d.page ? '' : 'P2', L: d.page ? [{ id: 'y3', fr: ['deals@aliexpress.com'], w: 'AliExpress Deals' }] : [{ id: 'y1', fr: ['noreply@notice.aliexpress.com'], w: 'AliExpress' }, { id: 'y2', fr: ['noreply@notice.aliexpress.com'], w: 'AliExpress' }] };
+    if (d.op === 'catTrash') { const l = S.quota-- > 0 ? d.ids.slice(-1) : []; return { ok: true, n: d.ids.length - l.length, left: l }; }
+    if (d.op === 'catBlk') return { ok: true, n: d.L.length, own: 0 };
+    if (d.op === 'list') return Object.assign({ ok: true, L: (d.q ? rows.slice(1, 2) : rows).map((r, i) => Object.assign({}, r, { fr: [], c: r.id === 't2' ? ['inv'] : [] })), next: '' }, CT);
+    if (d.op === 'thread') return Object.assign({ k: { c: [], fr: ['sara@example.com'] } }, thread); if (d.op === 'att') return { ok: true, b64: PNG }; if (d.op === 'send') return { ok: true, id: 'z', thr: 't1' }; return { ok: true };
   }
   if (fn === 'mbxWa') {
     if (d.op === 'chats') return { ok: true, L: chats().filter((c) => mgr || c.staff), next: 0, on: true, num: '03-0000000', w: wa === 'w', mgr, def: S.waDef };
@@ -86,6 +96,20 @@ function reply(who, fn, d) {
   await go(e, 'wax'); check('עובד: שיחה מוסתרת לא מופיעה', await e.locator('#wxl .mx-row').count() === 2 && await e.locator('[data-v=mbs]').count() === 0);
   await go(e, 'wat', '972501234567'); check('צפייה בלבד', await e.locator('.wa-c textarea').count() === 0 && await e.locator('[data-a=wtV]').count() === 0); check('בלי שגיאות (עובד)', e.__errors.length === 0, e.__errors); await e.context().close();
   const n = await open('w3'); check('עובד בלי גישה: אין כפתור', await n.locator('#mxduo').count() === 0); await go(n, 'mbx'); check('ואין כניסה', /אין לך גישה/.test(await n.locator('#main').innerText())); await n.context().close();
+  seed(); const k = await open('m'); await go(k, 'mbx'); check('הרשימה הכללית נשארה, עם תגית קטגוריה', await k.locator('.mx-row').count() === 3 && await k.locator('.mx-ch').count() === 1);
+  await k.click('.mx-sw [data-v=cat]'); await k.waitForTimeout(400); check('מסך הקטגוריות', await k.locator('.mx-cat').count() === 4 && /למיון/.test(await k.locator('.mx-cat >> nth=0').innerText())); await shot(k, '13-cats');
+  await k.click('[data-a=ctNew]'); await k.fill('#dlg [name=n]', 'לקוחות'); await k.click('#dlg form .btn >> nth=0'); await k.waitForTimeout(400); check('קטגוריה חדשה נוספה', await k.locator('.mx-cat').count() === 5);
+  await k.click('.mx-cat >> nth=0'); await k.waitForTimeout(700); check('למיון: 3 מיילים עם כפתור', await k.locator('.mx-so').count() === 3); await shot(k, '14-unsorted');
+  await k.click('.mx-so >> nth=0'); await k.waitForTimeout(300); check('ברירת מחדל: כל המיילים מהשולח', await k.locator('#dlg [value=snd]').isChecked()); await k.click('#dlg label:has-text("לקוחות")'); await shot(k, '15-sort');
+  await k.click('#dlg .btn >> nth=0'); await k.waitForTimeout(500); check('נשלח מיון לפי שולח', last('mbxMail', 'sort').d.a === 'sara@example.com' && last('mbxMail', 'sort').d.sc === 'snd'); check('שני המיילים של השולח ירדו מ"למיון"', await k.locator('.mx-so').count() === 1);
+  await k.click('.mx-so >> nth=0'); await k.fill('#dlg [name=nw]', 'ספקים'); await k.click('#dlg label:has-text("sapak.example") >> nth=1'); await k.click('#dlg .btn >> nth=0'); await k.waitForTimeout(600); check('מיון לקטגוריה חדשה, לכל החברה', last('mbxMail', 'sort').d.sc === 'dom' && S.cats.some((c) => c.n === 'ספקים') && /הכול ממוין/.test(await k.locator('#main').innerText()));
+  await k.evaluate(() => goBack()); await k.waitForTimeout(400); await k.click('.mx-cat:has-text("אלי אקספרס")'); await k.waitForTimeout(700); check('חשבונית מסומנת "מופיע גם ב"', /מופיע גם ב: חשבוניות וקבלות/.test(await k.locator('.mx-list').innerText())); await shot(k, '16-ali');
+  await k.click('[data-a=ctEd]'); await k.waitForTimeout(300); await shot(k, '17-edit'); await k.fill('#dlg [name=a]', 'x@ali.example'); await k.click('#dlg [data-f=ctAr] .btn'); await k.waitForTimeout(400); check('שולח נוסף ידנית', /x@ali\.example/.test(await k.locator('#dlg').innerText())); await k.click('#dlg [data-a=closeDlg]');
+  await k.click('[data-a=ctDel][data-blk]'); await k.waitForTimeout(900); check('לפני מחיקה: כמה וממי, ושום דבר עוד לא נמחק', /3 מיילים יעברו לאשפה/.test(await k.locator('#dlg').innerText()) && !last('mbxMail', 'catTrash') && !last('mbxMail', 'catBlk')); await shot(k, '18-delete');
+  await k.click('#dlg label:has-text("Deals")'); check('הורדת שולח מעדכנת את המספר', /2 מיילים/.test(await k.locator('#cdN').innerText()));
+  await k.click('#dlg [data-a=cdGo]'); await k.waitForTimeout(4500); const TR = S.calls.filter((c) => c.d.op === 'catTrash'); check('נמחק רק מה שסומן, עם ניסיון חוזר', JSON.stringify(TR.map((c) => c.d.ids)) === '[["y1","y2"],["y2"]]', TR.map((c) => c.d.ids)); check('נחסם רק מי שסומן', last('mbxMail', 'catBlk').d.L.join() === 'noreply@notice.aliexpress.com');
+  await go(k, 'mbt', 't1'); check('בתוך מייל: כפתור קטגוריה', await k.locator('[data-a=ctSort]').count() === 1); await shot(k, '19-thread-cat'); check('בלי שגיאות (קטגוריות)', k.__errors.length === 0, k.__errors); await k.context().close();
+  seed(); const w = await open('w1'); await go(w, 'mbx'); await w.click('.mx-sw [data-v=cat]'); await w.waitForTimeout(300); await go(w, 'mbk', 'ali'); check('עובד: רואה קטגוריה בלי מיון, עריכה ומחיקה', await w.locator('.mx-row').count() === 2 && await w.locator('.mx-so,[data-a=ctDel],[data-a=ctEd],[data-a=ctNew]').count() === 0); await w.context().close(); seed();
   const d = await open('m', { viewport: { width: 1366, height: 800 } }); await go(d, 'wax'); await d.click('#wxl .mx-row >> nth=0'); await d.waitForTimeout(1200); check('מחשב: רשימה ושיחה זה לצד זה', await d.locator('.dspl .mx-row').count() === 3 && await d.locator('.dsmn .wa-b').count() === 4); await shot(d, '11-desktop-wa');
   await d.evaluate(() => { NAV = [{ v: 'home' }]; render(0); }); await go(d, 'mbx'); await d.click('.mx-row >> nth=0'); await d.waitForTimeout(1200); await shot(d, '12-desktop-mail'); check('בלי שגיאות (מחשב)', d.__errors.length === 0, d.__errors);
   await b.close(); console.log(fail ? 'נכשלו ' + fail : 'הכול עבר'); process.exit(fail ? 1 : 0);
