@@ -145,4 +145,4 @@ function build(o) {
   return Buffer.from(P.join('\r\n'), 'utf8');
 }
 
-module.exports = { FOLD, addrs, msgOf, rowOf, build, files, cleanHtml, bytesText, fnOf, mimeOk, ATT_TOT, bodyOf };
+module.exports = { FOLD, hOf, dec, addrs, msgOf, rowOf, build, files, cleanHtml, bytesText, fnOf, mimeOk, ATT_TOT, bodyOf };

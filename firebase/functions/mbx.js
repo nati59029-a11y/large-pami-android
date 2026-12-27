@@ -3,6 +3,7 @@
 //   mbxState  – מה מותר למשתמש המחובר + מונה "לא נקראו" (כל עובד; בלי הרשאה – תשובה ריקה)
 //   mbxCfg    – מנהל העסק: מי רואה ומי עונה, ברירת המחדל לשיחות וואטסאפ, רשימת החסומות, משיכת היסטוריה
 //   mbxMail   – Gmail של העסק: רשימה, חיפוש, שרשור, קובץ, שליחה, סימון. נקרא ישירות מ-Gmail – שום מייל לא נשמר כאן
+//               קטגוריות (27.12.2026): list עם cat, ו-cats / catSet / catRm / sort / rule / catScan / catTrash / catBlk – למנהל בלבד. הכללים: lib/mbx-cat.js
 //   mbxWa     – וואטסאפ של העסק: שיחות, הודעות, חיפוש, קובץ, שליחה, חסימת שיחה. הנתונים: lib/mbx-wa.js
 //   mbxWork   – טריגר: היסטוריה גדולה, הורדת קבצים (Meta מוחקת אותם אחרי זמן), ומילוי ראשוני מההודעות שהמזכירה כבר קיבלה
 // הגדרות: sec_cfg/mbx { mail:{uid:'r'|'w'}, mb:{uid:[box]}, wa:{uid:'r'|'w'}, waDef:'show'|'hide', hs:{at,n,prog,st} }
@@ -23,6 +24,7 @@ const W = require('./lib/sec-wa');
 const WE = require('./lib/wa-es');
 const WT = require('./lib/wa-tok');
 const M = require('./lib/mbx-mail');
+const K = require('./lib/mbx-cat');
 const S = require('./lib/mbx-wa');
 const C = require('./secretary')._core;
 const { bad, deny, pre, wrap, dayKey } = C;
@@ -97,20 +99,148 @@ async function gm(x, box) {
 async function pmap(L, n, fn) { const out = new Array(L.length); let i = 0; await Promise.all(Array.from({ length: Math.min(n, L.length) }, async () => { while (i < L.length) { const k = i++; out[k] = await fn(L[k]); } })); return out; }
 const boxOut = (x, ms) => Object.entries(ms.boxes).filter(([id]) => !x.boxes || x.boxes.includes(id)).map(([id, b]) => ({ id, addr: b.addr, st: b.st, mod: b.clean }));
 
+// ---------- קטגוריות ----------
+const catRef = (db) => db.doc('sec_cfg/mbx_cat');
+const HP = { addrs: M.addrs, hdr: M.hOf, dec: M.dec };
+const catsPub = (cfg, x) => ({ cats: cfg.L, rules: x.mgr ? cfg.R : undefined });
+async function catEdit(x, fn) { // שינוי בטרנזקציה: שני מנהלים שממיינים יחד לא דורסים זה את זה
+  const cfg = await x.db.runTransaction(async (tx) => {
+    const c = K.cfgOf(await tx.get(catRef(x.db))), n = fn(c);
+    if (n.L.length > K.MAX_CATS) throw pre('cat-full', 'אפשר עד ' + K.MAX_CATS + ' קטגוריות');
+    if (n.R.length > K.MAX_RULES) throw pre('cat-full', 'יש יותר מדי שולחים ברשימה');
+    const d = { L: n.L, R: n.R, upd: Date.now() }; tx.set(catRef(x.db), d);
+    return K.cfgOf({ exists: true, data: () => d });
+  });
+  return Object.assign({ ok: true }, catsPub(cfg, x));
+}
+const ovId = (box, thr) => box + '_' + thr;
+// שרשורים (metadata) → שורות עם הקטגוריות שלהם
+async function rowsOf(x, box, b, ths, cfg) {
+  const L = ths.filter((t) => t && Array.isArray(t.messages) && t.messages.length && GID.test(t.id));
+  const ov = L.length ? await x.db.getAll(...L.map((t) => x.db.doc('mbxco/' + ovId(box, t.id)))) : [];
+  return L.map((t, i) => { const r = M.rowOf(t, b.addr); if (!r) return null; const f = K.factsOf(t, b.addr, HP), k = K.catsOf(f, cfg, ov[i].exists ? ov[i].data() : null); return { r: Object.assign(r, { c: k.c, fr: f.fr }, k.m ? { cm: true } : {}, f.spam ? { sp: true } : {}, f.inv ? { iv: true } : {}), f }; }).filter(Boolean);
+}
+const metas = (c, ids) => pmap(ids, 8, (id) => c.threadMeta(id));
+// עמוד אחד של קטגוריה (או "למיון"). ממשיך לעמוד הבא של Gmail עד שיש מספיק שורות, עד rounds סבבים. next – סמן לכל שאילתה
+async function catPage(x, g, cfg, cat, o) {
+  const uns = cat === K.UNS, Q = uns ? [{ q: 'in:inbox', spam: false }] : K.queries(cfg, cat);
+  let P = Q.map(() => '');
+  if (o.page) { try { const v = JSON.parse(Buffer.from(o.page, 'base64url').toString('utf8')); if (Array.isArray(v) && v.length === Q.length && v.every((t) => t === null || (typeof t === 'string' && /^[A-Za-z0-9_=-]{0,200}$/.test(t)))) P = v; else throw 0; } catch (e) { throw bad('bad-page', 'הרשימה השתנתה. רעננו את המסך.'); } }
+  const seen = new Set(), out = [], per = Q.length > 1 ? Math.max(8, Math.floor(o.per / Q.length)) : o.per;
+  const add = async (ids) => {
+    const N = ids.filter((id) => GID.test(id) && !seen.has(id)); N.forEach((id) => seen.add(id));
+    for (const { r, f } of await rowsOf(x, g.id, g.b, await metas(g.c, N), cfg)) if (f.n && (uns ? f.inbox && !r.c.length : r.c.includes(cat))) out.push(r);
+  };
+  if (!o.page && !uns && !o.q) { const s = await x.db.collection('mbxco').where('k', 'array-contains', g.id + '|' + cat).limit(200).get(); await add(s.docs.map((d) => String(d.get('thr') || ''))); } // מיילים שהוכנסו לכאן ידנית
+  for (let i = 0; i < o.rounds && out.length < o.want && P.some((t) => t !== null); i++) {
+    const ids = [];
+    const got = await Promise.all(Q.map((q, j) => (P[j] === null ? null : g.c.threads({ q: q.q + (o.q ? ' ' + o.q : ''), page: P[j], spam: q.spam, max: per }))));
+    got.forEach((r, j) => { if (!r) return; for (const t of Array.isArray(r.threads) ? r.threads : []) ids.push(String(t.id)); P[j] = typeof r.nextPageToken === 'string' && r.nextPageToken ? r.nextPageToken : null; });
+    await add(ids);
+  }
+  return { L: out.sort((p, q) => q.t - p.t), next: P.some((t) => t !== null) ? Buffer.from(JSON.stringify(P)).toString('base64url') : '' };
+}
+const CAT_OPS = ['catSet', 'catRm', 'sort', 'rule', 'catScan', 'catTrash', 'catBlk'];
+async function catOp(x, input, op) {
+  const { db } = x;
+  if (!x.mgr) throw deny('not-manager', 'רק מנהל יכול לשנות קטגוריות');
+  const catIn = (c, id) => { const v = c.L.find((y) => y.id === id); if (!v) throw pre('not-found', 'הקטגוריה כבר לא קיימת'); return v; };
+  if (op === 'catSet') {
+    const n = K.nm(input.n); if (!n) throw bad('bad-name', 'צריך לכתוב שם לקטגוריה');
+    const id = input.id === undefined ? 'c' + crypto.randomBytes(6).toString('hex') : input.id;
+    const r = await catEdit(x, (c) => {
+      if (c.L.some((v) => v.id !== id && v.n === n)) throw pre('cat-dup', 'כבר יש קטגוריה בשם הזה');
+      if (input.id !== undefined) catIn(c, id);
+      return { L: input.id === undefined ? c.L.concat({ id, n }) : c.L.map((v) => (v.id === id ? Object.assign({}, v, { n }) : v)), R: c.R };
+    });
+    await log(db, x, 'mbxCat', { tgt: id, note: input.id === undefined ? 'new' : 'name' }); return Object.assign(r, { id });
+  }
+  if (op === 'catRm') { // הקטגוריה יורדת מהרשימה; המיילים לא נמחקים
+    const r = await catEdit(x, (c) => { catIn(c, input.id); return { L: c.L.filter((v) => v.id !== input.id), R: c.R.map((v) => Object.assign({}, v, { c: v.c.filter((i) => i !== input.id) })).filter((v) => v.c.length || v.ni) }; });
+    await log(db, x, 'mbxCat', { tgt: String(input.id), note: 'rm' }); return r;
+  }
+  if (op === 'rule') { // הוספה / הסרה של שולח בהגדרות הקטגוריה
+    const a = K.keyOf(input.a); if (!a) throw bad('bad-addr', 'הכתובת לא תקינה. כותבים כתובת מלאה, או @ ושם האתר של החברה');
+    return catEdit(x, (c) => {
+      catIn(c, input.cat); const o = c.m.get(a), L = (o ? o.c : []).filter((i) => i !== input.cat).concat(input.v === 'rm' ? [] : [input.cat]);
+      return { L: c.L, R: c.R.filter((v) => v.a !== a).concat(L.length || (o && o.ni) ? [Object.assign({ a, c: L }, o && o.ni && !L.includes(c.inv) ? { ni: true } : {})] : []) };
+    });
+  }
+  if (op === 'catBlk') { // המיילים הבאים מהשולחים האלה יעברו לאשפה בקליטה (secretary-google.js saveMail). מיילים קיימים מטופלים רק דרך catTrash
+    if (Array.isArray(x.who.admin.get('br'))) throw deny('br-limited', 'חסימת שולחים – למנהל בלי הגבלת סניפים');
+    const A = [...new Set((Array.isArray(input.L) ? input.L.slice(0, 500) : []).map((v) => G.addrOf(v)).filter(Boolean))];
+    const [ad, ms] = await Promise.all([db.collection('admins').get(), db.doc('sec_cfg/mail').get()]);
+    const own = new Set(ad.docs.map((d) => G.addrOf(d.get('email'))).concat(Object.values(GG().mailCfgOf(ms).boxes).map((v) => v.addr)));
+    const T0 = A.filter((a) => !own.has(a)), ref = db.doc('sec_cfg/mail_blk'), now = Date.now();
+    const n = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref), L = s.exists && Array.isArray(s.get('L')) ? s.get('L') : [], has = new Set(L.map((v) => v && v.a)), add = T0.filter((a) => !has.has(a));
+      if (L.length + add.length > 500) throw pre('blk-full', 'רשימת החסומים מלאה (500). אפשר לבטל חסימות ישנות בהגדרות המזכירה.');
+      if (add.length) tx.set(ref, { L: L.concat(add.map((a) => ({ a, t: now, by: x.uid, n: 0 }))) }, { merge: true });
+      return add.length;
+    });
+    await log(db, x, 'mbxCatBlk', { note: 'n ' + n });
+    return { ok: true, n, own: A.length - T0.length };
+  }
+  const g = await gm(x, input.box);
+  if (op === 'sort') {
+    const tid = typeof input.id === 'string' && GID.test(input.id) ? input.id : '', sc = ['one', 'snd', 'dom'].includes(input.sc) ? input.sc : '';
+    if (!tid || !sc || !Array.isArray(input.c) || input.c.length > K.MAX_CATS) throw bad('bad-input', 'קלט לא תקין');
+    const oref = db.doc('mbxco/' + ovId(g.id, tid));
+    if (sc === 'one') {
+      const cfg = K.cfgOf(await catRef(db).get()), c = cfg.L.map((v) => v.id).filter((i) => input.c.includes(i));
+      if (c.length !== input.c.length) throw pre('not-found', 'הקטגוריה כבר לא קיימת');
+      await oref.set({ thr: tid, box: g.id, c, x: !c.length, k: c.map((i) => g.id + '|' + i), t: Date.now(), by: x.uid });
+      return Object.assign({ ok: true, c, cm: true }, catsPub(cfg, x));
+    }
+    const th = await g.c.threadMeta(tid), f = K.factsOf(th, g.b.addr, HP), a = G.addrOf(input.a);
+    if (!a || !f.fr.includes(a)) throw bad('bad-addr', 'השולח לא נמצא במייל הזה');
+    const key = sc === 'dom' ? K.keyOf('@' + K.domOf(a)) : a;
+    if (!key) throw pre('pub-dom', 'זו כתובת אצל ספק מייל כללי. אפשר לקבוע רק לשולח הזה.');
+    const r = await catEdit(x, (c) => {
+      if (input.c.some((i) => !c.ids.has(i))) throw pre('not-found', 'הקטגוריה כבר לא קיימת');
+      const R0 = K.setRule(c, key, input.c, f.inv);
+      return { L: c.L, R: sc === 'dom' ? R0.filter((v) => v.a !== a) : R0 };
+    });
+    await oref.delete();
+    await log(db, x, 'mbxCat', { tgt: key.slice(0, 200), note: 'sort' });
+    return Object.assign(r, K.catsOf(f, K.cfgOf({ exists: true, data: () => ({ L: r.cats, R: r.rules }) }), null), { key });
+  }
+  const need = () => { if (!g.b.clean) throw pre('google-scope', 'כדי למחוק, צריך לחבר את התיבה מחדש עם הרשאת ניהול (בהגדרות מסך המייל).'); };
+  if (op === 'catScan') { // לפני מחיקה: בדיוק אילו מיילים נמצאים עכשיו בקטגוריה, וממי
+    need(); const cfg = K.cfgOf(await catRef(db).get()); catIn(cfg, input.cat);
+    const r = await catPage(x, g, cfg, input.cat, { page: typeof input.page === 'string' ? input.page.slice(0, 20000) : '', per: 100, want: 1, rounds: 1 });
+    return { ok: true, L: r.L.map((t) => ({ id: t.id, fr: t.fr, w: t.who.filter((v) => v !== 'אני')[0] || '' })), next: r.next };
+  }
+  need(); // catTrash
+  const ids = Array.isArray(input.ids) ? [...new Set(input.ids)] : [];
+  if (!ids.length || ids.length > 50 || !ids.every((i) => typeof i === 'string' && GID.test(i))) throw bad('bad-id', 'קלט לא תקין');
+  let n = 0; const left = [];
+  await pmap(ids, 8, async (i) => { try { await g.c.threadTrash(i); n++; } catch (e) { if (e.details && e.details.status === 404) n++; else left.push(i); } });
+  await log(db, x, 'mbxCatDel', { tgt: String(input.cat || '').slice(0, 30), note: 'trash ' + n + (left.length ? ' fail ' + left.length : '') });
+  return { ok: true, n, left };
+}
+
 async function mbxMail(request) {
   const input = inputObject(request), x = await me(request), { db } = x, op = input.op;
   if (!x.mail) throw deny('no-mail', 'אין לך גישה למייל של העסק. פנו למנהל.');
-  if (op === 'boxes') return { ok: true, boxes: boxOut(x, GG().mailCfgOf(await db.doc('sec_cfg/mail').get())), w: x.mail === 'w', mgr: x.mgr };
+  if (op === 'boxes') return { ok: true, boxes: boxOut(x, GG().mailCfgOf(await db.doc('sec_cfg/mail').get())), w: x.mail === 'w', mgr: x.mgr, ...catsPub(K.cfgOf(await catRef(db).get()), x) };
+  if (CAT_OPS.includes(op)) return catOp(x, input, op);
   const WR = ['send', 'act'];
   if (!['list', 'thread', 'att'].concat(WR).includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   if (WR.includes(op) && x.mail !== 'w') throw deny('read-only', 'יש לך הרשאת צפייה בלבד');
   const { c, id: box, b } = await gm(x, input.box);
   if (op === 'list') {
     const f = Object.hasOwn(M.FOLD, String(input.f)) ? input.f : 'inbox', q = S.cl(input.q, 200).replace(/\n/g, ' ');
+    const cfg = K.cfgOf(await catRef(db).get());
+    if (input.cat !== undefined) {
+      if (input.cat !== K.UNS && !cfg.ids.has(input.cat)) throw pre('not-found', 'הקטגוריה כבר לא קיימת');
+      const r = await catPage(x, { c, id: box, b }, cfg, input.cat, { q: q + (input.att === true ? ' has:attachment' : ''), page: typeof input.page === 'string' ? input.page.slice(0, 20000) : '', per: input.cat === K.UNS ? 40 : 25, want: 15, rounds: 4 });
+      return Object.assign({ ok: true, box }, r, catsPub(cfg, x));
+    }
     const page = typeof input.page === 'string' && /^[A-Za-z0-9_=-]{1,200}$/.test(input.page) ? input.page : '';
     const r = await c.threads({ labels: M.FOLD[f], q: q + (input.att === true ? ' has:attachment' : ''), page, spam: f === 'spam' || f === 'trash', max: 25 });
     const L = await pmap(Array.isArray(r.threads) ? r.threads.filter((t) => t && GID.test(t.id)) : [], 8, (t) => c.threadMeta(t.id).catch((e) => { if (e.details && e.details.reason === 'google-quota') return null; throw e; }));
-    return { ok: true, box, L: L.map((t) => t && M.rowOf(t, b.addr)).filter(Boolean), next: typeof r.nextPageToken === 'string' ? r.nextPageToken : '' };
+    return { ok: true, box, L: (await rowsOf(x, box, b, L, cfg)).map((v) => v.r), next: typeof r.nextPageToken === 'string' ? r.nextPageToken : '', ...catsPub(cfg, x) };
   }
   if (op === 'att') {
     if (typeof input.mid !== 'string' || !GID.test(input.mid) || typeof input.aid !== 'string' || !/^[A-Za-z0-9_-]{1,1500}$/.test(input.aid)) throw bad('bad-id', 'קובץ לא תקין');
@@ -130,7 +260,8 @@ async function mbxMail(request) {
     await pmap(jobs, 6, async ([m, a]) => { const d = a.data || await c.att(m.id, a.id).then((r) => r.data, () => ''); if (d) { m.html = m.html.split('cid:' + a.cid).join('data:' + a.mime + ';base64,' + d.replace(/-/g, '+').replace(/_/g, '/')); a.emb = true; } });
     for (const m of L) { if (by[m.id]) m.byN = by[m.id]; m.att = m.att.filter((a) => !a.emb && a.id).map(({ id, fn, mime, size }) => ({ id, fn, mime, size })); }
     if (x.mail === 'w' && b.clean && L.some((m) => m.un)) { await c.threadModify(tid, [], ['UNREAD']).catch(() => {}); }
-    return { ok: true, box, id: tid, L };
+    const [k] = await rowsOf(x, box, b, [Object.assign({}, th, { id: tid })], K.cfgOf(await catRef(db).get()));
+    return { ok: true, box, id: tid, L, k: k ? { c: k.r.c, cm: !!k.r.cm, fr: k.r.fr, iv: !!k.r.iv, sp: !!k.r.sp } : null };
   }
   if (op === 'act') {
     if (!tid) throw bad('bad-id', 'שיחה לא תקינה');

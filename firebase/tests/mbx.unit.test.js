@@ -13,7 +13,7 @@ const stub = (m, k, v) => { const p = require.resolve(m, { paths: [require('node
 stub('firebase-admin/firestore', 'getFirestore', () => new Proxy({}, { get: (t, k) => F[k] }));
 stub('firebase-admin/storage', 'getStorage', () => ({ bucket: () => ({ file: (p) => ({ save: async (b) => { files.set(p, Buffer.from(b)); }, download: async () => { if (!files.has(p)) throw new Error('404'); return [files.get(p)]; }, delete: async () => { files.delete(p); } }) }) }));
 void FA;
-let srv, base, R, gmail, waFail;
+let srv, base, R, gmail, waFail, gq = null;
 const MX = () => require('../functions/mbx.js'), W = () => require('../functions/lib/sec-wa.js');
 const b64u = (s) => Buffer.from(s).toString('base64url');
 before(async () => {
@@ -21,7 +21,7 @@ before(async () => {
     const raw = Buffer.concat(c), u = new URL(q.url, 'http://x'), r = { m: q.method, p: u.pathname, q: u.searchParams, raw, auth: q.headers.authorization, ct: q.headers['content-type'] || '' }; try { r.j = JSON.parse(raw.toString()); } catch (e) { /* */ } R.push(r);
     const js = (o, code) => { s.writeHead(code || 200, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
     if (u.pathname === '/token') return js({ access_token: 'AT' });
-    if (/\/threads$/.test(u.pathname)) return js({ threads: Object.keys(gmail).map((id) => ({ id })), nextPageToken: 'N' });
+    if (/\/threads$/.test(u.pathname)) return js(gq ? gq(u.searchParams) : { threads: Object.keys(gmail).map((id) => ({ id })), nextPageToken: 'N' });
     let m = /\/threads\/(\w+)$/.exec(u.pathname); if (m) return js(gmail[m[1]]);
     if (/\/attachments\//.test(u.pathname)) return js({ data: b64u('FILE') });
     if (/\/labels\/INBOX$/.test(u.pathname)) return js({ threadsUnread: 7 });
@@ -40,7 +40,7 @@ after(() => srv.close());
 const B = 'b/biza/', BOX = 'gm' + 'a'.repeat(16), BOX2 = 'gm' + 'b'.repeat(16);
 const part = (h) => ({ mimeType: 'multipart/mixed', headers: Object.entries(h).map(([name, value]) => ({ name, value })) });
 beforeEach(async () => {
-  F = FF.make(); files.clear(); R = []; waFail = 0; MX()._core.atc.clear();
+  F = FF.make(); files.clear(); R = []; waFail = 0; gq = null; MX()._core.atc.clear();
   const s = (p, v) => F.doc(p).set(v);
   for (const b of ['biza', 'bizb']) await s('b/' + b, { status: 'active', dataRoot: 'b', name: b, features: { secretary: true } });
   for (const [u, b, r] of [['m1', 'biza', 'admin'], ['m2', 'biza', 'admin'], ['e1', 'biza', 'worker'], ['e2', 'biza', 'worker'], ['mb', 'bizb', 'admin'], ['su', 'bizb', 'admin']]) { await s('users/' + u, { bizId: b, role: r, active: true }); await s('b/' + b + '/' + (r === 'admin' ? 'admins/' : 'staff/') + u, { name: 'שם ' + u, email: u + '@x.example', active: true }); }
@@ -161,4 +161,65 @@ describe('מייל', () => {
   it('הזרקת כותרות וכתובת לא תקינה נדחות', async () => { assert.equal((await call('mbxMail', 'm1', { op: 'send', to: ['bad'], text: 'x', sendId: sid() })).err, 'bad-to'); await call('mbxMail', 'm1', { op: 'send', to: ['a@x.example'], subj: 'hi\r\nBcc: evil@x.example', text: 'x', sendId: sid() }); const raw = Buffer.from(R.find((r) => /send$/.test(r.p)).j.raw, 'base64url').toString(); assert.ok(!/\r\nBcc:/.test(raw)); });
   it('העברה: הטקסט והקבצים המקוריים מצורפים', async () => { const r = await call('mbxMail', 'm1', { op: 'send', to: ['a@x.example'], subj: 'Fwd', text: 'ראה', fwd: 'M1', sendId: sid() }); assert.ok(r.ok, JSON.stringify(r)); const raw = Buffer.from(R.find((q) => /send$/.test(q.p)).j.raw, 'base64url').toString(); assert.ok(raw.includes(Buffer.from('FILE').toString('base64'))); });
   it('מייל בקידוד עברי ישן נקרא', () => { const M = require('../functions/lib/mbx-mail.js'); assert.equal(M.bytesText(Buffer.from([0xf9, 0xec, 0xe5, 0xed]), 'text/plain; charset=windows-1255'), 'שלום'); });
+});
+
+describe('מייל – קטגוריות (27.12.2026)', () => {
+  const K = require('../functions/lib/mbx-cat.js');
+  const th = (id, from, subj, labels, t) => ({ id, messages: [{ id: 'm' + id, internalDate: String(t || 1000), labelIds: labels || ['INBOX'], snippet: '', payload: part({ From: from, To: 'office@x.example', Subject: subj }) }] });
+  const set = () => {
+    gmail = { A1: th('A1', 'Ali <noreply@notice.aliexpress.com>', 'Your order', ['INBOX', 'CATEGORY_PROMOTIONS'], 9), A2: th('A2', 'Ali <noreply@notice.aliexpress.com>', 'Invoice #55', ['INBOX'], 8), I1: th('I1', 'ספק <s@sapak.example>', 'חשבונית מס/קבלה 10', ['INBOX'], 7),
+      P1: th('P1', 'Shop <ads@shop.example>', 'מבצע', ['INBOX', 'CATEGORY_PROMOTIONS'], 6), S1: th('S1', 'x@bad.example', 'invoice urgent', ['SPAM'], 5), N1: th('N1', 'דנה <dana@gmail.com>', 'שאלה', ['INBOX'], 4), N2: th('N2', 'דנה <dana@gmail.com>', 'עוד שאלה', ['INBOX'], 3) };
+    gq = () => ({ threads: Object.keys(gmail).map((id) => ({ id })) }); // מועמדים רחבים מדי בכוונה: הסינון נעשה אצלנו
+  };
+  const ls = async (cat, u) => { const r = await call('mbxMail', u || 'm1', { op: 'list', cat }); return r.err || r.L.map((t) => t.id); };
+  it('זיהוי: אלי אקספרס, חשבונית בשתי קטגוריות, פרסומות וספאם, והשאר למיון', async () => {
+    set(); assert.deepEqual(await ls('ali'), ['A1', 'A2']); assert.deepEqual(await ls('inv'), ['A2', 'I1']); assert.deepEqual(await ls('promo'), ['P1', 'S1']); assert.deepEqual(await ls('_'), ['N1', 'N2']);
+    const r = await call('mbxMail', 'm1', { op: 'list' }); assert.deepEqual(r.L.find((t) => t.id === 'A2').c, ['inv', 'ali']);
+    assert.equal(await ls('zzz'), 'not-found');
+  });
+  it('מיון אחד מלמד את השולח; קטגוריה חדשה; הסרה מחזירה למיון', async () => {
+    set(); const c = await call('mbxMail', 'm1', { op: 'catSet', n: ' לקוחות ' }); assert.ok(c.ok); assert.equal((await call('mbxMail', 'm1', { op: 'catSet', n: 'לקוחות' })).err, 'cat-dup');
+    assert.deepEqual((await call('mbxMail', 'm1', { op: 'sort', id: 'N1', sc: 'snd', a: 'dana@gmail.com', c: [c.id] })).c, [c.id]);
+    assert.deepEqual(await ls(c.id), ['N1', 'N2']); assert.deepEqual(await ls('_'), []);
+    assert.equal((await call('mbxMail', 'm1', { op: 'sort', id: 'N1', sc: 'dom', a: 'dana@gmail.com', c: [c.id] })).err, 'pub-dom');
+    assert.equal((await call('mbxMail', 'm1', { op: 'sort', id: 'N1', sc: 'snd', a: 'other@x.example', c: [c.id] })).err, 'bad-addr');
+    await call('mbxMail', 'm1', { op: 'catRm', id: c.id }); assert.deepEqual(await ls('_'), ['N1', 'N2']); assert.equal(R.filter((r) => /trash$/.test(r.p)).length, 0);
+  });
+  it('עריכה: מייל אחד בלבד, והורדת "חשבוניות" משולח; סימון "חשבוניות" ליד קטגוריה לא מכניס את כל המיילים של השולח', async () => {
+    set(); const c = (await call('mbxMail', 'm1', { op: 'catSet', n: 'ספקים' })).id;
+    await call('mbxMail', 'm1', { op: 'sort', id: 'N2', sc: 'one', c: [c] }); assert.deepEqual(await ls(c), ['N2']); assert.deepEqual(await ls('_'), ['N1']);
+    let r = await call('mbxMail', 'm1', { op: 'sort', id: 'I1', sc: 'snd', a: 's@sapak.example', c: ['inv', c] }); assert.deepEqual(r.c, ['inv', c]); assert.deepEqual(r.rules.find((x) => x.a === 's@sapak.example').c, [c]);
+    r = await call('mbxMail', 'm1', { op: 'sort', id: 'I1', sc: 'snd', a: 's@sapak.example', c: [c] }); assert.deepEqual(r.c, [c]); assert.deepEqual(await ls('inv'), ['A2']);
+    await call('mbxMail', 'm1', { op: 'sort', id: 'A2', sc: 'one', c: [] }); assert.deepEqual(await ls('_'), ['A2', 'N1']);
+  });
+  it('שולח ידני, חברה שלמה, וכתובת פסולה', async () => {
+    set(); const c = (await call('mbxMail', 'm1', { op: 'catSet', n: 'חנות' })).id;
+    await call('mbxMail', 'm1', { op: 'rule', cat: c, a: '@shop.example' }); assert.deepEqual(await ls(c), ['P1']); assert.deepEqual(await ls('promo'), ['S1']);
+    for (const a of ['@gmail.com', 'x', '@', 'a b@x.com', '} in:sent {@x.com']) assert.equal((await call('mbxMail', 'm1', { op: 'rule', cat: c, a })).err, 'bad-addr');
+    await call('mbxMail', 'm1', { op: 'rule', cat: c, a: '@shop.example', v: 'rm' }); assert.deepEqual(await ls('promo'), ['P1', 'S1']);
+  });
+  it('מחיקה וחסימה: רק מה שנסרק, לאשפה; השולחים נחסמים בלי כתובות העסק, בלי כפילות', async () => {
+    set(); const s = await call('mbxMail', 'm1', { op: 'catScan', cat: 'promo' }); assert.deepEqual(s.L.map((t) => [t.id, t.fr[0]]), [['P1', 'ads@shop.example'], ['S1', 'x@bad.example']]);
+    const b = await call('mbxMail', 'm1', { op: 'catBlk', L: ['ads@shop.example', 'office@x.example', 'm2@x.example'] }); assert.deepEqual([b.n, b.own], [1, 2]); assert.equal((await call('mbxMail', 'm1', { op: 'catBlk', L: ['ads@shop.example'] })).n, 0);
+    assert.deepEqual((await F.doc(B + 'sec_cfg/mail_blk').get()).get('L').map((v) => v.a), ['ads@shop.example']);
+    assert.equal(R.filter((r) => /trash$/.test(r.p)).length, 0); const d = await call('mbxMail', 'm1', { op: 'catTrash', cat: 'promo', ids: ['P1', 'S1'] }); assert.deepEqual([d.n, d.left], [2, []]);
+    assert.deepEqual(R.filter((r) => /trash$/.test(r.p)).map((r) => r.p.split('/').slice(-2)[0]).sort(), ['P1', 'S1']);
+    assert.equal((await call('mbxMail', 'm1', { op: 'catScan', cat: 'promo', box: BOX2 })).err, 'google-scope'); assert.equal((await call('mbxMail', 'm1', { op: 'catTrash', ids: ['P1'], box: BOX2 })).err, 'google-scope');
+  });
+  it('עובד רואה קטגוריות אבל לא משנה; עסק אחר מנותק', async () => {
+    set(); await acc({ mail: { e1: 'w' } }); assert.deepEqual(await ls('ali', 'e1'), ['A1', 'A2']); assert.equal((await call('mbxMail', 'e1', { op: 'list' })).rules, undefined);
+    for (const op of ['catSet', 'catRm', 'sort', 'rule', 'catScan', 'catTrash', 'catBlk']) assert.equal((await call('mbxMail', 'e1', { op, id: 'A1', ids: ['A1'], n: 'x', cat: 'ali', L: [] })).err, 'not-manager', op);
+    await call('mbxMail', 'm1', { op: 'catSet', n: 'שלי' }); assert.equal((await F.doc('b/bizb/sec_cfg/mbx_cat').get()).exists, false);
+  });
+  it('עמודים: ממשיך לחפש עד שיש מה להציג; אשפה לא מוצגת; רשימת שולחים ארוכה מתחלקת', async () => {
+    set(); const ids = Object.keys(gmail); gq = (q) => { const i = Number(q.get('pageToken') || 0); return { threads: [{ id: ids[i] }], nextPageToken: i + 1 < ids.length ? String(i + 1) : undefined }; };
+    const a = await call('mbxMail', 'm1', { op: 'list', cat: '_' }); assert.deepEqual(a.L, []); assert.ok(a.next); const b = await call('mbxMail', 'm1', { op: 'list', cat: '_', page: a.next }); assert.deepEqual(b.L.map((t) => t.id), ['N1', 'N2']); assert.equal(b.next, '');
+    assert.equal((await call('mbxMail', 'm1', { op: 'list', cat: '_', page: 'AAAA' })).err, 'bad-page');
+    const cfg = K.cfgOf({ exists: true, data: () => ({ L: [{ id: 'cx', n: 'א' }], R: Array.from({ length: 200 }, (_, i) => ({ a: 'sender' + i + '@example.com', c: ['cx'] })) }) }), q = K.queries(cfg, 'cx'); assert.ok(q.length > 1 && q.every((x) => x.q.length < 1500));
+    set(); gmail.N1.messages[0].labelIds = ['TRASH', 'INBOX']; assert.deepEqual(await ls('_'), ['N2']);
+  });
+  it('נושא, דומיין', () => {
+    for (const s of ['חשבונית מס 5', 'Re: Your receipt', 'הקבלה שלך', 'תעודת זיכוי 3']) assert.ok(K.isInv(s), s); for (const s of ['קבלת פנים', 'שלום', 'מתקבלה']) assert.ok(!K.isInv(s), s);
+    assert.equal(K.domOf('a@news.shop.co.il'), 'shop.co.il'); assert.equal(K.domOf('a@x.y.aliexpress.com'), 'aliexpress.com');
+  });
 });
