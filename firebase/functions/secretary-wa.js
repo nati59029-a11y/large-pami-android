@@ -471,6 +471,7 @@ async function doMgr(db, id, x, o) {
   await b.commit();
   if (o.afterCommit) await o.afterCommit(); // בדיקות בלבד: כשל אחרי השמירה (o מגיע רק מקוד פנימי)
   const s = await sendAuto(db, ctx, x.from, reply, 'mgr', o);
+  if (feat && feat.kind === 'helpConf' && !s.sent && !s.dup) await require('./secretary-help')._core.close(db, x.from); // הסיכום לא יצא – אין על מה לענות "כן"
   return { intent, tools, created: created.map((e) => e.id), reply, sent: !!s.sent, stopped: !!s.stopped, inv: invId, staff: feat ? feat.kind : undefined, item: feat && feat.item ? feat.item : undefined };
 }
 // התשובה למנהל בווצאפ – נבנית רק בקוד: אישור יצירה, רשימת היומן שנקראה, או שגיאה קבועה. בלי טקסט של המודל (112, ליקוי 1)
@@ -683,7 +684,7 @@ const helpErr = (e) => { logger.warn('secretary-wa: help flow failed', { reason:
 // 28.12.2026 (secretary-help.js): עזרה באפליקציה, תקלות וצילומי מסך. מחזיר תוצאה, או { pass }. בזמן הזמנה פתוחה – פנייה למודל רק כשההודעה נראית כשאלה על האפליקציה
 async function helpWa(db, id, x, o, who, text, img) {
   const cap = img ? String(x.cap || '') : text, w = (await db.doc('sec_wo/' + x.from).get()).data() || {}, EM = require('./lib/edb-mail');
-  if (x.btn || x.ord || (img && (EM.hasEdb(cap) || (w.eb && w.eb.st === 'col' && o.now - (Number(w.eb.at) || 0) < 864e5)))) return { pass: true };
+  if (x.btn || x.ord || (img && (EM.hasEdb(cap) || (w.eb && w.eb.st === 'col' && o.now - (Number(w.eb.at) || 0) < 864e5)))) { await require('./secretary-help')._core.close(db, x.from); return { pass: true }; }
   const di = await require('./edb-wa').itemOf(db, x.from, o.now).catch(() => null), dr = di && (di.d.pv || {}).st === 'sent' ? Number((di.d.wsn || {}).at) || 0 : 0; // טיוטת דף אכיל שמחכה לאישור
   return require('./secretary-help')._core.turn(db, { ch: 'wa', addr: x.from, who, text: cap, name: x.name || '', inId: id, pnid: x.pnid, img: img ? x.media.id : '' },
     helpO(db, o, (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o, null, true), !!w.cart, Math.max(w.cart && w.cart.ask && ['sum', 'qt'].includes(w.cart.ask.k) ? Number(w.cart.sentAt) || 0 : 0, dr)));

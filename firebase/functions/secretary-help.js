@@ -26,6 +26,11 @@ async function shot(o, mid) {
 }
 const uri = (b) => 'data:image/jpeg;base64,' + b.toString('base64');
 
+// השולח עבר לדבר אחר (לחץ על כפתור, אישר הזמנה או דף אכיל), או שהסיכום לא יצא: סיכום שחיכה ל"כן" נסגר, כדי ש"כן" / "בסדר" הבא לא יפתח בקשה
+async function close(db, addr) {
+  const ref = db.doc('sec_stq/' + S.keyOf('wa', addr));
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref), p = (s.data() || {}).hp; if (p && p.st === 'conf') tx.set(ref, { hp: Object.assign({}, p, { st: '' }) }, { mergeFields: ['hp'] }); });
+}
 // m: { ch:'wa', addr, who, text, name, inId, pnid, img: מזהה תמונה בווצאפ או '' }
 // o: { now, multi, media(id,max), cost, send(text,kind) → { sent }, push, lite (פנייה למודל רק לפי רמז), otherAt (מתי יצא ללקוח סיכום הזמנה / טיוטת דף אכיל שמחכים ל"מאשר") }
 async function turn(db, m, o) {
@@ -40,7 +45,7 @@ async function turn(db, m, o) {
   if ((x.mr && Number(x.mrUntil) > now) || (!conf && x.pq && Number(x.pqUntil) > now && S.yesNo(text))) return { pass: true };
   if (o.lite && !live && !m.img && !H.HINT.test(text)) return { pass: true };
   const yn = conf && !m.img ? H.yesNo(text) : '';
-  if (yn && Number(o.otherAt) > Number(h0.cAt)) return { pass: true }; // אחרי הסיכום שלנו יצא סיכום הזמנה / טיוטת דף אכיל – "מאשר" שייך אליהם
+  if (yn && Number(o.otherAt) > Number(h0.cAt)) { await close(db, m.addr); return { pass: true }; } // אחרי הסיכום שלנו יצא סיכום הזמנה / טיוטת דף אכיל – "מאשר" שייך אליהם
   const h = live ? h0 : { it: h0.it, ar: h0.ar === true, itU: h0.itU || 0 };
   const it = h.it && Number(h.itU) > now ? h.it : '';
   const hello = S.helloOf(cfg, scope.bizId || ''), isAdm = m.who.role === 'admin', day = dayOf(now), dn = h0.d === day ? Number(h0.dn) || 0 : 0;
@@ -50,7 +55,7 @@ async function turn(db, m, o) {
   const mut = (fn) => db.runTransaction(async (tx) => {
     const s = await tx.get(ref), p0 = (s.data() || {}).hp, p = Object.assign({}, p0 && (Number(p0.until) > now) ? p0 : { it: h.it || '', ar: h.ar === true, itU: h.itU || 0, L: [], n: 0, st: '', kind: '', t: {} });
     p.L = (p.L || []).slice(); if (fn(p) === false) return null;
-    p.L = p.L.slice(-H.LIM.hist); tx.set(ref, { hp: Object.assign(p, { d: day }) }, { mergeFields: ['hp'] }); return p;
+    const cut = p.L.length - H.LIM.hist; if (cut > 0) p.L = p.L.filter((l, i) => i >= cut || (l.p && !l.a)).slice(-H.LIM.hist - H.LIM.imgs); /* צילום שעוד לא צורף לא נחתך */ tx.set(ref, { hp: Object.assign(p, { d: day }) }, { mergeFields: ['hp'] }); return p;
   });
   const keep = (up, ans) => mut((p) => { if (ans) p.L.push({ r: 'a', t: now, x: ans.slice(0, 1200) }); Object.assign(p, { st: '', until: now + H.LIM.keep }, up); });
   const done = (kind, sent, more) => Object.assign({ handled: true, kind, sent, att: false }, more || {});
@@ -83,7 +88,7 @@ async function turn(db, m, o) {
   // ---------- הצעד הבא ----------
   const id = String(m.inId || now), P = await mut((p) => { p.until = Math.max(Number(p.until) || 0, now + H.LIM.keep); p.L = p.L.filter((l) => l.i !== id).concat([Object.assign({ r: 'u', t: now, i: id, x: (m.img ? '[צילום מסך] ' : '') + text.slice(0, 1200) }, m.img ? { p: m.img } : {})]); });
   // לא שייך לכאן: ההודעה (והצילום) יוצאת מהשיחה, וסיכום שחיכה ל"כן" נסגר – השולח עבר לנושא אחר
-  const leave = async (more) => { await mut((p) => { p.L = p.L.filter((l) => l.i !== id); p.st = ''; if (!live) p.until = 0; }); return Object.assign({ pass: true }, more || {}); };
+  const leave = async (more) => { await mut((p) => { p.L = p.L.filter((l) => l.i !== id); if (p.cAt === h0.cAt) p.st = ''; if (!live && !p.L.length) p.until = 0; }); /* הודעה אחרת שמטופלת באותו זמן – נשארת */ return Object.assign({ pass: true }, more || {}); };
   try {
     await require('./lib/sec-guide').refresh();
     const L0 = P.L.filter((l) => l.i !== id), G = ST().appGuide(), q = [text].concat(L0.filter((l) => l.r === 'u').slice(-3).map((l) => l.x)).join(' ').slice(0, 600);
@@ -137,4 +142,4 @@ async function turn(db, m, o) {
     await keep(Object.assign(up, { n }), b); return done('helpAsk', await say(b, 'staffHelp'));
   } catch (e) { await leave().catch(() => {}); throw e; }
 }
-Object.defineProperty(exports, '_core', { enumerable: false, value: { turn, enabled } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { turn, close, enabled } });

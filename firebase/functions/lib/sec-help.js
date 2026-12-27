@@ -41,7 +41,7 @@ const TXT = Object.freeze({
 });
 const cl = (v, n) => S.clean(typeof v === 'string' ? v : '', n);
 const PROMISE = /(?:נתקן|יתוקן|אתקן|תיקנו|מבטיח|מתחייב)|(?:מוכן|מוכנה|יעבוד)\s+(?:עד|תוך|מחר)/;
-const LINK = /\S*(?:https?:\/\/|www\.|@)\S*|\b[a-z0-9-]+\.[a-z]{2,}\S*|\d[\d\s\-().+]{7,}\d/gi; // קישור, מייל או טלפון שהועתקו מהצילום לא נכנסים לסיכום
+const LINK = /\S*(?:https?:\/\/|www\.|@)\S*|\b[a-z0-9-]+\.[a-z]{2,}\S*|(?<!\d)(?:\+?972|0)[\s-]?(?:[23489]|5\d|7\d)(?:[\s-]?\d){7}(?!\d)/gi; // קישור, מייל או טלפון שהועתקו מהצילום לא נכנסים לסיכום
 const textOk = (t) => !!t && S.outOk(t) && !PROMISE.test(t);
 function parse(raw, titles) {
   let a = null;
