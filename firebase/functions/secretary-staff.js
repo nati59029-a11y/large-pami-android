@@ -222,6 +222,7 @@ async function run(db, m, o) {
   if (pold && !answered && S.yesNo(text) === 'yes') return askIt('');
   // תיקון בודק (ליקוי 2): בקשת יומן ממספר המנהל – רק "כן"/"לא" מטופלים כאן; כל השאר ליומן כרגיל, בלי מודל הצוות
   if (o.ynOnly) return { pass: true };
+  await require('./lib/sec-guide').refresh(); // 27.12.2026: המדריך העדכני
   const tt = S.turnsOf(text, { mgr: isAdm }); // שלב 0 (בקשות מנהלים): רמז "האם ניתן להוסיף…" למנהל
   // 4.12.2026 (גיטי כסוכנת, שלב 9): עובד מזוהה שגיטי לעובדים דלוקה לו (בדיקה טרייה בכל הודעה) – גם הסוג ask. אחרת (מנהל, מתג כבוי, לא אישר) – בדיוק כמו קודם
   const el = !isAdm && !only ? await EXT().eligible(db, m, cs.exists ? cs.data() : null, scope.biz).catch((e) => { logger.warn('secretary-staff: ext check failed', { code: e && e.code }); return null; }) : null;

@@ -60,6 +60,13 @@ jobs:
       - name: Check that app-source matches the project ZIP
         working-directory: .
         run: python3 scripts/verify-source-matches-zip.py large-pami-android-project.zip app-source
+      # 27.12.2026 (owner): every screen and menu entry must be explained in Gitti's guide – otherwise Gitti says "it does not exist".
+      # What to do when this fails: the message lists what is missing. Guide: firebase/functions/lib/sec-app-guide.md
+      - name: Gitti knows every feature (guide is up to date)
+        working-directory: .
+        # On a branch this stops the build. On main it only warns, so an urgent fix still reaches the phones.
+        continue-on-error: ${{ github.ref == 'refs/heads/main' }}
+        run: node firebase/scripts/giti-guide.js check
       - name: Copy project source
         working-directory: .
         run: |

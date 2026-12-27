@@ -1,0 +1,49 @@
+name: Gitti – update the app guide (automatic)
+# 27.12.2026 (בעל הפרויקט: "כל דבר חדש המזכירה תתעדכן לבד"): אחרי כל מיזוג ל-main שמשנה את האפליקציה או את המדריך,
+# המדריך ורשימת הכפתורים נשמרים במסמך אחד: app_guide/main. גיטי קוראת אותו (functions/lib/sec-guide.js) ומכירה את החדש תוך כ-10 דקות,
+# בלי פריסת פונקציות. כותב רק למסמך הזה. אין בו נתוני עסק, ואין אליו גישה מהאפליקציה.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app-source/www/**'
+      - 'firebase/functions/lib/sec-app-guide.md'
+      - 'firebase/scripts/giti-guide.js'
+      - 'firebase/scripts/giti-guide-map.json'
+      - '.github/workflows/giti-guide.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: giti-guide
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build
+        run: node firebase/scripts/giti-guide.js build "$RUNNER_TEMP/guide.json"
+      - name: Save to app_guide/main
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/gg" && cd "$RUNNER_TEMP/gg"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/gg/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > gg.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const j = require('../guide.json');
+          admin.firestore().doc('app_guide/main').set({ text: j.text, btn: j.btn, at: Date.now(), sha: String(process.env.GITHUB_SHA || '') })
+            .then(() => console.log('Saved app_guide/main'), (e) => { console.error('::error::' + String(e && e.message || e).slice(0, 200)); process.exit(1); });
+          JS
+          node gg.js
+      # נשמר גם אם חסר הסבר (גיטי מכירה לפחות את הכפתורים). כאן ההרצה מסומנת אדום, כדי שלא יישכח
+      - name: Is every feature explained
+        run: node firebase/scripts/giti-guide.js check
