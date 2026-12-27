@@ -64,6 +64,8 @@ jobs:
       # What to do when this fails: the message lists what is missing. Guide: firebase/functions/lib/sec-app-guide.md
       - name: Gitti knows every feature (guide is up to date)
         working-directory: .
+        # On a branch this stops the build. On main it only warns, so an urgent fix still reaches the phones.
+        continue-on-error: ${{ github.ref == 'refs/heads/main' }}
         run: node firebase/scripts/giti-guide.js check
       - name: Copy project source
         working-directory: .

@@ -37,7 +37,7 @@ describe('עדכון לבד מהמסד (app_guide/main)', () => {
   const btn = GG.buttons(GG.files(), map);
   it('רשימת הכפתורים נבנית מהקוד, וכל כפתור מפנה לסעיף קיים', () => {
     const T = new Set(text.split(/^## /m).slice(1).map((b) => b.split('\n')[0].trim()));
-    assert.ok(btn.length > 300, String(btn.length)); for (const b of btn) assert.ok(T.has(b[1]), JSON.stringify(b));
+    assert.ok(btn.length > 300, String(btn.length)); for (const b of btn) assert.ok(!b[1] || T.has(b[1]), JSON.stringify(b));
     assert.ok(Buffer.byteLength(JSON.stringify({ text, btn: JSON.stringify(btn) })) < 900000);
   });
   it('סעיף וכפתור חדשים במסד – גיטי מכירה אותם בלי פריסת שרת', async () => {

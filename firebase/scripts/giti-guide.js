@@ -33,9 +33,9 @@ function entries(F) {
 function buttons(F, map) {
   const o = new Map();
   for (const { f, t } of F) {
-    const at = [...t.matchAll(SCR)].map((m) => [m.index, m[1]]).filter((x) => map.screens[x[1]] && map.screens[x[1]] !== '-');
-    const secAt = (i) => { let s = at.length ? at[0][1] : ''; for (const a of at) { if (a[0] > i) break; s = a[1]; } return s ? map.screens[s] : ''; };
-    for (const m of t.matchAll(/<button[^>]*>([\s\S]{0,500}?)<\/button>/g)) { const s = clean(m[1].split('<small')[0]); if (okTxt(s)) { const sec = secAt(m.index), k = s + '|' + sec; if (sec && !o.has(k)) o.set(k, [s, sec]); } }
+    const at = [...t.matchAll(SCR)].map((m) => [m.index, m[1]]).filter((x) => map.screens[x[1]] !== '-');
+    const secAt = (i) => { let s = at.length ? at[0][1] : ''; for (const a of at) { if (a[0] > i) break; s = a[1]; } return (s && map.screens[s]) || ''; }; // מסך שעוד לא במפה – הכפתור נכנס בלי נושא, וגיטי עדיין יודעת שהוא קיים
+    for (const m of t.matchAll(/<button[^>]*>([\s\S]{0,500}?)<\/button>/g)) { const s = clean(m[1].split('<small')[0]); if (okTxt(s)) { const sec = secAt(m.index), k = s + '|' + sec; if (!o.has(k)) o.set(k, [s, sec]); } }
   }
   return [...o.values()];
 }
@@ -52,16 +52,17 @@ function problems(o) {
 module.exports = { problems, screens, entries, buttons, files };
 
 if (require.main === module) {
-  const P = problems();
+  const P = problems(), bld = process.argv[2] === 'build';
   if (P.length) {
     console.error('::error::גיטי לא מכירה תכונות שיש באפליקציה (' + P.length + ')');
     P.forEach((x) => console.error(' - ' + x));
     console.error('\nמה עושים: מוסיפים סעיף (או שורה בסעיף קיים) ב-firebase/functions/lib/sec-app-guide.md: מה זה, איך מגיעים, השלבים ולמי זה פתוח – רק לפי הקוד.\nמסך חדש רושמים גם ב-firebase/scripts/giti-guide-map.json. מסך פנימי שאין מה להסביר עליו: "-".');
-    process.exit(1);
+    // build (רק מ-main): שומרים בכל זאת, כדי שהכפתורים החדשים יגיעו לגיטי גם לפני שהמדריך הושלם
+    if (!bld) process.exit(1);
   }
   const F = files(), map = JSON.parse(fs.readFileSync(MAP, 'utf8')), btn = buttons(F, map), text = fs.readFileSync(GUIDE, 'utf8');
-  console.log(`המדריך של גיטי מעודכן: ${text.split(/^## /m).length - 1} סעיפים, ${Object.keys(map.screens).length} מסכים, ${btn.length} כפתורים`);
-  if (process.argv[2] === 'build') {
+  console.log(`המדריך של גיטי${P.length ? ' (חלקי)' : ' מעודכן'}: ${text.split(/^## /m).length - 1} סעיפים, ${Object.keys(map.screens).length} מסכים, ${btn.length} כפתורים`);
+  if (bld) {
     const j = JSON.stringify({ text, btn: JSON.stringify(btn) });
     if (Buffer.byteLength(j) > 900000) { console.error('::error::המדריך גדול מדי למסמך אחד'); process.exit(1); }
     fs.writeFileSync(process.argv[3], j);

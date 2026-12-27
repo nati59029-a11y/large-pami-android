@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Check and build
+      - name: Build
         run: node firebase/scripts/giti-guide.js build "$RUNNER_TEMP/guide.json"
       - name: Save to app_guide/main
         env:
@@ -44,3 +44,6 @@ jobs:
             .then(() => console.log('Saved app_guide/main'), (e) => { console.error('::error::' + String(e && e.message || e).slice(0, 200)); process.exit(1); });
           JS
           node gg.js
+      # נשמר גם אם חסר הסבר (גיטי מכירה לפחות את הכפתורים). כאן ההרצה מסומנת אדום, כדי שלא יישכח
+      - name: Is every feature explained
+        run: node firebase/scripts/giti-guide.js check
