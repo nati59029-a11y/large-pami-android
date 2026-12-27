@@ -168,13 +168,25 @@ const numOf = (t) => { const m = /^\s*(\d{1,6}(?:\.\d{1,3})?)\s*(יח['׳]?|יח
 const AGENT_RE = /^\s*(נציג|אני רוצה נציג|לדבר עם נציג|נציג בבקשה|נציגה|👤\s*נציג)\s*[.!]*\s*$/;
 // 13–19 ספרות שעוברות בדיקת כרטיס (Luhn) → מוסתר
 function luhn(d) { let s = 0; for (let i = 0; i < d.length; i++) { let n = +d[d.length - 1 - i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } s += n; } return s % 10 === 0; }
+// מספר כרטיס: 15–19 ספרות (או 14 שמתחיל ב-3), בקבוצות עם רווח / נקודה / מקף ביניהן, וספרת ביקורת תקינה. גם כשאחריו תוקף ו-CVV
 function maskCard(t) {
   let hit = false;
-  const text = String(t || '').replace(/\d(?:[ \-]?\d){12,18}/g, (m) => { if (!luhn(m.replace(/\D/g, ''))) return m; hit = true; return '[מספר כרטיס הוסתר]'; });
+  const ok = (d) => d.length <= 19 && (d.length >= 15 || (d.length === 14 && d[0] === '3')) && /^[2-6]/.test(d) && luhn(d);
+  const text = String(t || '').replace(/\d+(?:[ \u00a0.\-_]{1,3}\d+)*/g, (m) => {
+    const G = [...m.matchAll(/\d+/g)].map((g) => ({ a: g.index, z: g.index + g[0].length, d: g[0] }));
+    let out = '', pos = 0;
+    for (let i = 0; i < G.length; i++) {
+      let end = 0, k = i;
+      for (let j = i, d = ''; j < G.length; j++) { d += G[j].d; if (d.length > 19 && j > i) break; if (ok(d)) { end = G[j].z; k = j; } }
+      if (!end && G[i].d.length > 16) for (const n of [16, 15]) if (ok(G[i].d.slice(0, n))) { end = G[i].z; break; } // הכול דבוק: מספר + תוקף + CVV
+      if (end) { hit = true; out += m.slice(pos, G[i].a) + '[מספר כרטיס הוסתר]'; pos = end; i = k; }
+    }
+    return out + m.slice(pos);
+  });
   return { text, hit };
 }
 // תצוגת מצב לעסק
-const WHY = Object.freeze({ agent: 'הלקוח ביקש נציג', miss: 'לא הבנתי פעמיים', limit: 'הלקוח אישר – סכום שדורש אישור עובד', many: 'הטלפון שייך לכמה לקוחות', blk: 'הלקוח חסום', price: 'למוצר אין מחיר באפליקציה', after: 'הלקוח רוצה לשנות הזמנה שכבר אושרה', cancel: 'הלקוח רוצה לבטל הזמנה שכבר אושרה', q: 'שאלה שלא קשורה להזמנה', ord: 'ההזמנה לא נפתחה בגלל תקלה', send: 'ההודעה ללקוח לא נשלחה', window: 'עברו 24 שעות מההודעה האחרונה – צריך לענות בדרך אחרת', loop: 'יותר מדי הודעות בשיחה', big: 'יותר מדי שורות', card: 'הלקוח שלח מספר כרטיס (הוסתר)', br: 'צריך לבחור סניף', file: 'הלקוח שלח קובץ', saving: 'הגעתם לתקרת עלות הבינה המלאכותית' });
+const WHY = Object.freeze({ agent: 'הלקוח ביקש נציג', miss: 'לא הבנתי פעמיים', limit: 'הלקוח אישר – סכום שדורש אישור עובד', many: 'הטלפון שייך לכמה לקוחות', blk: 'הלקוח חסום', price: 'למוצר אין מחיר באפליקציה', after: 'הלקוח רוצה לשנות הזמנה שכבר אושרה', cancel: 'הלקוח רוצה לבטל הזמנה שכבר אושרה', q: 'שאלה שלא קשורה להזמנה', ord: 'ההזמנה לא נפתחה בגלל תקלה', send: 'ההודעה ללקוח לא נשלחה', window: 'עברו 24 שעות מההודעה האחרונה – צריך לענות בדרך אחרת', loop: 'יותר מדי הודעות בשיחה', big: 'יותר מדי שורות', err: 'תקלה חוזרת בעיבוד ההודעה', card: 'הלקוח שלח מספר כרטיס (הוסתר)', br: 'צריך לבחור סניף', file: 'הלקוח שלח קובץ', saving: 'הגעתם לתקרת עלות הבינה המלאכותית' });
 function stateOf(d) {
   if (d.need) return 'need';
   if (d.man) return 'man';

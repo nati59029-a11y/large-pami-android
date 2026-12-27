@@ -95,6 +95,48 @@
       ]
     },
     {
+      "collectionGroup": "sec_in",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "from",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "t",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "sec_draft",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "wa",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "t",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ord",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "cust.phone",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "sec_draft",
       "queryScope": "COLLECTION",
       "fields": [

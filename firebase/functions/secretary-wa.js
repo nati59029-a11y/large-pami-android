@@ -259,7 +259,8 @@ async function ingest(m, route, biz, now) {
     const own = W.routeOf({ mgrUid, ordOn: cfg.ord, snd, btn: m.btn, text: m.text, now });
     const rn = snd && snd.rh === h ? snd.rn || 0 : 0, rdn = snd && snd.rd === d ? snd.rdn || 0 : 0;
     // מגבלת הודעות לשולח (89): מעבר – נשמר בלי עיבוד AI ובלי תמלול
-    const over = own !== 'ord' && (rn >= cfg.hour || rdn >= cfg.hour * W.DAY_MULT);
+    const lim = /^wo:/.test(m.btn || '') ? cfg.hour * 4 : cfg.hour; // לחיצה על כפתור בהזמנה (secretary-wa-ord.js) לא עולה AI – שהאישור לא ייחסם בהזמנה ארוכה
+    const over = own !== 'ord' && (rn >= lim || rdn >= lim * W.DAY_MULT);
     const doc = { wamid: m.wamid, ch: 'wa', from: m.from, pnid: m.pnid, name: m.name || '', t, rt: now, type: m.type, text: m.text || '', own, st: own === 'ord' ? 'ord' : over ? 'over' : 'new', flags: over ? ['over'] : [], tf: t };
     if (m.media) doc.media = m.media;
     if (m.sub) doc.sub = m.sub;
@@ -778,6 +779,7 @@ async function redraft(db, dId, note, o) {
   if (!dr || dr.ch === 'mail' || dr.auto === true || !['pend', 'fail'].includes(dr.st)) throw new HttpsError('failed-precondition', 'הטיוטה כבר נשלחה או טופלה', { reason: 'not-pending' });
   const is = dr.in ? await db.doc('sec_in/' + dr.in).get() : null;
   const text = is && is.exists ? String(is.get('tr') || is.get('text') || '') : '';
+  if (dr.wo) throw new HttpsError('failed-precondition', 'זו הודעה של שיחת הזמנה, והמחירים בה מהאפליקציה. לשינוי: "הזמנות מווצאפ" ← כרטיס הלקוח.', { reason: 'wo-locked' });
   if (is && is.exists && is.get('st') === 'sus') throw new HttpsError('failed-precondition', 'תוכן חשוד – אין טיוטה אוטומטית', { reason: 'sus' });
   const pub = await pubInfo(db);
   const info = '<<מידע לפונים מבחוץ>>\n' + (pub.facts.join('\n') || '(אין)') + '\n<<מחירון>>\n' + (pub.text.split('\n').slice(pub.facts.length).join('\n').trim() || '(אין)');
@@ -840,6 +842,11 @@ async function sendDraft(db, uid, input, o) {
     const t = typeof input.text === 'string' ? input.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
     if (!t || t.length > W.DRAFT_MAX) throw bad('bad-text', 'טקסט: 1 עד ' + W.DRAFT_MAX + ' תווים');
     edited = t !== dr.text; text = t;
+  }
+  if (dr.wv && input.tpl === undefined) { // סיכום הזמנה: המחירים והגרסה חייבים להיות מה שהלקוח יאשר
+    if (edited) throw pre('wo-locked', 'אי אפשר לשנות את הטקסט של סיכום הזמנה. משנים את ההזמנה בכרטיס הלקוח, ב"הזמנות מווצאפ".');
+    const cs1 = await db.doc('sec_wo/' + dr.wa).get(), c1 = cs1.exists ? cs1.get('cart') : null;
+    if (!c1 || c1.id !== dr.wo || c1.ver !== dr.wv) throw pre('stale', 'ההזמנה השתנתה בינתיים, ולכן הסיכום הזה כבר לא נכון. שלחו סיכום מעודכן מכרטיס הלקוח.');
   }
   if (input.tpl !== undefined) {
     tpl = cfg.tpls.find((x) => x.name === input.tpl) || null;
