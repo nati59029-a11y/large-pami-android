@@ -73,12 +73,13 @@ async function itemOf(db, wa, now) { // הפריט האחרון של הלקוח 
 }
 const colOn = (d, now) => !!d.eb && d.eb.st === 'col' && now - (d.eb.at || 0) < DAY;
 // "מאשר" כשיש גם סיכום הזמנה פתוח וגם טיוטת דף אכיל: שייך להודעה האחרונה שיצאה ללקוח. '' – אין התלבטות
-const okTo = (it, c) => { const w = it && (it.d.pv || {}).st === 'sent' ? Number((it.d.wsn || {}).at) || 0 : 0, s = c && c.ask && ['sum', 'qt'].includes(c.ask.k) && c.sentVer === c.ver ? Number(c.sentAt) || 0 : 0; return !w || !s ? '' : w > s ? 'edb' : 'ord'; };
+const okTo = (it, c) => { const w = it && (it.d.pv || {}).st === 'sent' ? Number((it.d.wsn || {}).at) || 0 : 0, s = c && c.ask && ['sum', 'qt'].includes(c.ask.k) && c.sentVer === c.ver ? Number(c.sentAt) || 0 : 0; return !it || !s ? '' : w > s ? 'edb' : 'ord'; };
 const ORD_RE = /להזמין|הזמנה חדשה|הצעת מחיר/;
 // לפני הנעילה: האם ההודעה שייכת לדף אכיל. קובץ בלי הקשר נשמר לחצי שעה – הלקוח אולי יכתוב מיד "דף אכיל"
 async function want(db, d, x, text, ref) {
   if (/^eb:/.test(x.btn || '')) return true;
   if (x.btn) return false;
+  if (x.ord) return false; // סל מהקטלוג – תמיד הזמנה
   const f = fileOf(x);
   if (x.type === 'other' && !f) return false;
   if (EM.hasEdb(text) || EM.hasEdb(x.cap) || colOn(d, x.t)) return true;
@@ -95,7 +96,7 @@ const route = (S, it, q, text, file, irt) => { const r = S.er && S.er.it.id === 
 async function step(S, q) {
   const { db, wa, d } = S, text = [q.text, q.cap].filter(Boolean).join('\n').trim(), f = q.file || null;
   const b = /^eb:(ok|ch|ag|a4|cx)(?::(m[0-9a-f]{32}))?(?::(\d{1,4}))?$/.exec(q.btn || '');
-  if (q.btn && !b) { d.fo = 'ord'; return false; }
+  if ((q.btn && !b) || q.ord) { d.fo = 'ord'; return false; }
   if (b && b[2]) {
     const s = await db.doc('edbm/' + b[2]).get(), v = s.exists ? s.data() : null, pv = (v && v.pv) || {};
     d.fo = 'edb';

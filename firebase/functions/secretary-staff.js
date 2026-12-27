@@ -286,4 +286,4 @@ async function appItem(db, who, text, now, o) {
   return newItem(db, { ch: 'app', addr: '', who: { uid: who.uid, role: 'admin', name: who.name || '' }, text, name: who.name || '', inId: '' }, 'req', now, [], o || {});
 }
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { run, pushSuper, IMG_MS, appItem, newAr, addToAr } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { run, pushSuper, IMG_MS, appItem, newItem, newAr, addToAr, addTo } });

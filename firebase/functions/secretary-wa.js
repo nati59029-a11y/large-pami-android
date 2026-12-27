@@ -142,7 +142,7 @@ async function errMark(db, ok, now) {
 // ---------- שליחה אוטומטית (פתיחה 97, "קיבלנו" 22, תשובה למנהל 112) – נעצרת ב"עצור הכל" ----------
 // 24.11.2026 (גיטי סבב 4, החלטת המשתמש 4) – חריג מכוון: הודעות הפתיחה, "קיבלנו" והתשובה למנהל הן נוסח קבוע שהמנהל הגדיר, ולא פעולה של גיטי,
 // ולכן הן מחוץ למסך ההרשאות (lib/sec-perm.js). "עצור הכל" כן עוצר אותן – הבדיקה הראשונה כאן (בדיקות: secretary-wa.test.js, sec-perm.unit.test.js)
-async function sendAuto(db, ctx, to, text, kind, o, wi) { // wi (27.12.2026) – כפתורים / רשימה (secretary-wa-ord.js)
+async function sendAuto(db, ctx, to, text, kind, o, wi, long) { // wi (27.12.2026) – כפתורים / רשימה (secretary-wa-ord.js)
   const now = o.now || Date.now();
   const cs = await db.doc('sec_cfg/wa').get();
   const cfg = waCfgOf(cs);
@@ -155,7 +155,7 @@ async function sendAuto(db, ctx, to, text, kind, o, wi) { // wi (27.12.2026) –
   }
   if (!(await countOut(db, now))) { await db.collection('sec_log').doc().set(wlog('', 'auto', 'outLimit', { note: kind })); return { limit: true }; }
   try {
-    const r = await (o.send || W.send)(o.token, ctx.pnid, to, wi || kind === 'wo' ? { text, wi, long: true } : { text });
+    const r = await (o.send || W.send)(o.token, ctx.pnid, to, wi || long || kind === 'wo' ? { text, wi: wi || undefined, long: true } : { text });
     await errMark(db, true, now);
     const b = db.batch();
     if (kind !== 'mgr') b.set(db.collection('sec_draft').doc(), { in: ctx.in || '', wa: to, text: text.slice(0, kind === 'wo' ? 4000 : W.DRAFT_MAX), st: 'sent', auto: true, kind, t: now, sentAt: now, wamid: r.wamid || '', tf: now, flags: [] });
@@ -408,9 +408,17 @@ async function doMgr(db, id, x, o) {
   const intent = invFile ? 'inv' : x.type === 'other' ? 'act' : W.mgrIntent(text);
   const tools = [], created = [], logs = [], reads = [], errs = [];
   let reply = '', invId = '', feat = null;
+  // 28.12.2026 (secretary-help.js): "איך עושים", תקלה או צילום מסך ממספר המנהל. יומן – תמיד הזרימה הקיימת; קובץ שאינו תמונה – תור החשבוניות
+  const hImg = !!invFile && /^image\//.test(String(x.media.mime || ''));
+  if (hImg || (!invFile && text && intent !== 'cal' && !W.susOf(text))) {
+    let ht = '';
+    const hr = await require('./secretary-help')._core.turn(db, { ch: 'wa', addr: x.from, who: { uid, role: 'admin', name: '' }, text: hImg ? String(x.cap || '') : text, name: x.name || '', inId: id, pnid: x.pnid, img: hImg ? x.media.id : '' },
+      helpO(db, o, async (t) => { ht = t; return { sent: true }; }, true)).catch(helpErr);
+    if (hr && hr.handled) { feat = hr; reply = ht; }
+  }
   // תיקון בודק (ליקוי 3): צילום מיד אחרי שהמנהל אישר לשלוח לנתי – מצטרף לפריט הפתוח שלו (רק תמונה, רק בתוך MGR_IMG_MS מפתיחת הפריט).
   // מסמך, או תמונה מאוחר יותר – תור החשבוניות כמו היום
-  if (invFile && /^image\//.test(String(x.media.mime || ''))) {
+  if (invFile && !feat && /^image\//.test(String(x.media.mime || ''))) {
     const imgs = async () => { const md = await (o.media || W.media)(o.token, x.media.id, Math.floor(SS().IMG_CHARS * 0.74)); const mime = imgMime(md.buf); return mime ? ['data:' + mime + ';base64,' + md.buf.toString('base64')] : []; };
     feat = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who: { uid, role: 'admin', name: '' }, text: '', name: x.name || '', inId: id, pnid: x.pnid, imgs },
       { now, ai: o.ai, push: o.push, only: 'feat', imgMs: MGR_IMG_MS, cost: (fn) => withCost(db, o, fn), send: async (t) => { reply = t; return { sent: true }; } })
@@ -424,7 +432,7 @@ async function doMgr(db, id, x, o) {
   }
   // סבב שינוי 2 (29.11): מנהל שמבקש משהו שלא קיים באפליקציה – "כרגע זה לא קיים…", ואם בהודעה הבאה אישר / פירט – פריט בתור של נתי (secretary-staff.js, only:'feat').
   // רק בבקשה שאינה יומן (act), או כשיש בקשה ממתינה; כל דבר אחר – בדיוק כמו קודם (יומן, כספים, קובץ)
-  if (!invFile && text && intent !== 'fin') {
+  if (!invFile && !feat && text && intent !== 'fin') {
     feat = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who: { uid, role: 'admin', name: '' }, text, name: x.name || '', inId: id, pnid: x.pnid, imgs: null },
       { now, ai: o.ai, push: o.push, only: 'feat', pendOnly: intent !== 'act', ynOnly: intent !== 'act', cost: (fn) => withCost(db, o, fn), send: async (t) => { reply = t; return { sent: true }; } })
       .catch((e) => { logger.warn('secretary-wa: mgr feature flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
@@ -670,20 +678,31 @@ async function doSec(db, id, x, o) {
 const SS = () => require('./lib/sec-staff');
 const imgMime = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
   : b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : '');
+const helpO = (db, o, send, lite) => ({ now: o.now, multi: o.multi, push: o.push, lite, cost: (fn) => withCost(db, o, fn), media: (mid, max) => (o.media || W.media)(o.token, mid, max), send });
+const helpErr = (e) => { logger.warn('secretary-wa: help flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || (e && e.name) || 'error' }); return null; };
+// 28.12.2026 (secretary-help.js): עזרה באפליקציה, תקלות וצילומי מסך. מחזיר תוצאה, או { pass }. בזמן הזמנה פתוחה – פנייה למודל רק כשההודעה נראית כשאלה על האפליקציה
+async function helpWa(db, id, x, o, who, text, img) {
+  const cap = img ? String(x.cap || '') : text, w = (await db.doc('sec_wo/' + x.from).get()).data() || {}, EM = require('./lib/edb-mail');
+  if (x.btn || x.ord || (img && (EM.hasEdb(cap) || (w.eb && w.eb.st === 'col')))) return { pass: true };
+  return require('./secretary-help')._core.turn(db, { ch: 'wa', addr: x.from, who, text: cap, name: x.name || '', inId: id, pnid: x.pnid, img: img ? x.media.id : '' },
+    helpO(db, o, (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o, null, true), !!w.cart));
+}
 async function staffWa(db, id, x, o, text, lang, flags, tr) {
   const img = x.type === 'other' && !!(x.media && x.media.id) && /^image\//.test(String(x.media.mime || ''));
   if (x.type === 'other' && !img) return null;
   const who = await SS().whoOf(db, { phone: x.from }).catch(() => null);
   if (!who) return null;
+  const hr = await helpWa(db, id, x, o, who, x.type === 'other' ? '' : text, img).catch(helpErr);
+  if (hr && hr.cls === 'other' && (img || who.role === 'admin')) return null;
   const imgs = img ? async () => {
     const md = await (o.media || W.media)(o.token, x.media.id, Math.floor(SS().IMG_CHARS * 0.74));
     const mime = imgMime(md.buf);
     return mime ? ['data:' + mime + ';base64,' + md.buf.toString('base64')] : [];
   } : null;
-  const r = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who, text: x.type === 'other' ? '' : text, name: x.name || '', inId: id, pnid: x.pnid, imgs, ext: true }, // ext – שלב 9 (4.12.2026): עובד מזוהה יכול לקבל תשובה כמו באפליקציה (secretary-staff.js / lib/sec-agent-ext.js)
+  const r = hr && hr.handled ? hr : await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who, text: x.type === 'other' ? '' : text, name: x.name || '', inId: id, pnid: x.pnid, imgs, ext: true }, // ext – שלב 9 (4.12.2026): עובד מזוהה יכול לקבל תשובה כמו באפליקציה (secretary-staff.js / lib/sec-agent-ext.js)
     { now: o.now, ai: o.ai, push: o.push, cost: (fn) => withCost(db, o, fn), send: (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o) });
   if (!r.handled) return null;
-  if (img && !r.att && !r.sent) return null; // צילום שלא צורף (למשל כבר יש IMG_MAX) – לזרימה הקיימת (תור החשבוניות), לא לאיבוד
+  if (img && !r.att && !r.sent && r !== hr) return null; // צילום שלא צורף (למשל כבר יש IMG_MAX) – לזרימה הקיימת (תור החשבוניות), לא לאיבוד
   const b = db.batch();
   b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? (r.kind === 'reqW' ? { ar: r.item } : r.kind === 'mrq' ? { mr: r.item } : { appq: r.item }) : {}));
   b.set(db.collection('sec_log').doc(), wlog('', 'sec', 'staff', { tgt: id, note: r.kind + (r.sent ? ':sent' : '') }));
@@ -1234,4 +1253,4 @@ exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, wrap('se
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { countOut, handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
+Object.defineProperty(exports, '_core', { enumerable: false, value: { countOut, handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost, staffWa, doMgr } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)

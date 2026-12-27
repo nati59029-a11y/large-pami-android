@@ -306,11 +306,20 @@ function setH(S){return `<div class="card"><b>מראה הכספים בענן</b>
  ${typeof window.__secGrpSetH==='function'?window.__secGrpSetH():''/* 23.11.2026: קבוצות פנימיות שגיטי רשאית לקרוא – sec-comm.js */}
  ${idnH(S)}
  ${typeof window.__secCmtSetH==='function'?window.__secCmtSetH():''/* 24.11.2026: זיהוי התחייבויות – sec-cmt.js */}
+ ${hlpSetH(S)}
  ${mrqSetH(S)}
  ${typeof window.__secPermSetH==='function'?window.__secPermSetH():''/* 24.11.2026 (סבב 4 חלק א): הרשאות לכל מנהל – sec-perm.js */}
  ${ntH(S)}
  <button class="btn g w" data-a="secEdit" style="margin-top:10px">שינוי שם ואופן פנייה</button><button class="btn g w" data-a="secSetX" style="margin-top:8px">חזרה לשיחה</button>
  <div class="sec"><h3>יומן פעולות</h3></div><div class="card"><p class="note" style="margin:0 0 8px">היומן המלא: חיפוש, סינון לפי סוג ותאריך, ופירוט לכל פעולה.</p><button class="btn w" data-a="hubLog" style="min-height:44px">פתיחת יומן הפעולות המלא</button></div>`}
+/* 28.12.2026: מתג עזרה לצוות בווצאפ (sec_cfg/main.hlp, secPrefs op:'hlpOn'). שרת ישן (בלי S.hlp) – בלי הכרטיס */
+function hlpSetH(S){const s=S&&S.hlp;if(!s||typeof s!=='object')return '';
+ return `<div class="card" id="secHlpSet" style="margin-top:8px"><b>עזרה לצוות בווצאפ</b>
+ <p class="note" style="margin:4px 0 8px">עובד או מנהל ששולח הודעה מהטלפון שרשום בכרטיס שלו יכול לשאול איך עושים כל פעולה באפליקציה, או לשלוח צילום מסך של תקלה. המזכירה עונה לפי המדריך ולפי ההרשאות שלו. בתקלה היא שואלת עד שברור, מציגה סיכום, ופותחת בקשת תיקון רק אחרי שהשולח כתב "כן". נספר בתקרת העלות של המזכירה.</p>
+ <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="hlpOn"${s.on?' checked':''}${s.edit?'':' disabled'}> עזרה לצוות בווצאפ</label>${s.edit?'':'<p class="note" style="margin:6px 0 0">רק מנהל-על יכול לשנות.</p>'}</div>`}
+CHG.hlpOn=async el=>{const on=!!el.checked;el.disabled=true;
+ try{await fnCall('secPrefs',{op:'hlpOn',on});if(X.st&&X.st.hlp)X.st.hlp.on=on;toast(on?'✓ עזרה לצוות בווצאפ פעילה':'✓ עזרה לצוות בווצאפ כבויה')}
+ catch(e){el.checked=!on;toast(e&&e.message||'השמירה נכשלה')}finally{el.disabled=false}};
 /* 29.11.2026 (בקשות מנהלים לעדכון האפליקציה, שלב 4): מתג שיחות הבירור עם מנהלים (sec_cfg/main.mrq, secPrefs op:'mrqOn'). שרת ישן (בלי S.mrq) – בלי הכרטיס */
 function mrqSetH(S){const s=S&&S.mrq;if(!s||typeof s!=='object')return '';
  return `<div class="card" id="secMrqSet" style="margin-top:8px"><b>בקשות מנהלים לעדכון האפליקציה</b>

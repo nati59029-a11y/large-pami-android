@@ -68,7 +68,7 @@ async function syncNow(db, bizId, biz, o) {
     await save(await C.sets(c.token, cs.cat.id, want, cs.sets || {}, save)); // אחרי המוצרים – כדי שהקטגוריה לא תהיה ריקה
     await ref.set({ at: now, n: items.length, pics, full, err: miss ? 'Meta לא קלטה ' + miss + ' מוצרים, בגלל המוצרים שמופיעים כאן למטה. הם יישלחו שוב בעדכון הבא.' : '', chg: d.reqs.length }, { merge: true });
     return { n: items.length, chg: d.reqs.length };
-  } catch (e) { await ref.set({ err: String((e instanceof HttpsError && e.message) || 'העדכון נכשל').slice(0, 400), errAt: now }, { merge: true }).catch(() => {}); throw e; } finally { await ref.set({ lk: 0 }, { merge: true }).catch(() => {}); }
+  } catch (e) { await ref.set({ err: String((e instanceof HttpsError && e.message) || 'העדכון נכשל').slice(0, 400), errAt: now, dirty: true }, { merge: true }).catch(() => {}); throw e; } finally { await ref.set({ lk: 0 }, { merge: true }).catch(() => {}); }
 }
 // מצב השליחות אצל Meta: פריט שנדחה מסומן 'x' ויישלח שוב בעדכון הבא. שליחה שעוד נבדקת נשארת ברשימה
 async function check(db, token, cs) {
@@ -116,7 +116,7 @@ async function run(input, a, o) {
   } else if (op === 'hide') {
     const pid = String(input.pid || ''); if (!/^[A-Za-z0-9_-]{1,96}$/.test(pid)) throw bad('bad-pid', 'מוצר לא מוכר');
     await db.runTransaction(async (tx) => { const s = await tx.get(ref), h = ((s.data() || {}).hide || []).filter((x) => x !== pid); if (input.on === true) { if (h.length >= 300) throw pre('max', 'אפשר להסתיר עד 300 מוצרים'); h.push(pid); } tx.set(ref, { hide: h }, { merge: true }); });
-    if (((await ref.get()).data() || {}).cat) await syncNow(db, who.bizId, biz, o).catch(async (e) => { if (!(e && e.details && e.details.reason === 'busy')) throw e; await ref.set({ dirty: true }, { merge: true }); }); // עדכון אחר רץ עכשיו – יטופל בריצה הבאה, גם כשהעדכון האוטומטי כבוי
+    if (((await ref.get()).data() || {}).cat) await syncNow(db, who.bizId, biz, o).catch(async (e) => { await ref.set({ dirty: true }, { merge: true }); if (!(e && e.details && e.details.reason === 'busy')) throw e; }); // עדכון אחר רץ עכשיו – יטופל בריצה הבאה, גם כשהעדכון האוטומטי כבוי
   }
   return view(db, c, (await ref.get()).data() || {});
 }

@@ -260,7 +260,7 @@ async function onBtn(S, b) {
   if (b.act === 'edit') { if (!c.items.length) return show(S); S.reply = WO.editMenu(c, b.a); return; }
   if ((b.act === 'name' || b.act === 'addr') && a.k === b.act && a.sug) { c[b.act] = a.sug; bump(c); return show(S); }
   if (stale) return old(); // מכאן – פעולות לפי מספר שורה / אפשרות: רק על הגרסה שהלקוח ראה
-  if (b.act === 'pick' && ['pick', 'out'].includes(a.k) && a.i === b.a && l && a.opts && a.opts[b.b]) { const o = a.opts[b.b]; c.items[b.a] = { txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }; bump(c); return show(S); }
+  if (b.act === 'pick' && ['pick', 'out'].includes(a.k) && a.i === b.a && l && a.opts && a.opts[b.b]) { const o = a.opts[b.b]; c.items[b.a] = Object.assign({ txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }, l.incC ? { incC: l.incC } : {}); bump(c); return show(S); }
   if (b.act === 'more' && a.k === 'pick' && a.i === b.a && l) { S.reply = WO.render(c, Object.assign({}, a, { p: b.b }), S.ctx); return deco(S, Object.assign({}, a, { p: b.b })); }
   if (b.act === 'padd' && a.k === 'padd' && a.opts[b.a]) { const o = a.opts[b.a]; c.items.push({ txt: o.name, qty: null, unit: '', pid: o.id, n: o.name }); bump(c); return show(S); }
   if (b.act === 'ctq' && a.k === 'ct' && a.i === b.a && l && a.opts[b.b]) { l.qty = a.opts[b.b]; bump(c); return show(S); }
@@ -286,7 +286,7 @@ const cancelAll = (S) => { S.c = null; S.reply = { text: 'ההזמנה בוטל�
 const askCancel = (S, n, text) => { S.c.cq = n; S.reply = Object.assign({ text: text || 'לבטל את כל ההזמנה?' }, WO.btns([[WO.bid(S.c, 'cancelY'), 'כן, לבטל'], [WO.bid(S.c, 'back'), 'לא, להמשיך']])); };
 // סל מהקטלוג של ווצאפ: המוצרים לפי המזהה, המחיר והמלאי מהמערכת. מוצר שהוסר בינתיים – אומרים ללקוח
 async function onCart(S, L, ox, note) {
-  openCart(S);
+  openCart(S); delete S.c.cq;
   const c = S.c, D = await S.db.getAll(...L.map((x) => S.db.doc('prod/' + x.p))); let gone = ox || 0;
   D.forEach((d, i) => { const n = d.exists && d.get('on') !== false ? String(d.get('name') || '').slice(0, 100) : ''; if (!n) { gone++; return; } if (c.items.length < WO.LINES_MAX) c.items.push({ txt: n, qty: L[i].q, unit: '', pid: d.id, n }); else gone++; });
   S.pre.push('קיבלנו את הסל מהקטלוג.' + (gone ? ' ' + (gone === 1 ? 'מוצר אחד' : gone + ' מוצרים') + ' מהסל כבר לא זמין ולא נרשם.' : ''));
@@ -297,7 +297,7 @@ const missed = (S) => { S.c.miss++; if (S.c.miss >= WO.MISS_MAX) return toAgent(
 async function onText(S, text, o, img, at) {
   const c = S.c, t = String(text || '').trim();
   if (WO.AGENT_RE.test(t)) return toAgent(S, 'agent');
-  if (WO.HELP_RE.test(t)) return help(S);
+  if (WO.HELP_RE.test(t)) { if (c) delete c.cq; return help(S); }
   if (c && c.cq) { // שאלנו "לבטל את כל ההזמנה?" – כל עוד לא נענה, "מאשר" לא פותח הזמנה
     const first = c.cq === 1; delete c.cq;
     if (YES_RE.test(t) || /^\s*(כן\s*,?\s*)?(לבטל|בטל|בטלי|תבטל|תבטלי|ביטול)\s*[.!]*\s*$/.test(t)) return cancelAll(S);
@@ -368,7 +368,7 @@ async function pickText(S, r, t, a) {
   if (r.ops.length > 1 || (x && !['add', 'swap'].includes(x.op)) || MORE_RE.test(t) || r.intent === 'approve' || r.intent === 'cancel') return false;
   if (x && x.op === 'swap' && x.line !== a.i) return false;
   if (!x && (r.dlv || r.addr || r.name || r.note)) return false;
-  const T0 = [t].concat(x && x.txt ? [x.txt] : []), take = (o, q) => { c.items[a.i] = { txt: l.txt, qty: q != null ? q : l.qty, unit: l.unit || '', pid: o.id, n: o.name }; c.miss = 0; bump(c); return show(S); };
+  const T0 = [t].concat(x && x.txt ? [x.txt] : []), take = (o, q) => { c.items[a.i] = Object.assign({ txt: l.txt, qty: q != null ? q : l.qty, unit: l.unit || '', pid: o.id, n: o.name }, l.incC && q == null ? { incC: l.incC } : {}); c.miss = 0; bump(c); return show(S); };
   const H = a.opts.filter((o) => T0.some((s) => PM.key(s) === PM.key(o.name)));
   if (H.length === 1) { await take(H[0], x ? x.qty : null); return true; }
   const ix = await catIdx(S.db), all = new Map(a.opts.map((o) => [o.id, o]));
