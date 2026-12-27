@@ -247,8 +247,15 @@ async function ask(S, text, o, img) {
 }
 
 // ---------- אישור ופתיחת ההזמנה ----------
+// ההזמנה כבר קיימת במערכת (נפילה אחרי הפתיחה ולפני שמירת הכרטיס)? עונים לפיה, בלי לחשב מלאי שההזמנה עצמה שריינה
+async function existing(S) {
+  const s = await S.db.doc('sec_ord/' + S.c.id).get(), oid = s.exists ? s.get('ordId') || 'o' + GO().secReq(S.c.id, s.get('ver')) : ''; // גם כשההזמנה נוצרה והסימון ordId לא הספיק להיכתב
+  const od = oid ? await S.db.doc('ord/' + oid).get() : null;
+  return od && od.exists ? { id: od.id, no: od.get('no'), total: od.get('total'), gross: od.get('gross'), dup: true, ver: s.get('ver') } : null;
+}
 async function approve(S) {
-  const { c, ctx } = S, ver = c.ver;
+  const { c, ctx } = S, ver = c.ver, ex = await existing(S);
+  if (ex) return create(S, '', ex);
   const a = await compute(S);
   if (a.pre) S.pre.push(a.pre);
   if (a.k !== 'sum' || c.ver !== ver) return show(S); // משהו השתנה מאז הסיכום – סיכום חדש, בלי הזמנה
@@ -257,10 +264,10 @@ async function approve(S) {
   if (c.q.gross > lim) { setNeed(S, 'limit'); S.reply = { text: 'תודה! ההזמנה התקבלה ומחכה לאישור סופי של נציג. נעדכן אתכם בהקדם.' }; return; }
   return create(S, '');
 }
-async function create(S, by) {
+async function create(S, by, ex) {
   const { db, c, ctx, d, now } = S;
-  if (c.okVer !== c.ver || c.sentVer !== c.ver || !c.q) throw pre('not-ok', 'הלקוח עוד לא אישר את הסיכום הנוכחי');
-  if (!ctx.cust) { // כרטיס לקוח קבוע נפתח עם ההזמנה הראשונה. כשל – ההזמנה נפתחת עם שם וטלפון בלבד
+  if (!ex && (c.okVer !== c.ver || c.sentVer !== c.ver || !c.q)) throw pre('not-ok', 'הלקוח עוד לא אישר את הסיכום הנוכחי');
+  if (!ex && !ctx.cust) { // כרטיס לקוח קבוע נפתח עם ההזמנה הראשונה. כשל – ההזמנה נפתחת עם שם וטלפון בלבד
     try {
       const sc = T.scope();
       const r = await require('./customers')._core.saveCore({ uid: 'sec', role: 'employee', name: 'המזכירה', bizId: sc.bizId, biz: sc.biz }, { cust: Object.assign({ name: c.name || ctx.name || 'לקוח מווטסאפ', phone: ctx.phone }, c.dlv === 'ship' && c.addr ? { addr: c.addr } : {}), fill: true }, { src: 'wa' });
@@ -269,8 +276,8 @@ async function create(S, by) {
     } catch (e) { logger.warn('wa-ord: customer card failed', { reason: reasonOf(e) }); }
   }
   const o = draftOf(c, ctx, S.wa, now), ref = db.doc('sec_ord/' + c.id);
-  let r, ver0 = o.ver;
-  try {
+  let r = ex || null, ver0 = ex ? ex.ver : o.ver;
+  if (!r) try {
     await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (s.exists && s.get('ordId')) ver0 = s.get('ver'); if (!s.exists) tx.set(ref, o); else if (!s.get('ordId') && s.get('ver') !== o.ver) tx.update(ref, { ver: o.ver, lines: o.lines, total: o.total, br: o.br, upd: now }); });
     const note = ['מווצאפ', c.dlv === 'pick' ? 'איסוף עצמי' : 'משלוח – ' + c.zone, c.note].filter(Boolean).join(' · ').slice(0, 300);
     r = await GO().ordCreateFromSec(db, o, { note, extra: shipLine(c, ctx), addr: c.dlv === 'ship' ? c.addr : '', web: { ship: c.dlv }, expect: c.q.total });
@@ -279,11 +286,12 @@ async function create(S, by) {
     logger.warn('wa-ord: create failed', { reason: why });
     delete c.okVer;
     if (why === 'price-changed') { bump(c); S.pre.push('המחיר השתנה בינתיים. הסיכום המעודכן:'); return show(S); }
-    if (why === 'already-ordered') { const s = await ref.get(), od = s.get('ordId') ? await db.doc('ord/' + s.get('ordId')).get() : null; if (od && od.exists) r = { id: od.id, no: od.get('no'), total: od.get('total'), gross: od.get('gross'), dup: true }; }
+    if (why === 'already-ordered') r = await existing(S);
     if (!r) { if (by) throw e; setNeed(S, 'ord'); S.reply = { text: 'קיבלנו את האישור. נציג ישלים את הרישום ויעדכן אתכם.' }; return; }
   }
+  if (r.dup && !ex) { const e2 = await existing(S); if (e2) { r = e2; ver0 = e2.ver; } } // הסכום האמיתי של ההזמנה (כולל מע"מ)
   const g = r.dup ? amtOf(r) : c.q.gross;
-  if (r.dup && (ver0 !== c.ver || g !== c.q.gross)) { // ההזמנה כבר נפתחה (נפילה לפני השמירה) והסל השתנה מאז – לא מאשרים סכום אחר
+  if (r.dup && (ver0 !== c.ver || !c.q || g !== c.q.gross)) { // ההזמנה כבר נפתחה (נפילה לפני השמירה) והסל השתנה מאז – לא מאשרים סכום אחר
     d.last = { ord: r.id, no: r.no, at: now, total: g, cart: c.id }; S.c = null;
     return toAgent(S, 'after', 'הזמנה מספר ' + r.no + ' כבר נרשמה בסך ' + WO.money(g) + '. את השינוי האחרון העברתי לנציג, ונחזור אליכם בהקדם.');
   }
@@ -370,6 +378,8 @@ async function save(db, wa, me, S, done, passed) { // כותב רק אם הנע�
     const up = { upd: Date.now(), cart: S.c ? JSON.parse(JSON.stringify(S.c)) : null, st: '' };
     for (const k of F) if (S.d[k] !== undefined) up[k] = S.d[k] === null ? FieldValue.delete() : S.d[k];
     up.st = WO.stateOf(Object.assign({}, S.d, { cart: S.c }));
+    if (S.taken && up.owe) up.owe = FieldValue.delete();
+    if (S.wipe) up.q = []; // עובד טיפל בשיחה – הודעות ישנות שנכשלו לא חוזרות אחר כך
     if (done && done.length) { up.q = (s.get('q') || []).filter((x) => !done.includes(x.id)); up.seen = (s.get('seen') || []).concat(done).slice(-40); up.seenP = (s.get('seenP') || []).concat(passed || []).slice(-40); } // seen – עיבוד חוזר של אותה הודעה לא משנה את הסל פעמיים
     tx.update(ref, up);
   });
@@ -452,8 +462,8 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
     const d = await lock(db, wa, id);
     try {
       if (!d.owe || d.owe.id !== id) { await fin(); return { wo: 'seen' }; }
-      const S = await sess(db, wa, d, now); S.reply = d.owe.m; S.d.owe = null;
-      const r = d.man && !d.owe.must ? {} : await emit(S, id, x, o);
+      const S = await sess(db, wa, d, now); S.reply = d.owe.m; const must = d.owe.must; S.d.owe = null;
+      const r = d.man && !must ? {} : await emit(S, id, x, o);
       await save(db, wa, id, S);
       if (S.d.need) await notify(db, wa, S.d.name, WO.WHY[S.d.need] || S.d.need); else if (r.draft) await notify(db, wa, S.d.name, 'הודעה ללקוח מחכה לאישור שלך', 'ווצאפ: לאשר הודעה');
       await fin({ st: r.sent ? 'replied' : 'done', wo: true });
@@ -468,7 +478,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
     const m = x.wamid ? db.doc('wam/' + W.msgId(x.wamid)) : null, ms = m ? await m.get() : null, cr = db.doc('wac/' + wa), cs = ms && ms.exists ? await cr.get() : null; // העותק במסך השיחות
     if (ms && ms.exists) { await m.update({ x: WO.maskCard(ms.get('x')).text, k: [] }); if (cs.exists && cs.get('lid') === ms.id) await cr.update({ lx: '[מספר כרטיס הוסתר]' }); }
   }
-  if (d0.man) { if (!d0.need) { await ref.update({ need: 'q', needAt: now, st: 'need' }); await notify(db, wa, d0.name || x.name, 'הלקוח כתב בשיחה שאתם ממשיכים'); } return null; } // עובד ממשיך את השיחה – המזכירה שותקת (הטיוטה הרגילה למנהל נשמרת)
+  if (d0.man && !(d0.seen || []).includes(id)) { if (!d0.need) { await ref.update({ need: 'q', needAt: now, st: 'need' }); await notify(db, wa, d0.name || x.name, 'הלקוח כתב בשיחה שאתם ממשיכים'); } return null; } // עובד ממשיך את השיחה – המזכירה שותקת (הטיוטה הרגילה למנהל נשמרת)
   if ((d0.seen || []).includes(id)) return again0();
   await ref.update({ q: FieldValue.arrayUnion(Object.assign({ id, t: x.t || now, text: text.slice(0, 2000) }, b ? { btn: x.btn } : {}, img ? { img: x.media.id } : {}, mk.hit ? { card: true } : {})) });
   if (!b) await sleep(o.waitMs !== undefined ? o.waitMs : WAIT_MS); // הודעות קצרות ברצף נאספות לתשובה אחת
@@ -502,9 +512,9 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
     if (Q.some((q) => q.card)) { S.reply = S.reply || { text: '' }; S.reply.text = ('לביטחונכם – לא שולחים מספר כרטיס בווצאפ. המספר הוסתר.\n\n' + S.reply.text).trim(); }
     if (was && !S.d.man && S.d.need === was && ['q', 'send', 'saving', 'window', 'file'].includes(was) && S.reply && !passed.length) S.d.need = '';
     const pass = passed.includes(id);
-    S.d.owe = S.reply && S.reply.text ? JSON.parse(JSON.stringify({ id, m: S.reply, must: !!S.created })) : null;
+    S.d.owe = S.reply && S.reply.text ? JSON.parse(JSON.stringify({ id, m: S.reply, must: !!S.created || (S.d.man === true && !S.man0) })) : null;
     await save(db, wa, id, S, Q.map((q) => q.id), passed);
-    const r = S.taken ? {} : await emit(S, id, x, o);
+    const r = S.taken ? { taken: true } : await emit(S, id, x, o);
     S.d.owe = null;
     await save(db, wa, id, S);
     if (S.d.need && S.d.need !== was) await notify(db, wa, S.d.name, WO.WHY[S.d.need] || S.d.need);
@@ -525,7 +535,7 @@ async function sentDraft(db, dr) {
 const ANSWERED = ['q', 'agent', 'miss', 'send', 'window', 'file', 'err', 'saving', 'card', 'loop']; // סיבות שתשובה של עובד סוגרת; השאר (אישור סכום, בחירת לקוח) נשארות פתוחות
 const human = (db, wa, uid) => db.runTransaction(async (tx) => {
   const ref = db.doc('sec_wo/' + wa), s = await tx.get(ref);
-  if (!s.exists || !(s.get('cart') || s.get('man') || s.get('need'))) return;
+  if (!s.exists || !(s.get('cart') || s.get('man') || s.get('need') || s.get('lk'))) return;
   const need = ANSWERED.includes(s.get('need')) ? '' : s.get('need') || '';
   tx.update(ref, { man: true, manBy: uid || '', need, upd: Date.now(), st: need ? 'need' : 'man' });
 });
@@ -640,7 +650,7 @@ async function secWaOrd(request, o0) {
   try {
     if (!brSee(w, d)) throw err('not-found', 'not-found', 'הלקוח לא נמצא');
     const S = await sess(db, wa, d, now);
-    S.d.owe = null; S.man0 = true; // הפעולה של העובד קובעת מי ממשיך
+    S.wipe = ['take', 'back', 'close', 'say'].includes(op); S.d.owe = null; S.man0 = true; // הפעולה של העובד קובעת מי ממשיך
     let out = null;
     if (op === 'take') { S.d.man = true; S.d.manBy = w.uid; S.d.need = ''; } else if (op === 'back') { S.d.man = false; S.d.need = ''; if (S.c) S.c.miss = 0; } else if (op === 'memo') S.d.memo = WO.str(input.text, 500);
     else if (op === 'close') { if (!S.c || input.id !== S.c.id) throw pre('stale', 'ההזמנה השתנתה בינתיים'); S.c = null; S.d.need = ''; S.d.man = false; await closeOld(db, wa); } else if (op === 'cust') {
