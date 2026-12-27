@@ -3921,7 +3921,7 @@ exports.secMailHook = onMessagePublished({ topic: G.TOPIC, region: LEGACY_REGION
   const msg = ev && ev.data && ev.data.message;
   try { await mailHook(msg && typeof msg.data === 'string' ? msg.data : '', {}); } catch (e) { logger.error('secretary-google: hook failed', { reason: (e && e.details && e.details.reason) || 'internal', name: e && e.name }); }
 });
-exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minutes', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300, memory: '256MiB', secrets: SECRETS }, async () => {
+exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minutes', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300, memory: '256MiB', secrets: [...SECRETS, require('firebase-functions/params').defineSecret('WA_ACCESS_TOKEN'), require('./lib/wa-tok').WA_TOK_KEY] }, async () => { // ווצאפ: ניקוי דפי אכיל עונה גם ללקוח שכתב בווצאפ
   const r = await syncAll();
   logger.info('secretary-google: sync done', r);
 });
@@ -3950,7 +3950,7 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: {
   mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
   outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailApi: { list: mailList, get: mailGet, draft: mailDraft, done: mailDone, refine: refineOp, mailDoc, searchIn, gmailSearch, ensureIn, routeFile, histInfo, trashOne, newDraft, sendNew, mailCfgOf, GX_RE, NEW_ID_RE },
-  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, secReq, ordQuote, ordPrices, ordBrs, ordState, custLive, prodOf, PROD_F, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
+  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, secReq, ordQuote, ordBrs, ordPrices, ordBrs, ordState, custLive, prodOf, PROD_F, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },
 } });

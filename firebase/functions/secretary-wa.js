@@ -246,6 +246,8 @@ async function ingest(m, route, biz, now) {
   const db = T.tdb();
   const id = W.msgId(m.wamid);
   const inRef = db.doc('sec_in/' + id), sRef = db.doc('sec_snd/' + m.from);
+  // סל מהקטלוג: שמות המוצרים בטקסט, שיהיה ברור גם כשההזמנות האוטומטיות כבויות
+  const ordTx = m.ord && m.ord.length ? await db.getAll(...m.ord.map((x) => db.doc('prod/' + x.p))).then((D) => D.map((d, i) => '\n' + m.ord[i].q + ' × ' + (d.exists ? String(d.get('name') || '').slice(0, 100) : 'מוצר שהוסר')).join(''), () => '') : '';
   const mgrUid = typeof route.mgr[m.from] === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(route.mgr[m.from]) ? route.mgr[m.from] : '';
   const t = m.ts && Math.abs(m.ts - now) < 7 * 864e5 ? m.ts : now;
   const h = hourKey(now), d = dayKey(now);
@@ -265,6 +267,7 @@ async function ingest(m, route, biz, now) {
     if (m.media) doc.media = m.media;
     if (m.sub) doc.sub = m.sub;
     if (m.cap) doc.cap = m.cap;
+    if (m.ord && m.ord.length) { doc.ord = m.ord; doc.text = (doc.text + ordTx).slice(0, W.TEXT_MAX || 4000); }
     if (m.cut) doc.cut = true;
     if (m.btn) doc.btn = m.btn;
     if (own === 'mgr') doc.mgr = mgrUid;

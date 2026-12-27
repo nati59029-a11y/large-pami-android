@@ -22,6 +22,7 @@ const W = require('./lib/sec-wa');
 const WT = require('./lib/wa-tok');
 const EW = require('./edb-wa');
 const WO = require('./lib/wa-ord');
+const PIM = require('./lib/prod-img');
 const SO = require('./lib/sec-ord');
 const PM = require('./lib/prod-match');
 const TKT = require('./lib/tk-time');
@@ -75,7 +76,7 @@ async function optsOf(db, L, c, ctx, qty) {
   return on.map((x, i) => {
     if (!(pr[i] > 0)) return null;
     const varied = open && x.p.bp && typeof x.p.bp === 'object' && new Set(ctx.brs.map((b) => (typeof x.p.bp[b.id] === 'number' ? x.p.bp[b.id] : x.p.price))).size > 1;
-    return Object.assign({ id: x.o.id, name: x.o.name }, x.o.b ? { b: true } : {}, varied ? { vb: true } : { pr: pr[i] });
+    return Object.assign({ id: x.o.id, name: x.o.name }, x.o.b ? { b: true } : {}, PIM.imgs(x.p)[0] ? { im: PIM.imgs(x.p)[0] } : {}, varied ? { vb: true } : { pr: pr[i] });
   }).filter(Boolean);
 }
 // רבים ← יחיד, רק כשהחיפוש הרגיל לא מצא כלום
@@ -111,6 +112,7 @@ async function calcOf(db, c, ctx, bought) {
     const p = pd.get(l.pid);
     if (!p) { found.push({ st: 'none' }); delete l.pid; delete l.n; continue; }
     l.n = String(p.name || l.n || '').slice(0, 100);
+    if (PIM.imgs(p)[0]) l.im = PIM.imgs(p)[0]; else delete l.im;
     const ct = SO.ctOf(p);
     if (ctx.ws && ct && typeof p.wp === 'number') l.ct = ct; else delete l.ct;
     if (l.qty != null && CT_RE.test(l.unit || '')) { if (ct) { l.qty = Math.round(l.qty * ct * 1000) / 1000; l.unit = ''; } else { l.qty = null; l.unit = ''; } } // "3 קרטונים" → יחידות. אין כמות בקרטון – שואלים כמה יחידות
@@ -170,6 +172,45 @@ async function compute(S) { // מחזיר את השאלה הבאה, ומעדכן
   if (z && z.min > 0 && q.goodsG < z.min) return { k: 'min', min: z.min, have: q.goodsG };
   return a;
 }
+// ---------- תמונות מוצרים ----------
+// מה אפשר להראות עכשיו: הסוגים שעל המסך, המוצר ששואלים עליו, או כל המוצרים שבסל
+const PICS_MAX = 5;
+const picU = (x, id) => ({ u: PIM.url((T.scope() || {}).bizId, id, x.im), n: WO.cut(x.name || x.n, 100) });
+function picsOf(S, a) {
+  const c = S.c; if (!c) return [];
+  if (a && ['pick', 'out'].includes(a.k)) { const from = (a.p || 0) * WO.PICK_PG, big = a.k === 'pick' && a.opts.length > WO.PICK_ALL; return (big ? a.opts.slice(from, from + WO.PICK_PG) : a.opts).filter((o) => o.im).map((o) => picU(o, o.id)); }
+  const one = a && ['qty', 'lq', 'ct'].includes(a.k) ? c.items[a.i] : null;
+  return (one ? [one] : c.items).filter((l) => l.pid && l.im).map((l) => picU(l, l.pid));
+}
+// הלקוח ביקש – התמונות יוצאות לפני ההודעה. לא ביקש – מציעים (פעם אחת לכל מוצר, ובכל רשימת סוגים)
+function deco(S, a) {
+  const c = S.c, m = S.reply, P = c && m ? picsOf(S, a) : [];
+  if (S.wantPics) { S.wantPics = false; if (P.length) { m.pics = P.slice(0, PICS_MAX); if (P.length > PICS_MAX) m.text = '(הצגתי ' + PICS_MAX + ' תמונות מתוך ' + P.length + '. לתמונה של מוצר מסוים – לכתוב "תמונה של" ואת שמו)\n\n' + m.text; return; } }
+  if (!P.length) return;
+  const ls = ['pick', 'out'].includes(a.k), ids = ls ? [] : c.items.filter((l) => l.im).map((l) => l.pid);
+  if (!ls && ids.every((i) => (c.po || []).includes(i))) return;
+  if (!ls) c.po = [...new Set((c.po || []).concat(ids))].slice(-100);
+  const id = WO.bid(c, 'pics', a.p || 0), t = '📷 לראות תמונות';
+  if (m.list && m.list.rows.length < 10) m.list.rows.push({ id, t }); else if (!m.list && (m.btn || []).length < 2) (m.btn = m.btn || []).push({ id, t });
+  m.text += '\n\n📷 לתמונות של המוצרים – לכתוב "תמונות".';
+}
+const PIC_RE = /תמונ(ה|ות)/, PIC_NO = /אכיל|הדפס|להדפיס|מצורפ|מצרפ|שלחתי|שולח|אשלח|צילמ|הסל|עם תמונ|בתמונ|מהתמונ|תמונה שלי/;
+const PIC_W = new Set(['תמונה', 'תמונות', 'התמונה', 'התמונות', 'אפשר', 'אפשרי', 'יש', 'לכם', 'לך', 'תשלחי', 'תשלחו', 'תשלח', 'שלחי', 'שלחו', 'שלח', 'לשלוח', 'לקבל', 'לראות', 'להראות', 'תראי', 'תראו', 'לי', 'לנו', 'של', 'את', 'על', 'בבקשה', 'רוצה', 'אני', 'אשמח', 'גם', 'ה', 'זה', 'המוצר', 'המוצרים', 'מוצר', 'מוצרים', 'שלהם', 'שלו', 'שלה', 'שלום', 'היי', 'כן', 'איך', 'נראה', 'כל', 'מה', 'עוד', 'אם']);
+const picRest = (t) => t.replace(/[^\p{L}\p{N}"'.%\s-]/gu, ' ').split(/\s+/).filter((x) => x && !PIC_W.has(x) && !PIC_W.has(x.replace(/^ו/, ''))).join(' ');
+// true = טופל כאן. בלי תמונה במערכת – ממשיכים לזרימה הרגילה (שאלה שמגיעה לעובד)
+async function onPics(S, t) {
+  const c = S.c, rest = picRest(t);
+  if (/^\d/.test(rest) || /[\n,]/.test(t) || t.length > 90) { S.wantPics = true; return false; } // הזמנה ובקשה לתמונה יחד
+  if (!rest) { if (c && c.ask && picsOf(S, c.ask).length) { S.wantPics = true; await show(S); return true; } return false; }
+  const f = await find(S.db, rest, S.bought || new Map()), ids = f.st === 'ok' ? [f.id] : f.st === 'pick' ? f.opts.map((o) => o.id) : [];
+  if (!ids.length) return false;
+  const D = await S.db.getAll(...ids.map((i) => S.db.doc('prod/' + i)));
+  const P = D.filter((d) => d.exists && d.get('on') !== false && PIM.imgs(d.data())[0]).map((d) => picU({ im: PIM.imgs(d.data())[0], n: d.get('name') }, d.id)).slice(0, PICS_MAX);
+  if (!P.length) return false;
+  S.reply = { text: P.length === 1 ? 'זו התמונה של "' + P[0].n + '".' : 'אלה התמונות שמצאתי. השם של כל מוצר כתוב מתחת לתמונה.', pics: P };
+  if (c && c.items.length) { S.pre.push(S.reply.text); await show(S); S.reply.pics = P; } else S.reply.text += '\nלהזמנה – לכתוב את שם המוצר וכמה צריך.';
+  return true;
+}
 async function show(S) {
   const a = await compute(S), c = S.c;
   if (a.k === 'human') return toAgent(S, a.why);
@@ -179,6 +220,7 @@ async function show(S) {
   S.reply = WO.render(c, a, S.ctx, c.q);
   if (a.left > 1 && ['pick', 'none', 'qty', 'out', 'ct'].includes(a.k)) S.reply.text += '\n(נשארו ' + a.left + ' פריטים לבירור, אחד אחד)';
   if (a.pre && a.k !== 'sum' && a.k !== 'qt') S.reply.text = a.pre + '\n\n' + S.reply.text;
+  deco(S, a);
   if (S.hello) { S.reply.text = S.hello + '\n\n' + S.reply.text; S.d.hi = S.now; }
 }
 const helloOf = (cfg, ctx) => cfg.hello || 'שלום' + (ctx && ctx.cust ? ' ' + WO.cut(ctx.cust.get('bn') || ctx.cust.get('name') || '', 40) : '') + ', כאן העוזרת האוטומטית להזמנות. אפשר לכתוב "נציג" או "עזרה" בכל שלב.';
@@ -205,6 +247,7 @@ async function onBtn(S, b) {
   if (b.act === 'ok') return !stale && WO.canOk(c, b.ver) ? approve(S) : old();
   if (b.act === 'cancelY') { S.c = null; S.reply = { text: 'ההזמנה בוטלה. אפשר להתחיל הזמנה חדשה בכל רגע.' }; return; }
   if (b.act === 'back') return show(S);
+  if (b.act === 'pics') { S.wantPics = true; if (stale || !['pick', 'out'].includes(a.k)) return show(S); S.reply = WO.render(c, Object.assign({}, a, { p: b.a }), S.ctx); return deco(S, Object.assign({}, a, { p: b.a })); }
   if (b.act === 'add') { c.ask = { k: 'add' }; S.reply = { text: 'מה להוסיף? אפשר לכתוב כמה מוצרים יחד, עם הכמויות.' }; return; }
   if (b.act === 'dlv') { c.dlv = ''; c.br = ''; c.zone = ''; bump(c); return show(S); }
   if (b.act === 'dpick' || b.act === 'dship') { c.dlv = b.act === 'dpick' ? 'pick' : 'ship'; if (c.dlv === 'pick') c.zone = ''; bump(c); return show(S); }
@@ -212,7 +255,7 @@ async function onBtn(S, b) {
   if ((b.act === 'name' || b.act === 'addr') && a.k === b.act && a.sug) { c[b.act] = a.sug; bump(c); return show(S); }
   if (stale) return old(); // מכאן – פעולות לפי מספר שורה / אפשרות: רק על הגרסה שהלקוח ראה
   if (b.act === 'pick' && ['pick', 'out'].includes(a.k) && a.i === b.a && l && a.opts && a.opts[b.b]) { const o = a.opts[b.b]; c.items[b.a] = { txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }; bump(c); return show(S); }
-  if (b.act === 'more' && a.k === 'pick' && a.i === b.a && l) { S.reply = WO.render(c, Object.assign({}, a, { p: b.b }), S.ctx); return; }
+  if (b.act === 'more' && a.k === 'pick' && a.i === b.a && l) { S.reply = WO.render(c, Object.assign({}, a, { p: b.b }), S.ctx); return deco(S, Object.assign({}, a, { p: b.b })); }
   if (b.act === 'padd' && a.k === 'padd' && a.opts[b.a]) { const o = a.opts[b.a]; c.items.push({ txt: o.name, qty: null, unit: '', pid: o.id, n: o.name }); bump(c); return show(S); }
   if (b.act === 'ctq' && a.k === 'ct' && a.i === b.a && l && a.opts[b.b]) { l.qty = a.opts[b.b]; bump(c); return show(S); }
   if (b.act === 'br' && a.k === 'br' && a.opts[b.a]) { c.br = a.opts[b.a].id; bump(c); return show(S); }
@@ -227,11 +270,19 @@ async function onBtn(S, b) {
     for (const q of [l.txt, l.n]) if (q) for (const h of PM.search(await catIdx(S.db), q, { limit: 20, bought: S.bought, min: 0.35 })) if (!seen.has(h.id)) { seen.add(h.id); L.push(Object.assign({ id: h.id, name: String(h.p.name).slice(0, 100) }, h.b ? { b: true } : {})); }
     const opts = await optsOf(S.db, L.slice(0, OPTS_MAX), c, S.ctx, l.qty);
     if (!opts.length) { c.ask = { k: 'ls', i: b.a }; S.reply = { text: 'מה לרשום במקום "' + WO.cut(WO.nm(l), 80) + '"?' }; return; }
-    c.ask = { k: 'pick', i: b.a, opts, sw: true }; S.reply = WO.render(c, c.ask, S.ctx); return;
+    c.ask = { k: 'pick', i: b.a, opts, sw: true }; S.reply = WO.render(c, c.ask, S.ctx); return deco(S, c.ask);
   }
   return show(S);
 }
 
+// סל מהקטלוג של ווצאפ: המוצרים לפי המזהה, המחיר והמלאי מהמערכת. מוצר שהוסר בינתיים – אומרים ללקוח
+async function onCart(S, L) {
+  openCart(S);
+  const c = S.c, D = await S.db.getAll(...L.map((x) => S.db.doc('prod/' + x.p))); let gone = 0;
+  D.forEach((d, i) => { const n = d.exists && d.get('on') !== false ? String(d.get('name') || '').slice(0, 100) : ''; if (!n) { gone++; return; } if (c.items.length < WO.LINES_MAX) c.items.push({ txt: n, qty: L[i].q, unit: '', pid: d.id, n }); else gone++; });
+  S.pre.push('קיבלנו את הסל מהקטלוג.' + (gone ? ' ' + (gone === 1 ? 'מוצר אחד' : gone + ' מוצרים') + ' מהסל כבר לא זמין ולא נרשם.' : ''));
+  c.miss = 0; bump(c); return show(S);
+}
 const missed = (S) => { S.c.miss++; if (S.c.miss >= WO.MISS_MAX) return toAgent(S, 'miss', 'אני מעדיפה שנציג ימשיך מכאן, כדי לא לטעות. נחזור אליכם בהקדם.'); S.pre.push('לא הבנתי בוודאות.'); return show(S); };
 async function onText(S, text, o, img, at) {
   const c = S.c, t = String(text || '').trim();
@@ -246,6 +297,7 @@ async function onText(S, text, o, img, at) {
     if (l.qty == null) { l.qty = n; l.unit = CT_RE.test(t) ? 'קרטון' : ''; c.miss = 0; bump(c); return show(S); }
     return relist(S, a, 'לא בטוח שהבנתי: ' + WO.qtyT(n) + ' זו הכמות או הסוג? את הסוג בוחרים מהרשימה. לשינוי הכמות אפשר לכתוב "כמות ' + WO.qtyT(n) + '".');
   }
+  if (!img && PIC_RE.test(t) && !PIC_NO.test(t) && await onPics(S, t)) return;
   const r = await ask(S, t, o, img);
   if (r === 'saving') { if (c) { setNeed(S, 'saving'); } S.pass = true; return; }
   if (r.intent === 'agent') return toAgent(S, 'agent');
@@ -287,7 +339,7 @@ const ETA_Q = /(תוך|בתוך|עוד) כמה (זמן|ימים)|כמה (זמן|
 const ETA_NO = /שבור|פגום|חסר|לא הגיע|עוד לא|עדיין|קיבל|לבטל|ביטול|תלונה|החזר|איחור|מאחר|איפה/;
 const FAQ_MAX = 100;
 const faqOf = (S) => [{ k: 'help', q: 'איך מזמינים, איך משנים או מבטלים הזמנה, איך זה עובד' }, { k: 'ship', q: 'כמה עולה משלוח, לאן יש משלוחים, מאיזה סכום המשלוח חינם' }, { k: 'eta', q: 'תוך כמה זמן מגיע משלוח, באופן כללי' }].concat(S.faq || []);
-const relist = (S, a, pre) => { S.reply = WO.render(S.c, a, S.ctx); S.reply.text = pre + '\n\n' + S.reply.text; S.c.miss = 0; };
+const relist = (S, a, pre) => { S.reply = WO.render(S.c, a, S.ctx); S.reply.text = pre + '\n\n' + S.reply.text; S.c.miss = 0; deco(S, a); };
 const MORE_RE = /^\s*(ו?גם|ו?עוד|ו?(ל|ת)?הוסי[פף]|תוסי[פף])(\s|$)/; // "וגם 3 צלחות" – תוספת, לא תשובה על הסוג
 // תשובה בכתיבה לרשימת סוגים. מחפשים את המילים בכל הקטלוג בתוך אותו מוצר ("כוסות" + "זהב"); בוחרים לבד רק כשיש סוג אחד בלבד. true = טופל
 async function pickText(S, r, t, a) {
@@ -313,7 +365,7 @@ async function pickText(S, r, t, a) {
   const V = await optsOf(S.db, N.slice(0, OPTS_MAX), c, S.ctx, l.qty);
   if (!V.length) { relist(S, a, '"' + WO.cut(N.length === 1 ? N[0].name : x && x.txt ? x.txt : t, 60) + '" אזל כרגע.'); return true; }
   if (N.length === 1) { await take(V[0], q); return true; }
-  c.ask = Object.assign({ k: 'pick', i: a.i, opts: V }, a.sw ? { sw: true } : {}, N.length > OPTS_MAX ? { more: true } : {}); c.miss = 0; bump(c); S.reply = WO.render(c, c.ask, S.ctx);
+  c.ask = Object.assign({ k: 'pick', i: a.i, opts: V }, a.sw ? { sw: true } : {}, N.length > OPTS_MAX ? { more: true } : {}); c.miss = 0; bump(c); S.reply = WO.render(c, c.ask, S.ctx); deco(S, c.ask);
   return true;
 }
 const NOISE = new Set(['את', 'של', 'עמ', 'עם', 'זה', 'הזה', 'רוצה', 'אני', 'בבקשה', 'סוג', 'מסוג', 'רק']);
@@ -504,7 +556,7 @@ async function sess(db, wa, d, now) {
 }
 
 // ---------- שליחה ----------
-const wiOf = (m) => (m.btn ? { btn: m.btn } : m.list ? { list: m.list } : null);
+const wiOf = (m) => { const v = Object.assign({}, m.btn ? { btn: m.btn } : m.list ? { list: m.list } : {}, m.pics && m.pics.length ? { pics: m.pics } : {}); return Object.keys(v).length ? v : null; };
 async function closeOld(db, wa, but) { // הצעה קודמת שלא נשלחה – כבר לא רלוונטית
   const s = await db.collection('sec_draft').where('wa', '==', wa).where('st', 'in', ['pend', 'fail']).limit(50).get();
   const b = db.batch(); let n = 0;
@@ -593,7 +645,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
   }
   if (d0.man && !(d0.seen || []).includes(id)) { if (!d0.need) { await ref.update({ need: 'q', needAt: now, st: 'need' }); await notify(db, wa, d0.name || x.name, 'הלקוח כתב בשיחה שאתם ממשיכים'); } return null; } // עובד ממשיך את השיחה – המזכירה שותקת (הטיוטה הרגילה למנהל נשמרת)
   if ((d0.seen || []).includes(id)) return again0();
-  await ref.update({ q: FieldValue.arrayUnion(Object.assign({ id, t: x.t || now, text: text.slice(0, 2000) }, b || /^eb:/.test(x.btn || '') ? { btn: x.btn } : {}, img ? { img: x.media.id } : {}, img || pdf ? { file: EW.fileOf(x) } : {}, x.cap ? { cap: WO.maskCard(x.cap).text } : {}, mk.hit ? { card: true } : {})) });
+  await ref.update({ q: FieldValue.arrayUnion(Object.assign({ id, t: x.t || now, text: text.slice(0, 2000) }, b || /^eb:/.test(x.btn || '') ? { btn: x.btn } : {}, Array.isArray(x.ord) && x.ord.length ? { ord: x.ord.slice(0, 60) } : {}, img ? { img: x.media.id } : {}, img || pdf ? { file: EW.fileOf(x) } : {}, x.cap ? { cap: WO.maskCard(x.cap).text } : {}, mk.hit ? { card: true } : {})) });
   if (!b && !/^eb:/.test(x.btn || '')) await sleep(o.waitMs !== undefined ? o.waitMs : WAIT_MS); // הודעות קצרות ברצף נאספות לתשובה אחת
   const d = await lock(db, wa, id);
   try {
@@ -602,7 +654,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
     const was = d.need || '', d1 = JSON.stringify(d);
     let S = await sess(db, wa, d, now);
     const run = [], passed = [];
-    for (const q of Q) { const p = run[run.length - 1]; if (!q.btn && !q.img && !q.file && p && !p.btn && !p.img && !p.file) { p.text += '\n' + q.text; p.ids.push(q.id); } else run.push(Object.assign({}, q, { ids: [q.id] })); }
+    for (const q of Q) { const p = run[run.length - 1]; if (!q.btn && !q.img && !q.file && !q.ord && p && !p.btn && !p.img && !p.file && !p.ord) { p.text += '\n' + q.text; p.ids.push(q.id); } else run.push(Object.assign({}, q, { ids: [q.id] })); }
     try {
       for (const q of run) {
         if (S.d.man) { passed.push(...q.ids); continue; } // עבר לעובד – ההמשך לזרימה הרגילה (טיוטה)
@@ -610,7 +662,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
         if (o.wo && o.wo.edb && await EW.step(S, q)) continue;
         if ((o.wo && !o.wo.ord) || (q.file && !q.img) || (q.img && !S.c)) { passed.push(...q.ids); continue; }
         const p = q.btn ? WO.parseBtn(q.btn) : null;
-        if (p) await onBtn(S, p); else {
+        if (q.ord) await onCart(S, q.ord); else if (p) await onBtn(S, p); else {
           let im = null;
           if (q.img) { im = await pic(q.img, o); if (!im) { setNeed(S, 'file'); S.reply = { text: 'לא הצלחתי לפתוח את התמונה. אפשר לשלוח אותה שוב, או לכתוב את המוצרים והכמויות.' }; continue; } }
           await onText(S, q.text, o, im, q.t);
@@ -684,7 +736,7 @@ async function view(db, w, wa, now) {
   return { ok: true, card: Object.assign(cardOut(Object.assign({}, d, { cart: c })), { win: W.winLeft(d.lastIn, now) }),
     cust: cs ? { id: cs.id, name: String(cs.get('bn') || cs.get('name') || ''), phone: S.ctx.phone, ws: S.ctx.ws, addr: String(cs.get('addr') || ''), blk: S.ctx.blk } : null, cands: S.ctx.cands || [],
     cart: c ? { id: c.id, ver: c.ver, items: c.items.map((l) => ({ txt: l.txt, n: l.n || '', pid: l.pid || '', qty: l.qty, unit: l.unit || '' })), dlv: c.dlv, br: c.br, zone: c.zone, addr: c.addr, name: c.name, note: c.note, ask: c.ask ? c.ask.k : '', qt: c.qt === true, askI: c.ask && c.ask.i != null ? c.ask.i : -1, q: c.q || null, sent: c.sentVer === c.ver, ok: c.okVer === c.ver } : null,
-    msgs, pend: pend ? { id: pend.id, text: pend.get('text'), btns: pend.get('wi') ? (pend.get('wi').btn || pend.get('wi').list.rows).map((r) => r.t) : [] } : null,
+    msgs, pend: pend ? { id: pend.id, text: pend.get('text'), pics: ((pend.get('wi') || {}).pics || []).map((p) => p.n), btns: pend.get('wi') ? (pend.get('wi').btn || (pend.get('wi').list || {}).rows || []).map((r) => r.t) : [] } : null,
     ords: mine.slice(0, 10).map((o) => ({ id: o.id, no: o.no, at: o.at, st: o.status, stL: ST[o.status] || '', total: amtOf(o), wa: o.src === 'wa' })), fav: Object.values(fav).sort((a, b) => b.c - a.c).slice(0, 6),
     brs: S.ctx.brs, zones: S.ctx.cfg.zones.map((z) => z.name), can: { pick: S.ctx.cfg.pick, ship: S.ctx.cfg.ship } };
 }
@@ -799,7 +851,7 @@ async function secWaOrd(request, o0) {
     if (!text) throw pre('no-ai', 'המזכירה לא הצליחה לנסח עכשיו. אפשר לכתוב ללקוח ישירות.');
     return { ok: true, text };
   }
-  if (!['take', 'back', 'edit', 'summary', 'approve', 'say', 'cust', 'memo', 'close', 'qaNo', 'ordUpd'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  if (!['take', 'back', 'edit', 'summary', 'approve', 'say', 'cust', 'memo', 'close', 'qaNo', 'ordUpd', 'pic'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   const me = 'u' + crypto.randomBytes(8).toString('hex');
   const d = await lock(db, wa, me);
   if (!d) throw err('not-found', 'not-found', 'הלקוח לא נמצא');
@@ -812,6 +864,10 @@ async function secWaOrd(request, o0) {
     else if (op === 'close') { if (!S.c || input.id !== S.c.id) throw pre('stale', 'ההזמנה השתנתה בינתיים'); S.c = null; S.d.need = ''; S.d.man = false; await closeOld(db, wa); } else if (op === 'cust') {
       if (!(S.ctx.cands || []).some((c) => c.id === input.id)) throw bad('bad-cust', 'בחרו לקוח מהרשימה');
       S.d.custId = input.id; S.d.custPick = true; S.d.need = ''; S.d.man = false; if (S.c) bump(S.c);
+    } else if (op === 'pic') { // עובד שולח ללקוח תמונות של מוצר מהמלאי
+      const s = await db.doc('prod/' + ORD().idOf(input.pid, 'מוצר')).get(), I = s.exists ? PIM.imgs(s.data()) : [];
+      if (!I.length) throw pre('no-img', 'למוצר הזה עוד אין תמונה. אפשר להוסיף אותה בעריכת המוצר.');
+      out = { text: 'זו התמונה של "' + WO.cut(s.get('name'), 100) + '".', wi: { pics: I.slice(0, 3).map((im) => picU({ im, n: s.get('name') }, s.id)) } };
     } else if (op === 'qaNo') S.d.qa = null; else if (op === 'ordUpd') { // אחרי בדיקת מלאי / שינוי בהזמנה שכבר נפתחה: המצב הנוכחי שלה ללקוח
       const x = (await myOrders(db, S.ctx, 30)).find((v) => v.id === input.ord);
       if (!x || !brSee(w, x) || x.status === 'cancel') throw err('not-found', 'not-found', 'ההזמנה לא נמצאה');

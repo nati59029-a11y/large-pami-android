@@ -373,6 +373,8 @@ Object.assign(exports, require('./secretary-remind'));
 Object.assign(exports, require('./secretary-wa'));
 // הזמנות בווצאפ (27.12.2026): secWaOrd – מסך, כרטיס לקוח והגדרות. secretary-wa-ord.js
 Object.assign(exports, require('./secretary-wa-ord'));
+// תמונות מוצר (27.12.2026): prodImg – prod-img.js
+Object.assign(exports, require('./prod-img'));
 // המזכירה שלב 6 (2026-11-12): secOAuthCb (חזרה מ-Google, us-central1 בלבד – כתובת קבועה אצל Google), secMailHook (Pub/Sub – התראות Gmail),
 // secCalSync (מתוזמנת – יומן Google וחידוש התראות Gmail), secGoogle, secMail, secMailSend (מנהל העסק), secAdminMail (מנהל־על). secretary-google.js
 // שלב ב של המייל (14.11): secMailWork (טריגר על התור sec_mailq, europe-west1) – טיוטה אוטומטית למייל מאדם, משימה מהמייל ושליחה אוטומטית לפי כלל מאושר
@@ -382,6 +384,8 @@ Object.assign(exports, require('./secretary-google'));
 Object.assign(exports, require('./secretary-wa-es'));
 // פרופיל העסק בווצאפ (27.12.2026): secWaProf (מנהל העסק / מנהל־על – לוגו, פרטים, שאלות מהירות). secretary-wa-prof.js
 Object.assign(exports, require('./secretary-wa-prof'));
+// הקטלוג בווצאפ (27.12.2026): secWaCat (מנהל) + secWaCatTick (פעם בשעה). secretary-wa-cat.js
+Object.assign(exports, require('./secretary-wa-cat'));
 // מסכי "מייל" ו"וואטסאפ" באפליקציה (22.12.2026): mbxState, mbxCfg, mbxMail, mbxWa, mbxWork (טריגר). mbx.js
 Object.assign(exports, require('./mbx'));
 // דף אכיל מהמייל (28.11.2026): secEdbmWork – בדיקת קבצים ממייל לתיבת הדף האכיל באפליקציה (edb-mail.js)

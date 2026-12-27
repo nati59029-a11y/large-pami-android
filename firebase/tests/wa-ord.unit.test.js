@@ -15,7 +15,7 @@ function memDb() {
   const merge = (o, v) => { for (const [k, x] of Object.entries(v)) { if (x && typeof x === 'object' && !Array.isArray(x) && !isFV(x)) { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; merge(o[k], x); } else put(o, k, x); } };
   const snap = (ref) => { const d = cl(D.get(ref.path)); return { id: ref.id, ref, exists: d !== undefined, data: () => cl(d), get: (p) => cl(at(d, p)) }; };
   const W1 = {
-    set: (r, v, o) => { const c = o && o.merge ? cl(D.get(r.path)) || {} : {}; merge(c, v); D.set(r.path, c); },
+    set: (r, v, o) => { if (o && o.mergeFields) { const c = cl(D.get(r.path)) || {}; for (const k of o.mergeFields) put(c, k, v[k]); D.set(r.path, c); return; } const c = o && o.merge ? cl(D.get(r.path)) || {} : {}; merge(c, v); D.set(r.path, c); },
     create: (r, v) => { if (D.has(r.path)) { const e = new Error('exists'); e.code = 6; throw e; } W1.set(r, v); },
     update: (r, v, ...more) => { if (!D.has(r.path)) { const e = new Error('no doc ' + r.path); e.code = 5; throw e; } const c = cl(D.get(r.path)); const E = typeof v === 'string' || (v && v.segments) ? [v, ...more].reduce((a, x, i, A) => (i % 2 ? a : a.concat([[x.segments ? x.segments.join('.') : x, A[i + 1]]])), []) : Object.entries(v); for (const [k, x] of E) { const ks = k.split('.'); let o = c; while (ks.length > 1) { const p = ks.shift(); o = o[p] = o[p] || {}; } put(o, ks[0], x); } D.set(r.path, c); },
     delete: (r) => D.delete(r.path),
@@ -55,7 +55,7 @@ async function world(cfg, fn, seed) {
   const wa = F('secretary-wa')._core, tdb = T.tdb; T.tdb = () => db;
   E.say = async (m, ai, o) => {  E.now += 2000; // m = טקסט או { btn } או { img }
     const id = 'm' + (++E.n) + 'abcdefgh', x = { from: WA1, pnid: '12345678', name: 'יוסי', t: E.now, type: m.img ? 'other' : 'text', text: typeof m === 'string' ? m : m.t || '', st: 'new', own: 'sec', ch: 'wa' };
-    if (m.btn) x.btn = m.btn; if (m.img) x.media = { id: m.img === 1 ? 'pic1' : m.img, mime: m.mime || 'image/jpeg' }; if (m.cap) x.cap = m.cap;
+    if (m.ord) x.ord = m.ord; if (m.btn) x.btn = m.btn; if (m.img) x.media = { id: m.img === 1 ? 'pic1' : m.img, mime: m.mime || 'image/jpeg' }; if (m.cap) x.cap = m.cap;
     await db.doc('sec_in/' + id).set(x); await db.doc('sec_snd/' + WA1).set({ wa: WA1, lastIn: E.now }, { merge: true });
     const c = F('secretary-wa-ord')._core, oo = Object.assign({ now: E.now, token: 't', waitMs: 0, send: async (tk, p, to, pl) => { sent.push(pl); return { wamid: 'w' + sent.length }; }, ai: async () => { if (!ai) throw new Error('AI לא היה אמור לרוץ'); return { calls: [{ name: 'orderTurn', args: ai }], usage: {} }; }, media: async () => ({ buf: Buffer.from([0xff, 0xd8, 0xff]) }) }, o || {});
     const g = await c.gate(db, x, oo, false);
@@ -444,3 +444,85 @@ test('דף אכיל: שליחת טיוטה – תמונה עם כפתורי אי
   assert.equal(r.sent, true); const p = E.sent.pop(); assert.equal(p.wi.img, 'img1'); assert.equal(p.wi.btn[0].id, 'eb:ok:' + MID + ':3'); assert.match(p.text, /כתבו כאן "מאשר/); assert.doesNotMatch(p.text, /מייל/); assert.equal((await ref.get()).get('wsn').mid, '<wz>');
   await E.db.doc('sec_snd/' + WA1).set({ lastIn: Date.now() - 25 * 36e5 }); assert.equal((await X.send(E.db, m, 'x', null, '', ref)).no, 'window');
 }, EB));
+
+const IMA = 'a'.repeat(20), IMB = 'b'.repeat(20), withPics = async (put, db) => { await db.doc('prod/p2').update({ im: [IMA] }); await db.doc('prod/p3').update({ im: [IMB] }); };
+test('תמונות: המזכירה מציעה, הלקוח מבקש, והבחירה נשארת פתוחה', () => world({}, async (E) => {
+  let r = await E.say('10 כוסות', add(['כוס קרטון', 10])); assert.match(r.m.text, /לתמונות של המוצרים/); assert.ok(r.m.wi.list.rows.length <= 10);
+  r = await E.tap('לראות תמונות'); assert.equal(r.m.wi.pics.length, 2); assert.match(r.m.wi.pics[0].u, /^https:\/\/firebasestorage.*products%2Fapp%2F/); assert.ok(r.m.wi.list.rows.some((x) => /8 אונק/.test(x.t)));
+  r = await E.say('אפשר תמונות?'); assert.equal(r.m.wi.pics.length, 2);
+  r = await E.tap('8 אונק'); assert.ok(!(r.m.wi && r.m.wi.pics)); assert.match(r.m.text, /כתוב "תמונות"/);
+  r = await E.say('יוסי', { intent: 'other', ops: [], name: 'יוסי' }); assert.doesNotMatch(r.m.text, /📷/); // הוצע כבר
+  assert.equal((await E.card()).cart.items[0].pid, 'p2');
+}, withPics));
+test('תמונות: "תמונה של" בלי הזמנה, מוצר בלי תמונה עובר לעובד, ושליחה בידי עובד', () => world({}, async (E) => {
+  let r = await E.say('אפשר תמונה של כוס קרטון 12 אונקיות?'); assert.equal(r.m.wi.pics.length, 1); assert.match(r.m.text, /12 אונ/); assert.equal((await E.card()).cart || null, null);
+  const n = E.sent.length; r = await E.say('תמונה של צלחת גדולה לבנה', { intent: 'question', ops: [] }); assert.equal(E.sent.length, n); assert.match((await E.card()).ql.t, /צלחת/);
+  r = await E.say('5 כוס קרטון 12 אונקיות ותמונה', add(['כוס קרטון 12 אונקיות', 5])); assert.equal(r.m.wi.pics.length, 1); assert.equal((await E.card()).cart.items[0].qty, 5);
+}, withPics));
+test('שליחת הודעה עם תמונות: קודם התמונות, ותמונה שנכשלה לא עוצרת', async () => {
+  const f = global.fetch, B = []; global.fetch = async (u, o) => { const b = JSON.parse(o.body); B.push(b); return b.type === 'image' && B.length === 1 ? { ok: false, status: 400, arrayBuffer: async () => {} } : { ok: true, json: async () => ({ messages: [{ id: 'x' }] }) }; };
+  try { await W.send('t', '12345678', WA1, { text: 'שלום', long: true, wi: { pics: [{ u: 'https://a/1', n: 'א' }, { u: 'https://a/2', n: 'ב' }] } }); } finally { global.fetch = f; }
+  assert.deepEqual(B.map((b) => b.type), ['image', 'image', 'text']); assert.deepEqual(B[1].image, { link: 'https://a/2', caption: 'ב' });
+});
+
+// ---------- הקטלוג בווצאפ (secretary-wa-cat.js) ----------
+const IMG = (n) => String(n).repeat(20).slice(0, 20);
+function meta() { // Meta מדומה
+  const M = { calls: [], vis: false, cart: true, linked: null, inv: [], deny: false, sets: {}, n: 0 };
+  M.fetch = async (u, o) => {
+    const U = new URL(u), p = U.pathname.replace(/^\/v[\d.]+\//, ''), b = o && o.body ? JSON.parse(o.body) : null, k = o.method + ' ' + p; M.calls.push([k, b, Object.fromEntries(U.searchParams)]);
+    const r = (j, st) => ({ ok: !st, status: st || 200, json: async () => j });
+    if (M.deny && /catalog/.test(p)) return r({ error: { code: 200, message: 'Missing Permission' } }, 403);
+    if (k === 'GET 777000/product_catalogs') return r({ data: M.linked ? [{ id: M.linked, name: 'קיים' }] : [] });
+    if (k === 'GET 777000') return r({ owner_business_info: { id: '888000' } });
+    if (k === 'GET 12345678') return r({ display_phone_number: '+972 53-000-0000' });
+    if (k === 'POST 888000/owned_product_catalogs') { M.made = (M.made || 0) + 1; return r({ id: '999000' }); }
+    if (k === 'POST 777000/product_catalogs') { M.linked = b.catalog_id; return r({ success: true }); }
+    if (/items_batch$/.test(p)) { M.last = b.requests; return M.down ? r({ error: { code: 2 } }, 500) : r({ handles: ['h' + (++M.n)] }); }
+    if (/check_batch/.test(p)) return r({ data: [{ status: 'finished', errors_total_count: M.inv.length, ids_of_invalid_requests: M.inv, errors: M.inv.map((id) => ({ id, message: 'bad image' })) }] });
+    if (/\/product_sets$/.test(p)) { const id = '55500' + Object.keys(M.sets).length; M.sets[id] = b; return r({ id }); }
+    if (o.method === 'DELETE') { delete M.sets[p]; return r({ success: true }); }
+    if (/commerce_settings$/.test(p)) { if (o.method === 'POST') { M.vis = U.searchParams.get('is_catalog_visible') === 'true'; M.cart = U.searchParams.get('is_cart_enabled') === 'true'; return r({ success: true }); } return r({ data: [{ is_catalog_visible: M.vis, is_cart_enabled: M.cart }] }); }
+    return r({ success: true });
+  };
+  return M;
+}
+const catW = (fn) => world({}, async (E) => {
+  const M = meta(), f = global.fetch; global.fetch = M.fetch;
+  const C = F('secretary-wa-cat')._core, o = () => ({ token: 't', now: E.now }), biz = T.scope().biz, a = { who: { uid: 'u1', bizId: biz.bizId, biz }, db: E.db, sa: false };
+  try { await fn(E, M, (i) => C.run(i, a, o()), C); } finally { global.fetch = f; }
+}, async (put) => {
+  await put('sec_cfg/wa', { pnid: '12345678', waba: '777000' }); await put('cat/c1', { name: 'כוסות' }); await put('cat/c2', { name: 'מפיות' });
+  await put('prod/p2', { name: 'כוס קרטון 8 אונקיות', price: 12, wp: 9, cost: 4, notes: 'סודי', on: true, cat: 'c1', im: [IMG('a')] });
+  await put('prod/p4', { name: 'מפית אדומה', price: 5.5, on: true, cat: 'c2', q: { _: 0 }, im: [IMG('b'), IMG('c')] });
+  await put('prod/p5', { name: 'מפית כחולה', on: true, im: [IMG('d')] }); await put('prod/p6', { name: 'ישן', price: 3, on: false, im: [IMG('e')] });
+});
+test('קטלוג: חיבור, מה נשלח, קטגוריות, ורק שינויים בפעם הבאה', () => catW(async (E, M, run) => {
+  assert.equal((await run({ op: 'get' })).cat, null); assert.ok(M.calls.every((c) => c[0].startsWith('GET'))); // צפייה לא יוצרת כלום
+  let v = await run({ op: 'start' }); assert.equal(v.n, 2); assert.equal(v.vis, false); assert.deepEqual(v.cats.sort(), ['כוסות', 'מפיות']);
+  const L = M.last; assert.deepEqual(L.map((x) => x.data.id).sort(), ['lp_p2', 'lp_p4']);
+  const c = L.find((x) => x.data.id === 'lp_p2').data, n = L.find((x) => x.data.id === 'lp_p4').data;
+  assert.equal(c.price, '12.00 ILS'); assert.equal(c.availability, 'in stock'); assert.equal(n.availability, 'out of stock'); assert.equal(n.image.length, 2); assert.equal(c.product_type, 'כוסות');
+  assert.ok(!/סודי|"9|"4/.test(JSON.stringify(c).replace(/"(url|link)":"[^"]+"/g, '')));
+  M.last = null; await run({ op: 'sync' }); assert.equal(M.last, null);
+  await E.db.doc('prod/p2').update({ price: 13 }); await E.db.doc('prod/p4').update({ on: false }); await run({ op: 'sync' });
+  assert.deepEqual(M.last.map((x) => [x.method, x.data.id]).sort(), [['DELETE', 'lp_p4'], ['UPDATE', 'lp_p2']]); assert.equal(Object.keys(M.sets).length, 1);
+  v = await run({ op: 'hide', pid: 'p2', on: true }); assert.equal(v.n, 0); assert.equal(v.hide[0].n, 'כוס קרטון 8 אונקיות'); assert.equal(M.last[0].method, 'DELETE');
+  await assert.rejects(run({ op: 'set', vis: true }), /אין מוצרים/);
+}));
+test('קטלוג: הצגה ללקוחות שומרת את הסל; קטלוג קיים לא נוצר שוב; חוסר הרשאה מוסבר', () => catW(async (E, M, run) => {
+  M.deny = true; await assert.rejects(run({ op: 'start' }), /catalog_management/); M.deny = false; M.linked = '444000';
+  await run({ op: 'start' }); assert.ok(!M.made); M.cart = false;
+  const v = await run({ op: 'set', vis: true }); assert.equal(v.vis, true); assert.equal(v.cart, false);
+}));
+test('קטלוג: פריט ש-Meta דחתה מוצג ונשלח שוב; תקלה לא נרשמת כהצלחה; נעילה משתחררת', () => catW(async (E, M, run) => {
+  M.inv = ['lp_p2']; const v = await run({ op: 'start' }); assert.equal(v.bad[0].n, 'כוס קרטון 8 אונקיות');
+  M.last = null; M.inv = []; await run({ op: 'sync' }); assert.deepEqual(M.last.map((x) => x.data.id), ['lp_p2']); assert.equal((await run({ op: 'get' })).bad.length, 0);
+  await E.db.doc('prod/p2').update({ price: 20 }); M.down = true; await assert.rejects(run({ op: 'sync' })); assert.ok((await run({ op: 'get' })).err);
+  M.down = false; M.last = null; await run({ op: 'sync' }); assert.equal(M.last[0].data.price, '20.00 ILS'); assert.equal((await run({ op: 'get' })).err, '');
+}));
+test('סל מהקטלוג: נקרא מההודעה, והמחיר תמיד מהמערכת', () => world({}, async (E) => {
+  const h = W.parseHook({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '12345678' }, messages: [{ id: 'w1', from: WA1, timestamp: '1', type: 'order', order: { text: 'תודה', product_items: [{ product_retailer_id: 'lp_p2', quantity: 3, item_price: 0.01 }, { product_retailer_id: 'x/../y', quantity: 1 }, { product_retailer_id: 'lp_p9', quantity: 1 }] } }] } }] }] }).msgs[0];
+  assert.deepEqual(h.ord, [{ p: 'p2', q: 3 }, { p: 'p9', q: 1 }]);
+  const r = await E.say({ t: h.text, ord: h.ord }); const c = (await E.card()).cart; assert.equal(c.items.length, 1); assert.equal(c.items[0].pid, 'p2'); assert.equal(c.items[0].qty, 3); assert.match(r.m.wi.body || r.m.text, /כבר לא זמין/); const r2 = await E.tap('יוסי'); assert.match(JSON.stringify(r2.m), /36/); assert.doesNotMatch(JSON.stringify(r2.m), /0\.01/);
+}));

@@ -91,6 +91,10 @@ function parseHook(body) {
         else if (m.type === 'interactive' && m.interactive) {
           const r = m.interactive.button_reply || m.interactive.list_reply || {};
           x.type = 'text'; x.text = cleanIn(r.title, 200); x.btn = cleanIn(r.id, 60);
+        } else if (m.type === 'order' && m.order && Array.isArray(m.order.product_items)) { // סל שנשלח מהקטלוג (27.12.2026): מזהי מוצר וכמות. המחיר שבהודעה לא נלקח – תמיד מהמערכת
+          x.type = 'text'; x.ord = [];
+          for (const i of m.order.product_items.slice(0, 60)) { const g = /^lp_([A-Za-z0-9_-]{1,96})$/.exec(String((i && i.product_retailer_id) || '')), q = Number(i && i.quantity); if (g && q > 0 && q <= 100000) x.ord.push({ p: g[1], q }); }
+          x.text = cleanIn('הזמנה מהקטלוג (' + x.ord.length + ' מוצרים)' + (m.order.text ? ': ' + m.order.text : ''), TEXT_MAX);
         } else {
           x.sub = cleanIn(String(m.type || ''), 20); // תמונה/מסמך/מיקום… – נשמר כ"קובץ"
           // שלב 7: תמונה או מסמך – מזהה הקובץ אצל Meta (ההורדה רק בעיבוד, עם בדיקת גודל), לקליטת חשבוניות
@@ -238,6 +242,11 @@ async function upload(token, pnid, buf, mime, fn) {
   return String(j.id);
 }
 async function send(token, pnid, to, payload) {
+  if (payload.wi && Array.isArray(payload.wi.pics)) { // תמונות מוצרים (27.12.2026) לפני ההודעה. תמונה שנכשלה לא עוצרת את ההודעה
+    const { pics, ...wi } = payload.wi;
+    for (const p of pics.slice(0, 5)) try { await send(token, pnid, to, { img: { link: p.u, caption: p.n } }); } catch (e) { /* */ }
+    payload = Object.assign({}, payload, { wi: wi.btn || wi.list ? wi : null });
+  }
   if (!token) throw new HttpsError('failed-precondition', 'ווצאפ לא מחובר בשרת', { reason: 'no-wa-token' });
   if (!/^\d{5,25}$/.test(String(pnid)) || !waNum(to)) throw new HttpsError('invalid-argument', 'נמען לא תקין', { reason: 'bad-to' });
   const body = { messaging_product: 'whatsapp', recipient_type: 'individual', to: String(to) };
@@ -245,7 +254,7 @@ async function send(token, pnid, to, payload) {
     Object.assign(body, { type: 'template', template: { name: payload.tpl.name, language: { code: payload.tpl.lang || 'he' } } });
     const comps = tplComps(payload.tpl);
     if (comps.length) body.template.components = comps;
-  } else if (payload.img) Object.assign(body, { type: 'image', image: { id: payload.img.id, caption: String(payload.img.caption || '').slice(0, 1000) } });
+  } else if (payload.img) Object.assign(body, { type: 'image', image: { ...(payload.img.link ? { link: String(payload.img.link) } : { id: payload.img.id }), caption: String(payload.img.caption || '').slice(0, 1000) } });
   else if (payload.doc) Object.assign(body, { type: 'document', document: docOf(payload.doc, true) });
   else if (payload.wi && String(payload.text).length > 1000) { // גוף הודעה עם כפתורים מוגבל אצל Meta – טקסט ארוך נשלח לפני הכפתורים
     await send(token, pnid, to, { text: payload.text, long: true });
