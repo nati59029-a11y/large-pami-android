@@ -78,13 +78,24 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   const run = async (pg) => { pg.on('pageerror', (e) => errs.push(String(e))); await pg.clock.setSystemTime(H.T0); await pg.clock.resume(); };
   // לפני שיש תחנה: אין אריח לעובד, וההדפסה נשארת כמו קודם
   const P = await H.newPage(browser, www, cfg, [], 'a4-tablet'), ph = P.page; await run(ph); await routes(ph, 'P'); await ph.setViewportSize({ width: 800, height: 1100 }); await H.login(ph, 'w@x.co'); await blank(ph); await H.settle(ph, 1200);
-  check('0 בלי תחנה: go() לא מטפל, אין אריח לעובד', await ph.evaluate(async () => (await A4P.go({ name: 'x', pdf: async () => { throw new Error('no'); } })) === false && a4Tile() === ''));
+  // 27.12.2026: חלון ההדפסה של הטלפון לא נפתח לבד – הסבר, ורק אם בוחרים "הדפסה דרך המכשיר הזה"
+  const noSt = async (v) => { const r = ph.evaluate(() => A4P.go({ name: 'x', pdf: async () => { throw new Error('no'); }, other: async () => {} })); await ph.waitForSelector('#a4N[open] [data-a=a4Ask]', { timeout: 15000 }); const t = await txt(ph, '#a4N'); await ph.click('[data-a=a4Ask][data-v="' + v + '"]'); return [t, await r]; };
+  let z = await noSt(''); check('0 בלי תחנה: הסבר, וסגירה לא פותחת את חלון הטלפון', /עוד לא מחוברת/.test(z[0]) && z[1] === true, z); await shot(ph, 'a4-0-none.png');
+  z = await noSt('o'); check('0 בלי תחנה: "דרך המכשיר" – רק בבחירה', z[1] === false);
+  check('0 הדפסה אוטומטית (copies) – בלי שאלה', await ph.evaluate(() => A4P.go({ name: 'x', copies: 1, pdf: async () => new Uint8Array(1) })) === false);
+  const off = (r) => r.abort(); await ph.route(/a4s\/main/, off); await ph.context().setOffline(true); z = await noSt(''); await ph.context().setOffline(false); await ph.unroute(/a4s\/main/, off); check('0 בלי אינטרנט – הסבר', /אין חיבור/.test(z[0]) && z[1] === true, z);
+  check('0 אין אריח לעובד בלי תחנה', await ph.evaluate(() => a4Tile() === ''));
   // התחנה: הגדרה במסך
   const S = await H.newPage(browser, www, cfg, [], 'a4-pc'), st = S.page; await run(st); await routes(st, 'S'); await st.setViewportSize({ width: 1200, height: 900 }); await H.login(st, 'm@x.co'); await blank(st);
   await st.evaluate(() => go('a4')); await H.settle(st, 800); await st.evaluate(() => ACT.a4H()); await H.settle(st, 800);
   check('1 בדיקת מדפסות: סמסונג נבחרת לבד', /Samsung/.test(await st.evaluate(() => (document.querySelector('select[name=name]') || {}).value || '')));
   await st.evaluate(() => { const f = document.querySelector('form[data-f=a4Cfg]'); f.querySelector('[name=on]').checked = true; FRM.a4Cfg(f); });
   check('1 התחנה פעילה עם סמסונג', await until(() => B.st && B.st.on === true && B.st.hp === true && /Samsung/.test(B.st.pr), 30000), B.st); await H.settle(st, 800); await shot(st, 'a4-1-pc.png');
+  // 27.12.2026: "אין חיבור" שגוי של הטלפון, או קריאה אחת שנכשלה – עדיין מגיעים למדפסת החנות (חלון עותקים, לא חלון הטלפון)
+  await ph.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })); let cut = 1;
+  const flaky = (r) => (cut-- > 0 ? r.abort() : r.fallback()); await ph.route(/a4s\/main/, flaky);
+  const fl = ph.evaluate(() => A4P.go({ name: 'x', pdf: async () => new Uint8Array(1) })); let got = ''; try { await cop(ph, { b: 'a4Nx' }); got = 'copies'; } catch (e) { got = await txt(ph, '#a4N'); await ph.evaluate(() => ACT.a4Ask({ dataset: { v: '' } })); } await fl;
+  await ph.unroute(/a4s\/main/, flaky); await ph.evaluate(() => { delete navigator.onLine; }); check('1 חיבור מקוטע – מנסה שוב ומגיע למדפסת החנות', got === 'copies' && cut < 1, [got, cut]);
   // הטאבלט: קבצים
   // xlsx.full.min.js מועתק ל-www רק בבנייה (prepare.js) – בבדיקה נטען מ-node_modules
   if (await ph.evaluate(() => typeof XLSX === 'undefined')) await ph.addScriptTag({ path: require.resolve('xlsx/dist/xlsx.full.min.js', { paths: [path.join(__dirname, '../..')] }) });
@@ -148,6 +159,12 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   await ph.waitForSelector('[data-a=siEPr]', { timeout: 10000 }); await shot(ph, 'a4-7-sharein.png'); await ph.click('[data-a=siEPr]'); check('12 שיתוף פנימה – "להדפסה"', (await ph.evaluate(() => window.__c)) === 'pr');
   await ph.evaluate(() => A4P.shareIn(siEdbAsk.it, window.__P)); check('12 נפתח במסך ההדפסה עם תצוגה', await ph.evaluate(() => cur().v === 'a4' && A4P.S.F.length === 1 && A4P.S.F[0].st === 'ok' && !!document.querySelector('[data-a=a4Go]'))); await shot(ph, 'a4-8-sharein2.png');
   check('12 Word ו-Excel כן, טקסט / סרטון לא', await ph.evaluate(() => A4P.shOk([{ kind: 'file', name: 'a.docx' }, { kind: 'file', name: 'b.xlsx' }]) && !A4P.shOk([{ kind: 'text' }]) && !A4P.shOk([{ kind: 'file', name: 'v.mp4', mime: 'video/mp4' }])));
+  // 27.12.2026: מיילים ושיחות (HTML) → A4: סקריפט לא רץ, תגיות Outlook לא שוברות, ארוך → כמה עמודים
+  const hp = await ph.evaluate(async () => { window.__x = 0; const h = '<h2>שלום לקוח</h2><o:p>Outlook</o:p><script>parent.__x=1<\/script><img src="https://e.x/a.png" onerror="parent.__x=1"><table v:x="1" width="1100"><tr><td style="background:#000;color:#fff">תא רחב</td></tr></table>' + Array.from({ length: 120 }, (_, i) => '<p>שורה ' + (i + 1) + ' – מחיר 12.90</p>').join('') + '<div style="background:#000;height:40px;margin-bottom:30px"></div>';
+    const u = await A4P.htmlPdf(h, 'body{font:14px/1.6 Arial}'), L = await LP_PDF.load(), d = await L.getDocument({ data: u.slice() }).promise, pg = []; for (let i = 1; i <= d.numPages; i++) { const p = await d.getPage(i), v = p.getViewport({ scale: 1 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; const g = c.getContext('2d'); await p.render({ canvasContext: g, viewport: v }).promise; const D = g.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let q = 0; q < D.length; q += 4) if (D[q] < 128) k++; pg.push([k, c.toDataURL()]); } return { n: d.numPages, k: pg.map((x) => x[0]), im: pg.map((x) => x[1]), x: window.__x }; });
+  check('14 מייל / שיחה → דפי A4, בלי סקריפטים', hp.n >= 3 && hp.k.every((x) => x > 100) && hp.k.at(-1) > 10500 /* הפס השחור שבסוף לא נחתך */ && hp.x === 0, [hp.n, hp.k, hp.x]); if (shots) hp.im.forEach((x, i) => fs.writeFileSync(path.join(shots, 'html-' + (i + 1) + '.png'), Buffer.from(x.split(',')[1], 'base64')));
+  await until(() => Object.values(B.q).every((x) => x.st === 'done' || x.st === 'err'), 60000); n1 = B.printed.length;
+  await ph.evaluate(() => { window.__pp = A4P.go({ name: 'מייל', pdf: () => A4P.htmlPdf('<p>בדיקה</p>') }); }); await cop(ph); check('14 המייל יצא לסמסונג', await until(() => B.printed.length === n1 + 1, 40000));
   // המחשב לא מגיב → שאלה; "מדפסת אחרת" → ההדפסה הרגילה
   await st.close(); B.st.at = 1; const other = ph.evaluate(async () => { let r = 0; const h = await A4P.go({ name: 'x', pdf: async () => 'JVBERi0=', other: async () => { r = 1; } }); return h; }); await cop(ph);
   await ph.waitForSelector('[data-a=a4Ask][data-v=o]', { timeout: 15000 }); await shot(ph, 'a4-5-ask.png'); await ph.click('[data-a=a4Ask][data-v=o]'); check('8 המחשב כבוי – שואל; "מדפסת אחרת" חוזר להדפסה הרגילה', (await other) === false);
