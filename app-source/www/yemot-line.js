@@ -116,7 +116,7 @@ function vMain(){const m=isA(),ly=LY();
  ${opt('1',`שלוחה ${xn('recipes')} · מתכונים`,'כתיבה או סריקה מצילום · החדש מושמע ראשון')}
  ${opt('2',`שלוחה ${xn('promos')} · מבצעים`,'בחירת מבצע מהמדף, תיקון נוסח ושליחה')}
  ${opt('3',`שלוחה ${xn('updates')} · עדכונים`,'הקלדה או הקלטה · החדש מושמע ראשון')}
- ${m?`${opt('4',`שלוחה ${xn('hours')} · שעות וכתובת`,'הודעה קבועה או זמנית, ומחיקה')}${opt('w',`שלוחה ${xn('winners')} · זוכה השבוע`,'הגרלת דף משוב והודעה לקו · מנהל')}${opt('open','הודעת פתיחה','מה שנשמע בכניסה לקו')}${opt('cfg','הגדרות הקו','מילון הגייה, לקוחות משוב בימות, מספרים בקו, כל התוכן בשלוחה אחת')}${window.ytOpen?tzOpt():''}${window.yrOpen?rpOpt():''}`:''}`}}
+ ${m?`${opt('4',`שלוחה ${xn('hours')} · שעות וכתובת`,'הודעה קבועה או זמנית, ומחיקה')}${opt('w',`שלוחה ${xn('winners')} · זוכה השבוע`,'הגרלת דף משוב והודעה לקו · מנהל')}${window.wnrOpt?wnrOpt():''}${opt('open','הודעת פתיחה','מה שנשמע בכניסה לקו')}${opt('cfg','הגדרות הקו','מילון הגייה, לקוחות משוב בימות, מספרים בקו, כל התוכן בשלוחה אחת')}${window.ytOpen?tzOpt():''}${window.yrOpen?rpOpt():''}`:''}`}}
 // "הגדרות הקו" (מנהל, משימה 2026-11-18): שלושת הכרטיסים שהיו במסך הראשי – בלי שינוי בהתנהגות שלהם
 function vCfg(){return{t:'הגדרות הקו',s:'מנהל',h:`${opt('lex','מילון הגייה','איך לבטא שמות ומילים בקו')}${window.yfOpen?fbOpt():''}${window.ynOpen?numOpt():''}${Y.st?layoutCard():'<p class="note">טוען…</p>'}`}}
 // כרטיס מנהל: "כל התוכן בשלוחה אחת" (setLineLayout). מוצג רק אחרי שהמצב נטען מהשרת, כדי לא להציג מצב שגוי.
@@ -312,7 +312,7 @@ function vWin(){const d=getD(),back=d.wk===1,wk=wWeek(back),pool=wPool(back),pr=
   ${P.pend&&!f.name&&!f.phone?'<p class="note">הדף עוד לא זוהה, ולכן אין פרטים מוקלדים. אפשר לקרוא אותם מהתמונה.</p>':''}
   ${row('שם',esc(f.name))}${row('טלפון',tel?`<a href="tel:${esc(tel)}" dir="ltr">${esc(f.phone)}</a>`:'')}${row('כתובת',esc(f.addr))}${row('מספר חשבונית',esc(f.inv))}${row('סכום קנייה',f.amt?esc(f.amt)+' ₪':'')}${row('תאריך הכנסה',esc(heDate(wDay(P))))}
   ${f.love?row('מה הכי אהבו',esc(f.love)):''}${f.imp?row('מה לשפר',esc(f.imp)):''}
-  ${wTkOk()?`<button type="button" class="btn g w" data-a="ylWTask" style="margin-top:12px">${wTkLbl()}</button>`:''}</div>
+  ${wTkOk()?`<button type="button" class="btn g w" data-a="ylWTask" style="margin-top:12px">${wTkLbl()}</button>`:''}${window.wnrBox?`<div id="wnBox" data-f="${esc(P.id)}">${wnrBox(P.id)}</div>`:''}</div>
  <div class="card" style="margin-top:12px"><b>ההודעה לקו</b><p class="note" style="margin:4px 0 10px">רק שם המשפחה יושמע בקו. בדקו שהשם נכון לפני השליחה.</p>
   <label class="f"><span>פרשת השבוע</span><input id="ylWPr" data-i="ylwf" data-k="wp" value="${esc(d.wp!=null?d.wp:pr)}" autocomplete="off"></label>
   <label class="f"><span>שם המשפחה</span><input id="ylWFam" data-i="ylwf" data-k="wf" value="${esc(d.wf!=null?d.wf:wFam(f.name))}" autocomplete="off"></label>
@@ -320,7 +320,7 @@ function vWin(){const d=getD(),back=d.wk===1,wk=wWeek(back),pool=wPool(back),pr=
  return{t:'זוכה השבוע',s:'שלוחה '+xn('winners')+' · מנהל',h:`<div class="card"><p class="note" style="margin:0 0 10px">ההגרלה בוחרת דף אקראי מכל דפי המשוב של השבוע, גם מדפים שעוד ממתינים לבדיקה.</p>
  <div class="chips" role="radiogroup">${[[0,'השבוע'],[1,'שבוע שעבר']].map(([v,t])=>`<button type="button" class="chip ${(back?1:0)===v?'on':''}" role="radio" aria-checked="${(back?1:0)===v}" data-a="ylWWk" data-v="${v}">${t}</button>`).join('')}</div>
  <p class="note" id="ylWCnt" style="margin:8px 0">${esc(heDate(wk.from))}–${esc(heDate(wk.to))}${pr?' · '+esc(pr):''} · ${pool.length?pool.length+' דפי משוב':'אין דפי משוב בשבוע הזה'}${W.loading?' · מעדכן…':''}</p>
- <button class="btn w" data-a="ylWDraw"${pool.length?'':' disabled'}>${P?'הגרל דף אחר':'הגרל דף'}</button></div>
+ <button class="btn w" data-a="ylWDraw"${pool.length?'':' disabled'}>${P?'הגרל דף אחר':'הגרל דף'}</button></div>${window.wnrOpt?wnrOpt():''}
  ${pick}
  <div class="sec"><h3>ההודעות שבקו</h3></div><div id="ylList">${listHtml('winners')}</div>`}}
 async function wLoad(force){if(W.loading||typeof fbLoad!=='function'||(!force&&Date.now()-(W.at||0)<60000))return;W.loading=true;W.at=Date.now(); // פעם בדקה: הציור שאחרי הטעינה קורא לכאן שוב, ובלי זה הטעינה חוזרת בלי סוף
@@ -331,6 +331,10 @@ function wImg(id){setTimeout(async()=>{const im=document.getElementById('ylWIm')
   if(u&&(typeof imgOk!=='function'||imgOk(u))){im.onload=()=>{const l=L();if(l)l.remove();im.hidden=false};im.src=u}else if(L())L().textContent='אין תמונה לדף הזה'}
  catch(e){if(L())L().textContent='התמונה לא נטענה'}},0)}
 function wSet(P){const d=getD();W.pick=P;d.wid=P?P.id:null;d.wp=null;d.wf=null;d.wEd=false;d.wtk=0;d.w=P?wTxt(wPr(wWeek(d.wk===1)),wFam(P.f.name)):'';save();redraw();if(P)wImg(P.id)}
+// מעקב זוכים (27.12.2026, winners.js): הפרטים של הדף שהוגרל. נשמר כשפותחים משימה, כשההודעה עולה לקו, או בכפתור
+const wRec=(nm,ph)=>{const P0=W.pick;if(!P0)return null;const d=getD(),back=d.wk===1,wk=wWeek(back),P=wPool(back).find(x=>x.id===P0.id)||P0,f=P.f||{};
+ return{fid:P.id,wk:wk.from,pr:String(d.wp!=null?d.wp:wPr(wk)).trim(),fam:String(d.wf||'').trim()||wFam(f.name)||wFam(nm),name:f.name||nm||'',phone:f.phone||ph||'',amt:f.amt&&isFinite(+f.amt)?String(f.amt):'',inv:f.inv||''}};
+ACT.ylWAdd=async el=>{const p=wRec();if(!p)return;if(!p.fam){toast('כתבו קודם את שם המשפחה');return}el.disabled=true;if(await window.wnrSave(p))toast('✓ נוסף למעקב הזוכים');else el.disabled=false};
 ACT.ylWDraw=()=>{const d=getD(),pool=wPool(d.wk===1);if(!pool.length){toast('אין דפי משוב בשבוע הזה');return}
  const rest=pool.length>1&&W.pick?pool.filter(x=>x.id!==W.pick.id):pool;wSet(rest[wRnd(rest.length)])};
 ACT.ylWWk=el=>{const d=getD(),v=+el.dataset.v===1?1:0;if((d.wk===1?1:0)===v)return;d.wk=v;save();wSet(null)};
@@ -362,7 +366,7 @@ FRM.ylWTkF=async f=>{if(!wTkOk())return;const id=f.dataset.id,x=fd(f),z=(TKST.L|
  const now=Date.now(),tid=uid(),fields={owner:sv(SY.uid),by:sv(fbBy()),role:sv('a'),txt:sv(txt),cr:iv(now),due:iv(tkDue(now)),st:sv('open'),open:sv('1'),pr:sv(''),img:sv(''),sub:iv(0),doneBy:sv(''),note:sv(''),ok:iv(0),late:sv(''),
   to:{arrayValue:{values:[sv(z.uid)]}},toN:{arrayValue:{values:[sv(z.name)]}},ow:sv(z.uid),owN:sv(z.name),clt:iv(now),np:iv(0),wp:iv(0),mi:iv(im?1:0)};
  try{await fsx('/tasks?documentId='+encodeURIComponent(tid),{method:'POST',body:JSON.stringify({fields})})}catch(e){b.disabled=false;toast(tkErr(e));return}
- FBTKU=z.uid;TK.at=0;if(W.pick&&W.pick.id===id){const d=getD();d.wtk=(+d.wtk||0)+1;save();const bt=document.querySelector('[data-a=ylWTask]');if(bt)bt.innerHTML=wTkLbl()}
+ FBTKU=z.uid;TK.at=0;if(W.pick&&W.pick.id===id){if(window.wnrSave){const p=wRec(String(x.nm||'').trim(),String(x.ph||'').trim());if(p)wnrSave(Object.assign(p,{tid}),true)}const d=getD();d.wtk=(+d.wtk||0)+1;save();const bt=document.querySelector('[data-a=ylWTask]');if(bt)bt.innerHTML=wTkLbl()}
  closeDlg();
  if(im){try{await tkPutImg(tid,'m1',im)}catch(e){toast('המשימה נפתחה, אבל תמונת הדף לא צורפה. '+tkErr(e));try{await tkPatch(tid,{mi:0})}catch(e2){}return}}
  toast('✓ המשימה נפתחה ל'+z.name)};
@@ -397,7 +401,7 @@ ACT.ylSend=el=>{const s=el.dataset.s,f=FIELD[s],d=getD(),bx=box(f),text=String(b
   cOpen({kind:'item',slot:'hours',heading:'שליחת הודעה לשלוחה '+xn('hours'),note:tmp?'ההודעה תושמע עד התאריך שתבחרו (כולל), ותימחק אוטומטית בלילה שאחריו.':'ההודעה תעלה כקובץ חדש ותושמע ראשונה. ההודעות הקודמות נשארות עד שתמחקו אותן.',text,field:'h',max:L.hours,source:'typed',untilReq:tmp,until:d.hu||'',maxDays:L.tempMaxDays,untilLabel:'עד איזה תאריך להשמיע (כולל)?',untilField:'hu',clear:()=>{d.h='';save()}});return}
  if(s==='winners'&&/___/.test(text)){toast('חסרים שם המשפחה או הפרשה בנוסח');return}
  const lb=LABELS(s);
- cOpen({kind:'item',slot:s,heading:lb[0],note:lb[1],text,field:f,max:L[s],source:s==='recipes'?(d.rs==='scan'?'scan':'typed'):'typed',clear:()=>{if(s==='opening')d.o=null;else d[f]='';if(s==='recipes')d.rs='typed';if(s==='winners'){d.wid=null;d.wp=null;d.wf=null;d.wEd=false;W.pick=null}save()}})};
+ cOpen({win:s==='winners'?wRec():null,kind:'item',slot:s,heading:lb[0],note:lb[1],text,field:f,max:L[s],source:s==='recipes'?(d.rs==='scan'?'scan':'typed'):'typed',clear:()=>{if(s==='opening')d.o=null;else d[f]='';if(s==='recipes')d.rs='typed';if(s==='winners'){d.wid=null;d.wp=null;d.wf=null;d.wEd=false;W.pick=null}save()}})};
 function cBad(c){
  if(c.kind==='audio'){if(!c.b64)return'אין הקלטה'}
  else{const t=c.text.trim();if(!t)return'הנוסח ריק';if(t.length>c.max)return`הנוסח ארוך מדי (עד ${c.max} תווים)`}
@@ -446,6 +450,7 @@ async function cSend(c){
   let m=c.kind==='promo'||(c.kind==='audio'&&c.slot==='promos')?(res&&he(res.message)?res.message:res&&res.duplicate?'המבצע הזה כבר נשלח.':c.withTz&&res&&res.tzintuk==='failed'?'ההודעה עלתה לקו, אבל הצינתוק לא נשלח.':c.withTz?'✓ המבצע נשלח לקו, ונשלח צינתוק לנרשמים.':'✓ המבצע הועלה לקו, בלי צינתוק.')
    :(res&&he(res.message)?res.message:'✓ עלה לקו');
   if(res&&res.warnings&&res.warnings.includes('yemot-remove-failed'))m+=' (הסרת הקודם נכשלה)';
+  if(c.win&&c.win.fid&&window.wnrSave)wnrSave(c.win,true);
   if(c.clear)c.clear();Y.st=null;Y.files=null;if(window.ylBoard&&ylBoard.invalidate)ylBoard.invalidate();toast(m);
   if(cur().v==='yl')redraw()}
 ACT.ylCOk=async el=>{
@@ -464,5 +469,5 @@ function cVoiceChoice(c,e){
    c.engine='tts';c.busy=true;Y.sending=true;
    try{await cSend(c)}catch(err){c.busy=false;c.engine=null;err.userMsg=errMsg(err);throw err}finally{Y.sending=false}},
   onLater:()=>{if(Y.c===c)Y.c=null}})}
-window.ylApi={call,errMsg,rand,isoDay,addDays,he,here,toast:m=>toast(m),isMgr:()=>isA(),extN:xn}; // לשימוש yemot-board.js
+window.ylApi={call,errMsg,rand,isoDay,addDays,he,here,toast:m=>toast(m),isMgr:()=>isA(),extN:xn,wPr,wDay,wFam,typing}; // לשימוש yemot-board.js
 })();
