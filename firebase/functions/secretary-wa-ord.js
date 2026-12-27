@@ -60,8 +60,23 @@ const stockBr = (br, ctx) => { const s = ctx.src[br]; return !ctx.noBr && s && s
 
 // ---------- שורות מול הקטלוג ----------
 async function catIdx(db) { return ORD().ixOf(T.scope(), db); }
+const OPTS_MAX = 28;
+// לפני שמציגים: מחיר לכל סוג, ובלי סוגים שאזלו או בלי מחיר
+async function optsOf(db, L, c, ctx) {
+  if (!L.length) return [];
+  const br = brOf(c, ctx), sb = stockBr(br, ctx), [P, WS] = await Promise.all([db.getAll(...L.map((o) => db.doc('prod/' + o.id))), ctx.ws ? db.getAll(...L.map((o) => db.doc('prod/' + o.id + '/p/ws'))) : []]);
+  return L.map((o, i) => {
+    if (!P[i].exists || P[i].get('on') === false) return null;
+    const p = Object.assign({}, P[i].data(), { id: o.id }, WS[i] && WS[i].exists ? { wp: WS[i].get('wp') } : {}), pr = SO.priceOf(p, ctx.ws ? { wholesale: true } : null, br);
+    return pr > 0 && !SO.isOut(p, sb) ? Object.assign({}, o, { pr }) : null;
+  }).filter(Boolean);
+}
+// רבים ← יחיד, רק כשהחיפוש הרגיל לא מצא כלום
+const singular = (t) => { const f = (g) => String(t).split(/\s+/).map(g).join(' '), P = [(w) => w.replace(/(..)ות$/, '$1ה'), (w) => w.replace(/(..)ות$/, '$1ת'), (w) => w.replace(/(..)(ות|ים)$/, '$1')]; return [...new Set(P.map(f))].filter((x) => x !== t); };
 async function find(db, txt, bought) {
-  const O = ORD(), R = PM.search(await catIdx(db), txt, { limit: 9, bought, min: 0.45 });
+  const O = ORD(), ix = await catIdx(db), at = (q) => PM.search(ix, q, { limit: 40, bought, min: 0.45 });
+  let R = at(txt);
+  if (!R.length) for (const q of singular(txt)) { R = at(q); if (R.length) { txt = q; break; } } // "מפות" ← "מפה"
   if (!R.length) return { st: 'none' };
   const by = R.slice().sort((a, b) => b.s - a.s), top = by[0], nx = by[1];
   const ok = (r) => ({ st: 'ok', id: r.id, n: r.p.name });
@@ -69,14 +84,15 @@ async function find(db, txt, bought) {
   const key = PM.key(txt), ex = R.filter((r) => PM.key(r.p.name) === key);
   if (ex.length === 1) return ok(ex[0]);
   if (top.s >= O.OP_SURE && (!nx || top.s - nx.s >= O.OP_GAP)) return ok(top);
-  if (top.s >= O.OP_SURE) { const b = by.filter((r) => top.s - r.s < O.OP_GAP && r.b); if (b.length === 1) return ok(b[0]); }
-  return { st: 'pick', opts: R.slice(0, 7).map((r) => ({ id: r.id, name: String(r.p.name).slice(0, 100) })) };
+  const near = by.filter((r) => top.s - r.s < O.OP_GAP), was = near.filter((r) => r.b);
+  if (top.s >= O.OP_SURE && was.length === 1 && near.length <= 3) return Object.assign(ok(was[0]), near.length > 1 ? { au: true } : {}); // קנה בעבר בדיוק אחד מ-2–3 דומים. "כוסות" עם הרבה סוגים – תמיד שואלים
+  return { st: 'pick', opts: was.concat(R.filter((r) => !was.includes(r))).slice(0, OPTS_MAX).map((r) => Object.assign({ id: r.id, name: String(r.p.name).slice(0, 100) }, r.b ? { b: true } : {})) };
 }
 const CT_RE = /קרט|ארגז/;
 // מזהה מוצרים, ממיר קרטונים, מאחד שורות זהות ובודק מחיר/מלאי/קרטון. מחזיר calc לכל שורה (WO.nextAsk)
 async function calcOf(db, c, ctx, bought) {
   const found = [];
-  for (const l of c.items) { if (!l.pid) { const r = await find(db, l.txt, bought); if (r.st === 'ok') { l.pid = r.id; l.n = String(r.n).slice(0, 100); } else l._f = r; } }
+  for (const l of c.items) { if (!l.pid) { const r = await find(db, l.txt, bought); if (r.st === 'ok') { l.pid = r.id; l.n = String(r.n).slice(0, 100); if (r.au) l.au = true; } else l._f = r; } }
   c.items = WO.joinSame(c.items);
   const ids = [...new Set(c.items.map((l) => l.pid).filter(Boolean))];
   const br = brOf(c, ctx), sb = stockBr(br, ctx);
@@ -132,6 +148,8 @@ async function compute(S) { // מחזיר את השאלה הבאה, ומעדכן
   const calc = await calcOf(db, c, ctx, S.bought);
   if (c.sentVer === c.ver && before !== JSON.stringify(c.items.map((l) => [l.pid, l.qty]))) bump(c);
   const a = WO.nextAsk(c, calc, ctx);
+  a.left = calc.filter((k, i) => k.st !== 'ok' || c.items[i].qty == null).length;
+  if (a.k === 'pick' || a.k === 'out') { a.opts = await optsOf(db, a.opts, c, ctx); if (!a.opts.length) a.k = 'out'; }
   if (a.k !== 'sum') return a;
   let q;
   try { q = await quote(db, c, ctx, S.wa, S.now); } catch (e) { const r = reasonOf(e); logger.warn('wa-ord: quote failed', { reason: r }); return { k: 'human', why: r === 'cust-blocked' ? 'blk' : 'ord' }; }
@@ -148,6 +166,7 @@ async function show(S) {
   c.ask = { k: a.k }; for (const k of ['i', 'opts', 'ct', 'sug']) if (a[k] !== undefined) c.ask[k] = a[k];
   if (c.name && !S.ctx.cust) S.d.nm = c.name;
   S.reply = WO.render(c, a, S.ctx, c.q);
+  if (a.left > 1 && ['pick', 'none', 'qty', 'out', 'ct'].includes(a.k)) S.reply.text += '\n(נשארו ' + a.left + ' פריטים לבירור, אחד אחד)';
   if (a.pre && a.k !== 'sum') S.reply.text = a.pre + '\n\n' + S.reply.text;
   if (S.hello) { S.reply.text = S.hello + '\n\n' + S.reply.text; S.d.hi = S.now; }
 }
@@ -177,6 +196,7 @@ async function onBtn(S, b) {
   if ((b.act === 'name' || b.act === 'addr') && a.k === b.act && a.sug) { c[b.act] = a.sug; bump(c); return show(S); }
   if (stale) return old(); // מכאן – פעולות לפי מספר שורה / אפשרות: רק על הגרסה שהלקוח ראה
   if (b.act === 'pick' && ['pick', 'out'].includes(a.k) && a.i === b.a && l && a.opts && a.opts[b.b]) { const o = a.opts[b.b]; c.items[b.a] = { txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }; bump(c); return show(S); }
+  if (b.act === 'more' && a.k === 'pick' && a.i === b.a && l) { S.reply = WO.render(c, Object.assign({}, a, { p: b.b }), S.ctx); return; }
   if (b.act === 'padd' && a.k === 'padd' && a.opts[b.a]) { const o = a.opts[b.a]; c.items.push({ txt: o.name, qty: null, unit: '', pid: o.id, n: o.name }); bump(c); return show(S); }
   if (b.act === 'ctq' && a.k === 'ct' && a.i === b.a && l && a.opts[b.b]) { l.qty = a.opts[b.b]; bump(c); return show(S); }
   if (b.act === 'br' && a.k === 'br' && a.opts[b.a]) { c.br = a.opts[b.a].id; bump(c); return show(S); }
@@ -186,7 +206,13 @@ async function onBtn(S, b) {
   if (b.act === 'del') { c.items.splice(b.a, 1); bump(c); return show(S); }
   if (b.act === 'lp' || b.act === 'lm') { const q = (l.qty || 0) + (b.act === 'lp' ? 1 : -1) * (l.ct || 1); if (q > 0) l.qty = Math.min(q, 100000); else c.items.splice(b.a, 1); bump(c); return show(S); }
   if (b.act === 'lq') { c.ask = { k: 'lq', i: b.a }; S.reply = { text: 'כמה ' + WO.cut(WO.nm(l), 80) + ' לרשום? אפשר לכתוב מספר.' }; return; }
-  if (b.act === 'ls') { c.ask = { k: 'ls', i: b.a }; S.reply = { text: 'מה לרשום במקום "' + WO.cut(WO.nm(l), 80) + '"?' }; return; }
+  if (b.act === 'ls') { // החלפה: קודם הסוגים הדומים (לפי מה שהלקוח כתב ולפי שם המוצר), ותמיד אפשר גם לכתוב
+    const seen = new Set([l.pid]), L = [];
+    for (const q of [l.txt, l.n]) if (q) for (const h of PM.search(await catIdx(S.db), q, { limit: 20, bought: S.bought, min: 0.35 })) if (!seen.has(h.id)) { seen.add(h.id); L.push(Object.assign({ id: h.id, name: String(h.p.name).slice(0, 100) }, h.b ? { b: true } : {})); }
+    const opts = await optsOf(S.db, L.slice(0, OPTS_MAX), c, S.ctx);
+    if (!opts.length) { c.ask = { k: 'ls', i: b.a }; S.reply = { text: 'מה לרשום במקום "' + WO.cut(WO.nm(l), 80) + '"?' }; return; }
+    c.ask = { k: 'pick', i: b.a, opts, sw: true }; S.reply = WO.render(c, c.ask, S.ctx); return;
+  }
   return show(S);
 }
 
@@ -215,12 +241,17 @@ async function onText(S, text, o, img, at) {
   if (r.intent === 'question') { setNeed(S, 'q'); S.pass = true; S.reply = { text: 'העברתי את השאלה לנציג. ההזמנה שמורה, ואפשר להמשיך אותה בכל רגע.' }; return; }
   return applyTurn(S, r, t, a);
 }
+const wds = (s) => PM.key(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const narrow = (opts, t) => { const w = String(t || '').length <= 40 ? wds(t) : []; return w.length ? opts.filter((o) => { const n = wds(o.name); return w.every((x) => n.some((y) => y === x || (x.length >= 3 && y.startsWith(x)))); }) : []; };
 function applyTurn(S, r, t, a) {
   const c = S.c;
   let ch = false;
   if (a.k === 'ls' && c.items[a.i] && r.ops.length === 1 && r.ops[0].op === 'add') r.ops = [{ op: 'swap', line: a.i, txt: r.ops[0].txt, qty: r.ops[0].qty, unit: r.ops[0].unit }];
   if (a.k === 'none' && c.items[a.i] && r.ops.length === 1 && r.ops[0].op === 'add') r.ops = [{ op: 'swap', line: a.i, txt: r.ops[0].txt, qty: r.ops[0].qty, unit: r.ops[0].unit }]; // תשובה ל"לא מצאתי" = אותו מוצר בשם אחר
-  if (a.k === 'pick' && a.opts && c.items[a.i] && r.ops.length <= 1) { const k = PM.key(t), H = a.opts.filter((x) => PM.key(x.name) === k || (r.ops[0] && r.ops[0].txt && PM.key(x.name) === PM.key(r.ops[0].txt))); if (H.length === 1) { const l = c.items[a.i]; c.items[a.i] = { txt: l.txt, qty: r.ops[0] && r.ops[0].qty != null ? r.ops[0].qty : l.qty, unit: l.unit || '', pid: H[0].id, n: H[0].name }; r.ops = []; ch = true; } else if (r.ops.length && r.ops[0].op === 'add') r.ops = [{ op: 'swap', line: a.i, txt: r.ops[0].txt, qty: r.ops[0].qty, unit: r.ops[0].unit }]; }
+  if (a.k === 'pick' && a.opts && c.items[a.i] && r.ops.length <= 1) { const k = PM.key(t), H = a.opts.filter((x) => PM.key(x.name) === k || (r.ops[0] && r.ops[0].txt && PM.key(x.name) === PM.key(r.ops[0].txt))); if (H.length === 1) { const l = c.items[a.i]; c.items[a.i] = { txt: l.txt, qty: r.ops[0] && r.ops[0].qty != null ? r.ops[0].qty : l.qty, unit: l.unit || '', pid: H[0].id, n: H[0].name }; r.ops = []; ch = true; } else if (narrow(a.opts, t).length) { // "קרטון" / "8 אונקיות" – מצמצמים בתוך הסוגים שהוצגו
+      const N = narrow(a.opts, t), l = c.items[a.i];
+      if (N.length === 1) { c.items[a.i] = { txt: l.txt, qty: l.qty, unit: l.unit || '', pid: N[0].id, n: N[0].name }; r.ops = []; ch = true; } else if (N.length < a.opts.length) { bump(c); c.ask = { k: 'pick', i: a.i, opts: N }; c.miss = 0; S.reply = WO.render(c, c.ask, S.ctx); return; }
+    } else if (r.ops.length && r.ops[0].op === 'add') r.ops = [{ op: 'swap', line: a.i, txt: r.ops[0].txt, qty: r.ops[0].qty, unit: r.ops[0].unit }]; }
   const x = WO.applyOps(c.items, r.ops);
   if (x.ch) { c.items = x.items; ch = true; }
   if (r.dlv && r.dlv !== c.dlv && (r.dlv === 'pick' ? S.ctx.cfg.pick : S.ctx.cfg.ship)) { c.dlv = r.dlv; if (r.dlv === 'pick') c.zone = ''; ch = true; }

@@ -303,3 +303,27 @@ test('בדיקה 3: פעולת עובד בזמן ההמתנה – ההודעה �
     await call({ op: 'back', wa: WA1 }); p = E.say('עוד 5', P1(5), { waitMs: 120 }); await W8(40); await call({ op, wa: WA1, text: 'שלום' }); assert.equal((await p).r, null, op); assert.equal((await E.card()).q.length, 0);
   });
 }));
+const CUPS = ['כוס קרטון קטנה', 'כוס קרטון גדולה', 'כוס פלסטיק שקופה 200', 'כוס פלסטיק לבנה 180', 'כוס יין חד פעמית', 'כוס זכוכית', 'כוס קידוש', 'כוס בירה', 'כוס שמפניה', 'כוס עם שם ארוך מאוד שלא נכנס לשורה'];
+test('"כוסות" ויש הרבה סוגים: רשימה עם מחיר ו"עוד סוגים", צמצום בכתיבה, בלי ניחוש ובלי סוגים שאזלו', () => world({}, async (E) => {
+  let r = await E.say('20 כוסות', Object.assign(add(['כוסות', 20]), { name: 'דוד' })); let R = r.m.wi.list.rows;
+  assert.equal(R.length, 10); assert.match(r.m.text, /1–7 מתוך 12/); assert.match(R[0].d, /₪/); assert.equal((await E.card()).cart.items[0].pid, undefined);
+  const seen = R.slice(0, 7).map((x) => x.id); r = await E.tap('עוד סוגים'); R = r.m.wi.list.rows; assert.match(r.m.text, /8–12 מתוך 12/); assert.equal(new Set(seen.concat(R.slice(0, 5).map((x) => x.id))).size, 12);
+  r = await E.tap('לתחילת'); assert.match(r.m.text, /1–7/);
+  r = await E.say('פלסטיק', { intent: 'other' }); assert.deepEqual(r.m.wi.list.rows.slice(0, 2).map((x) => x.t).sort(), ['כוס פלסטיק לבנה 180', 'כוס פלסטיק שקופה 200']); assert.match(r.m.text, /לאיזה מוצר/);
+  r = await E.say('שקופה', { intent: 'other' }); assert.match(r.m.text, /20 × כוס פלסטיק שקופה/); await E.tap('מאשר'); assert.equal((await E.ords()).length, 1);
+  r = await E.say('כוסות', add(['כוסות', 2])); assert.match(r.m.wi.list.rows[0].t, /שקופה/); assert.match(r.m.wi.list.rows[0].d, /הזמנתם בעבר/);
+}, async (put) => { for (let i = 0; i < CUPS.length; i++) await put('prod/c' + i, { name: CUPS[i], price: 10 + i, on: true }); await put('prod/cz', { name: 'כוס ורודה', price: 9, on: true, q: { _: 0 } }); }));
+test('רשימה עם כמה מוצרים לא ברורים: שאלה אחת בכל פעם, תיקון שורה קודמת באמצע, והחלפה מהסיכום לסוג אחר', () => world({}, async (E) => {
+  let r = await E.say('10 כוסות, 5 מפות, 3 צלחת גדולה לבנה', Object.assign(add(['כוסות', 10], ['מפות', 5], ['צלחת גדולה לבנה', 3]), { name: 'דוד' }));
+  if (process.env.SHOW) console.log(r.m.text, r.m.wi.list.rows);
+  assert.match(r.m.text, /"כוסות"/); assert.match(r.m.text, /נשארו 2 פריטים/);
+  r = await E.tap('כוס קידוש'); assert.match(r.m.text, /"מפות"/); assert.doesNotMatch(r.m.text, /נשארו/);
+  r = await E.say('בעצם 12 כוסות', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 12 }] }); assert.match(r.m.text, /"מפות"/); // עדיין שואל על המפות, והכמות נשמרה
+  r = await E.tap('מפה לבנה'); assert.match(r.m.text, /12 × כוס קידוש/); assert.match(r.m.text, /5 × מפה לבנה/); assert.match(r.m.text, /3 × צלחת/);
+  const ok = r.m.wi.btn[0].id;
+  await E.tap('לשנות'); await E.tap('כוס'); r = await E.tap('מוצר אחר'); assert.match(r.m.text, /במקום "כוס קידוש"/); assert.ok(!r.m.wi.list.rows.some((x) => x.t === 'כוס קידוש')); assert.ok(r.m.wi.list.rows.some((x) => x.t === 'להשאיר כמו שזה'));
+  r = await E.tap('כוס זכוכית'); assert.match(r.m.text, /12 × כוס זכוכית/); assert.doesNotMatch(r.m.text, /קידוש/);
+  await E.say({ btn: ok, t: 'x' }); assert.equal((await E.ords()).length, 0);
+  r = await E.say('לא מפה לבנה, מפה צבעונית', { intent: 'order', ops: [{ op: 'swap', line: 2, txt: 'מפה צבעונית' }] }); assert.match(r.m.text, /5 × מפה צבעונית/); assert.match(r.m.text, /12 × כוס זכוכית/);
+  await E.tap('מאשר'); assert.equal((await E.ords())[0].items.length, 3);
+}, async (put) => { for (const [i, n] of ['כוס קידוש', 'כוס זכוכית', 'כוס בירה', 'מפה לבנה', 'מפה צבעונית', 'מפה שקופה'].entries()) await put('prod/d' + i, { name: n, price: 10 + i, on: true }); }));
