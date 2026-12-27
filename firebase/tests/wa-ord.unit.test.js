@@ -55,7 +55,7 @@ async function world(cfg, fn, seed) {
   const wa = F('secretary-wa')._core, tdb = T.tdb; T.tdb = () => db;
   E.say = async (m, ai, o) => {  E.now += 2000; // m = טקסט או { btn } או { img }
     const id = 'm' + (++E.n) + 'abcdefgh', x = { from: WA1, pnid: '12345678', name: 'יוסי', t: E.now, type: m.img ? 'other' : 'text', text: typeof m === 'string' ? m : m.t || '', st: 'new', own: 'sec', ch: 'wa' };
-    if (m.ord) x.ord = m.ord; if (m.btn) x.btn = m.btn; if (m.img) x.media = { id: m.img === 1 ? 'pic1' : m.img, mime: m.mime || 'image/jpeg' }; if (m.cap) x.cap = m.cap;
+    if (m.ord) Object.assign(x, { ord: m.ord, ordX: m.ordX, ordN: m.ordN }); if (m.btn) x.btn = m.btn; if (m.img) x.media = { id: m.img === 1 ? 'pic1' : m.img, mime: m.mime || 'image/jpeg' }; if (m.cap) x.cap = m.cap;
     await db.doc('sec_in/' + id).set(x); await db.doc('sec_snd/' + WA1).set({ wa: WA1, lastIn: E.now }, { merge: true });
     const c = F('secretary-wa-ord')._core, oo = Object.assign({ now: E.now, token: 't', waitMs: 0, send: async (tk, p, to, pl) => { sent.push(pl); return { wamid: 'w' + sent.length }; }, ai: async () => { if (!ai) throw new Error('AI לא היה אמור לרוץ'); return { calls: [{ name: 'orderTurn', args: ai }], usage: {} }; }, media: async () => ({ buf: Buffer.from([0xff, 0xd8, 0xff]) }) }, o || {});
     const g = await c.gate(db, x, oo, false);
@@ -525,4 +525,57 @@ test('סל מהקטלוג: נקרא מההודעה, והמחיר תמיד מהמ
   const h = W.parseHook({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '12345678' }, messages: [{ id: 'w1', from: WA1, timestamp: '1', type: 'order', order: { text: 'תודה', product_items: [{ product_retailer_id: 'lp_p2', quantity: 3, item_price: 0.01 }, { product_retailer_id: 'x/../y', quantity: 1 }, { product_retailer_id: 'lp_p9', quantity: 1 }] } }] } }] }] }).msgs[0];
   assert.deepEqual(h.ord, [{ p: 'p2', q: 3 }, { p: 'p9', q: 1 }]);
   const r = await E.say({ t: h.text, ord: h.ord }); const c = (await E.card()).cart; assert.equal(c.items.length, 1); assert.equal(c.items[0].pid, 'p2'); assert.equal(c.items[0].qty, 3); assert.match(r.m.wi.body || r.m.text, /כבר לא זמין/); const r2 = await E.tap('יוסי'); assert.match(JSON.stringify(r2.m), /36/); assert.doesNotMatch(JSON.stringify(r2.m), /0\.01/);
+}));
+
+// ---------- ליקויי הבדיקה העצמאית השנייה ----------
+test('"מאשר" אחרי "לבטל את כל ההזמנה?" לא פותח הזמנה; "כן" מבטל', () => world({}, async (E) => {
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' })); assert.equal((await E.card()).cart.ask.k, 'sum');
+  await E.say('בטלי', { intent: 'cancel' }); let r = await E.say('מאשר'); assert.equal((await E.ords()).length, 0); assert.match(r.m.text, /לבטל את ההזמנה או להמשיך/);
+  await E.say('כן'); assert.equal((await E.ords()).length, 0); assert.equal((await E.card()).cart, null);
+}));
+test('"כן" לסיכום: הסבר איך מאשרים, בלי הזמנה, ואחר כך נציג; "מאשר" פותח', () => world({}, async (E) => {
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' }));
+  const r = await E.say('כן'); assert.match(r.m.text, /כותבים: מאשר/); assert.equal((await E.ords()).length, 0);
+  await E.say('מאשר'); assert.equal((await E.ords()).length, 1);
+}));
+test('קרטונים: תוספת, איחוד והחלפת יחידה – תמיד ביחידות', () => world({}, async (E) => {
+  const q = async () => (await E.card()).cart.items.map((l) => l.qty);
+  await E.say('5 כוסות', add(['כוס קרטון 8 אונקיות', 5])); assert.deepEqual(await q(), [5]);
+  await E.say('ועוד 2 קרטונים', { intent: 'order', ops: [{ op: 'add', txt: 'כוס קרטון 8 אונקיות', qty: 2, unit: 'קרטון' }] }); assert.deepEqual(await q(), [45]);
+  await E.say('ועוד קרטון', { intent: 'order', ops: [{ op: 'inc', line: 1, qty: 1, unit: 'קרטון' }] }); assert.deepEqual(await q(), [65]);
+  await E.say('פחות קרטון', { intent: 'order', ops: [{ op: 'inc', line: 1, qty: -1, unit: 'קרטון' }] }); assert.deepEqual(await q(), [45]);
+  await E.say('רק 3', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 3 }] }); await E.say('3 קרטונים', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 3, unit: 'קרטון' }] }); assert.deepEqual(await q(), [60]);
+  await E.say('קרטון ועוד 5', { intent: 'order', ops: [{ op: 'clear' }, { op: 'add', txt: 'כוס קרטון 8 אונקיות', qty: 1, unit: 'קרטון' }, { op: 'add', txt: 'כוס קרטון 8 אונקיות', qty: 5 }] }); assert.deepEqual(await q(), [25]);
+}, async (put) => { await put('prod/p2', { name: 'כוס קרטון 8 אונקיות', price: 12, on: true, ct: 20 }); }));
+test('כתובת בעיר אחרת נעצרת גם בלי פסיק; שמות רחובות של ערים עוברים', () => {
+  const Z = [{ name: 'בית שמש' }];
+  for (const a of ['ירושלים רחוב יפו 10', 'הרצל 5 שכונת גילה ירושלים', 'ירושלים הרצל 5', 'הזית 3 זנוח', 'מחסיה, הגפן 2', 'הרצל 5, ירושלים']) assert.ok(WO.farCity(a, Z), a);
+  for (const a of ['רחוב ירושלים 5', 'ירושלים 5', 'שדרות ירושלים 5 קומה 2', 'הרצל 5 בית שמש', 'רבי עקיבא 12 דירה 4', 'נחל דולב 8, רמת בית שמש', 'ירושלים 5 דירה 3']) assert.equal(WO.farCity(a, Z), '', a);
+});
+test('הזמנה נפתחה ואחריה הודעה באותו סבב – הלקוח מקבל את מספר ההזמנה', () => world({}, async (E) => {
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' }));
+  const ref = E.db.doc('sec_wo/' + WA1), b = E.sent.filter((x) => x.wi).pop().wi.btn.find((x) => /מאשר/.test(x.t)).id;
+  await ref.update({ q: [{ id: 'mzzzzzzzz', t: E.now - 1000 + 1000, text: '', btn: b }] });
+  const r = await E.say('אפשר גם 2 כוסות', add(['כוס קרטון 12 אונקיות', 2])); const o = (await E.ords())[0]; assert.ok(o); assert.ok(r.m.text.includes('מספר הזמנה: ' + o.no)); assert.equal((await E.card()).cart.items.length, 1);
+}));
+test('סל מהקטלוג: ההערה נשמרת, ופריטים שלא זוהו נספרים', () => world({}, async (E) => {
+  const r = await E.say({ t: 'הזמנה מהקטלוג', ord: [{ p: 'p2', q: 3 }], ordX: 2, ordN: 'בלי שקיות' }); assert.match(r.m.text, /2 מוצרים מהסל/); assert.equal((await E.card()).cart.note, 'בלי שקיות');
+}));
+test('קטלוג: תשובה שאבדה – הפריט עדיין נמחק; מנה בלי handle נשלחת כולה; דחיות לא נדרסות; מספר אחר = חיבור מחדש', () => catW(async (E, M, run) => {
+  M.vis = true; await assert.rejects(run({ op: 'start' }), /כבר מוצג/); M.vis = false;
+  const real = M.fetch; let lose = true; global.fetch = async (u, o) => { const r = await real(u, o); if (lose && /items_batch/.test(u)) throw new Error('timeout'); return r; };
+  await assert.rejects(run({ op: 'start' })); lose = false; await run({ op: 'hide', pid: 'p2', on: true });
+  assert.ok(M.last.some((x) => x.method === 'DELETE' && x.data.id === 'lp_p2')); await run({ op: 'hide', pid: 'p2', on: false });
+  global.fetch = async (u, o) => (/items_batch/.test(u) ? { ok: true, status: 200, json: async () => ({ handles: [], validation_status: [{ retailer_id: 'lp_p2', errors: [{ message: 'bad' }] }] }) } : real(u, o));
+  await E.db.doc('prod/p2').update({ price: 30 }); await E.db.doc('prod/p4').update({ price: 31 }); assert.match((await run({ op: 'sync' })).err, /לא קלטה 2/);
+  global.fetch = real; M.inv = ['lp_p4']; await run({ op: 'sync' }); assert.equal(M.last.length, 2);
+  M.inv = []; M.last = null; await run({ op: 'sync' }); assert.deepEqual(M.last.map((x) => x.data.id), ['lp_p4']);
+  await E.db.doc('sec_cfg/wa').update({ waba: '666000' }); M.linked = null; const f2 = real; global.fetch = async (u, o) => f2(u.replace('666000', '777000'), o);
+  assert.equal((await run({ op: 'get' })).cat, null);
+}));
+for (const [nm, dt, n] of [['טיוטת דף אכיל יצאה אחרי הסיכום – "מאשר" שייך לטיוטה', 1500, 0], ['הסיכום יצא אחרי הטיוטה – "מאשר" שייך להזמנה', -1500, 1]]) test(nm, () => world({ edb: true }, async (E) => {
+  await E.db.doc('edbc/_cfg').set({ giti: true, on: true });
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' })); const at = (await E.card()).cart.sentAt + dt;
+  await E.db.doc('edbm/m' + 'a'.repeat(32)).set({ from: WA1 + '@wa.invalid', wa: WA1, box: 'wa', thr: 't', st: 'new', pv: { st: 'sent', n: 1, mid: '<w1>', at }, wsn: { mid: '<w1>', at } });
+  await E.say('מאשר'); assert.equal((await E.ords()).length, n); assert.equal([...E.db.D.keys()].some((k) => k.startsWith('edbwa/')), n === 0);
 }));

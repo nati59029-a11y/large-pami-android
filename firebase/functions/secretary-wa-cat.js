@@ -28,12 +28,15 @@ async function conn(db, bizId, o) { // { token, pnid, waba, num }
   const token = o && o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA.WA_ACCESS_TOKEN), bizId);
   if (!token) throw pre('no-token', 'אין חיבור פעיל לווצאפ של העסק. אפשר לחבר מחדש.');
   const cs = (await db.doc('sec_cfg/wacat').get()).data() || {};
-  let waba = [s.get('waba'), cs.waba].map((x) => String(x || '')).find((x) => C.ID_RE.test(x)) || '';
+  // החיבור הוחלף למספר אחר: המספר וחשבון הווצאפ השמורים כבר לא שייכים. חשבון אחר = קטלוג אחר, מתחילים חיבור מחדש (בקטלוג הישן לא נוגעים)
+  const same = !cs.pn || cs.pn === cfg.pnid;
+  let waba = [s.get('waba'), same ? cs.waba : ''].map((x) => String(x || '')).find((x) => C.ID_RE.test(x)) || '';
   if (!waba) for (const w of (await WE.wabaTargets(WE.cfgOf(), sv(WA_APP_SECRET), token)) || []) if (await WE.wabaHasPhone(token, w, cfg.pnid)) { waba = w; break; }
   if (!waba) throw pre('no-waba', 'לא נמצא חשבון הווצאפ של העסק אצל Meta. פנו למנהל המערכת.');
-  if (cs.waba !== waba) await db.doc('sec_cfg/wacat').set({ waba }, { merge: true });
-  let num = String(cs.num || '');
-  if (!num) { const r = await WE.gcall('GET', cfg.pnid, { token, query: { fields: 'display_phone_number' } }); num = String((r.j && r.j.display_phone_number) || '').replace(/\D/g, ''); if (!/^\d{8,15}$/.test(num)) throw pre('no-num', 'לא נמצא מספר הווצאפ של העסק. נסו שוב.'); await db.doc('sec_cfg/wacat').set({ num }, { merge: true }); }
+  if (cs.waba && cs.waba !== waba) { await db.doc('sec_cfg/wacat_s').set({ m: {}, at: 0 }); await db.doc('sec_cfg/wacat').set({ cat: null, mk: null, sets: {}, handles: [], bad: [], n: 0, at: 0, err: '' }, { mergeFields: ['cat', 'mk', 'sets', 'handles', 'bad', 'n', 'at', 'err'] }); }
+  let num = same ? String(cs.num || '') : '';
+  if (!num) { const r = await WE.gcall('GET', cfg.pnid, { token, query: { fields: 'display_phone_number' } }); num = String((r.j && r.j.display_phone_number) || '').replace(/\D/g, ''); if (!/^\d{8,15}$/.test(num)) throw pre('no-num', 'לא נמצא מספר הווצאפ של העסק. נסו שוב.'); }
+  if (cs.waba !== waba || cs.num !== num || cs.pn !== cfg.pnid) await db.doc('sec_cfg/wacat').set({ waba, num, pn: cfg.pnid }, { merge: true });
   return { token, pnid: cfg.pnid, waba, num };
 }
 async function desired(db, bizId, biz, cs, num) {
@@ -46,36 +49,44 @@ async function desired(db, bizId, biz, cs, num) {
 }
 async function syncNow(db, bizId, biz, o) {
   const ref = db.doc('sec_cfg/wacat'), now = (o && o.now) || Date.now();
-  const cs = await db.runTransaction(async (tx) => { const s = await tx.get(ref), d = s.data() || {}; if (!d.cat || !d.cat.id) throw pre('no-cat', 'הקטלוג עוד לא חובר'); if (d.lk > now) throw pre('busy', 'העדכון כבר רץ. נסו שוב בעוד דקה.'); tx.set(ref, { lk: now + LOCK }, { merge: true }); return d; });
+  const c = await conn(db, bizId, o), mref = db.doc('sec_cfg/wacat_s');
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref), d = s.data() || {}; if (!d.cat || !d.cat.id) throw pre('no-cat', 'הקטלוג עוד לא חובר'); if (d.lk > now) throw pre('busy', 'העדכון כבר רץ. נסו שוב בעוד דקה.'); tx.set(ref, { lk: now + LOCK, dirty: false }, { merge: true }); });
   try {
-    const c = await conn(db, bizId, o), mref = db.doc('sec_cfg/wacat_s'), have = ((await mref.get()).data() || {}).m || {};
-    // תוצאות של השליחה הקודמת: מה ש-Meta דחתה נשלח שוב
-    let lost = [];
-    if (cs.bads && cs.bads.length) lost = cs.bads;
-    const h0 = Object.assign({}, have); for (const p of lost) if (h0[p]) h0[p] = 'x';
-    const { items, want, pics, full } = await desired(db, bizId, biz, cs, c.num), d = C.diff(items, h0);
-    let handles = [], rej = [];
-    if (d.reqs.length) { const r = await C.push(c.token, cs.cat.id, d.reqs); handles = r.handles; rej = r.bad; }
-    for (const b of rej) if (b.id && d.next[b.id]) d.next[b.id] = 'x';
-    await mref.set({ m: d.next, at: now });
-    const st = await C.sets(c.token, cs.cat.id, want, cs.sets || {}); // אחרי המוצרים – כדי שהקטגוריה לא תהיה ריקה
-    await ref.set({ sets: st, at: now, n: items.length, pics, full, err: '', chg: d.reqs.length, bads: [] }, { mergeFields: ['sets', 'at', 'n', 'pics', 'full', 'err', 'chg', 'bads'] });
-    if (d.reqs.length) await ref.set({ handles, bad: rej.slice(0, 20) }, { mergeFields: ['handles', 'bad'] });
+    await check(db, c.token, (await ref.get()).data()).catch((e) => { if (!(e instanceof HttpsError)) throw e; }); // מה ש-Meta דחתה מהשליחות הקודמות מסומן ונשלח שוב
+    const cs = (await ref.get()).data(), m = Object.assign({}, ((await mref.get()).data() || {}).m), { items, want, pics, full } = await desired(db, bizId, biz, cs, c.num), d = C.diff(items, m);
+    const H = (cs.handles || []).slice(), B = []; let miss = 0;
+    if (d.reqs.length) {
+      for (const r of d.reqs) m[C.pidOf(r.data.id)] = 'x'; // נרשם לפני השליחה: אם התשובה אבדה, הפריט עדיין ידוע לנו – יישלח שוב או יימחק
+      await mref.set({ m, at: now });
+      await C.push(c.token, cs.cat.id, d.reqs, async (part, h, bad) => {
+        const no = new Set(bad.map((b) => b.id)); B.push(...bad);
+        if (h) { H.push(h); for (const r of part) { const pid = C.pidOf(r.data.id); if (no.has(pid)) continue; if (r.method === 'DELETE') delete m[pid]; else m[pid] = d.next[pid]; } } else miss += part.length;
+        await mref.set({ m, at: now }); await ref.set({ handles: H.slice(-60), bad: B.slice(0, 20) }, { mergeFields: ['handles', 'bad'] });
+      });
+    }
+    const save = (st) => ref.set({ sets: st }, { mergeFields: ['sets'] });
+    await save(await C.sets(c.token, cs.cat.id, want, cs.sets || {}, save)); // אחרי המוצרים – כדי שהקטגוריה לא תהיה ריקה
+    await ref.set({ at: now, n: items.length, pics, full, err: miss ? 'Meta לא קלטה ' + miss + ' מוצרים, בגלל המוצרים שמופיעים כאן למטה. הם יישלחו שוב בעדכון הבא.' : '', chg: d.reqs.length }, { merge: true });
     return { n: items.length, chg: d.reqs.length };
   } catch (e) { await ref.set({ err: String((e instanceof HttpsError && e.message) || 'העדכון נכשל').slice(0, 400), errAt: now }, { merge: true }).catch(() => {}); throw e; } finally { await ref.set({ lk: 0 }, { merge: true }).catch(() => {}); }
 }
-// מצב השליחה האחרונה אצל Meta: פריטים שנדחו נשמרים (bads) ויישלחו שוב בעדכון הבא
+// מצב השליחות אצל Meta: פריט שנדחה מסומן 'x' ויישלח שוב בעדכון הבא. שליחה שעוד נבדקת נשארת ברשימה
 async function check(db, token, cs) {
-  if (!Array.isArray(cs.handles) || !cs.handles.length || !cs.cat) return cs;
-  let done = true, B = (cs.bad || []).slice(), ids = new Set(B.map((x) => x.id).filter(Boolean));
-  for (const h of cs.handles) { const r = await C.status(token, cs.cat.id, h); if (!r.done) done = false; r.ids.forEach((i) => ids.add(i)); B = B.concat(r.bad); }
-  if (!done) return Object.assign({}, cs, { wait: true });
-  const up = { handles: [], bad: B.slice(0, 20), bads: [...ids].slice(0, 500) }; await db.doc('sec_cfg/wacat').set(up, { mergeFields: ['handles', 'bad', 'bads'] });
-  return Object.assign({}, cs, up);
+  if (!cs || !Array.isArray(cs.handles) || !cs.handles.length || !cs.cat) return cs;
+  const left = [], fin = [], ids = new Set(); let B = (cs.bad || []).slice();
+  for (const h of cs.handles) { const r = await C.status(token, cs.cat.id, h); if (!r.done) { left.push(h); continue; } fin.push(h); r.ids.forEach((i) => ids.add(i)); B = B.concat(r.bad); }
+  if (!fin.length) return Object.assign({}, cs, { wait: true });
+  return db.runTransaction(async (tx) => {
+    const ref = db.doc('sec_cfg/wacat'), mref = db.doc('sec_cfg/wacat_s'), a = (await tx.get(ref)).data() || {}, m = Object.assign({}, ((await tx.get(mref)).data() || {}).m);
+    let n = 0; for (const i of ids) if (m[i] && m[i] !== 'x') { m[i] = 'x'; n++; }
+    const up = { handles: (a.handles || []).filter((h) => !fin.includes(h)), bad: B.slice(0, 20) };
+    if (n) tx.set(mref, { m, at: Date.now() }); tx.set(ref, up, { mergeFields: ['handles', 'bad'] });
+    return Object.assign({}, a, up, left.length ? { wait: true } : {});
+  });
 }
 async function view(db, c, cs0) {
   let cs = cs0, set = null, perm = '';
-  if (c) try { set = await C.settings(c.token, c.pnid); cs = await check(db, c.token, cs); } catch (e) { if (!(e instanceof HttpsError)) throw e; perm = e.message; }
+  if (c) try { set = await C.settings(c.token, c.pnid); if (!(cs.lk > Date.now())) cs = await check(db, c.token, cs); } catch (e) { if (!(e instanceof HttpsError)) throw e; perm = e.message; }
   const names = new Map(), L = [...new Set((cs.bad || []).map((x) => x.id).concat(cs.hide || []))].filter(Boolean).slice(0, 300);
   if (L.length) (await db.getAll(...L.map((i) => db.doc('prod/' + i)))).forEach((d) => names.set(d.id, d.exists ? String(d.get('name') || '') : ''));
   return { ok: true, connected: !!c, cat: cs.cat ? { name: cs.cat.name } : null, vis: set ? set.vis : null, cart: set ? set.cart : null, auto: cs.auto !== false, at: cs.at || 0, n: cs.n || 0, pics: cs.pics || 0, full: cs.full === true, err: perm || cs.err || '', wait: cs.wait === true,
@@ -88,10 +99,11 @@ async function run(input, a, o) {
   try { c = await conn(db, who.bizId, o); } catch (e) { if (op !== 'get' || !(e instanceof HttpsError)) throw e; return Object.assign(await view(db, null, (await ref.get()).data() || {}), { err: e.message, connected: e.details && e.details.reason !== 'not-connected' }); }
   const log = (act, note) => db.collection('sec_log').doc().set(Object.assign(S.logData(who.uid, a.sa ? 'sa' : 'mgr', act, { note: note || '' }), { ch: 'wa' }));
   if (op === 'start') {
+    if (input.seen !== true && (await C.settings(c.token, c.pnid)).vis) throw pre('vis-on', 'קטלוג כבר מוצג ללקוחות בחשבון הזה, ולכן המוצרים והמחירים ייראו להם מיד. צריך לאשר את זה.');
     const cs = (await ref.get()).data() || {};
     let cat = await C.linked(c.token, c.waba);
     if (!cat) { cat = cs.mk && C.ID_RE.test(String(cs.mk.id)) ? cs.mk : await C.create(c.token, c.waba, 'קטלוג ווצאפ' + (biz.name ? ' – ' + String(biz.name).slice(0, 60) : '')); await ref.set({ mk: cat }, { merge: true }); await C.link(c.token, c.waba, cat.id); } // נוצר ולא חובר – לא יוצרים שני
-    if (cs.cat && cs.cat.id !== cat.id) { await db.doc('sec_cfg/wacat_s').set({ m: {}, at: 0 }); await ref.set({ sets: {}, handles: [], bad: [], bads: [] }, { mergeFields: ['sets', 'handles', 'bad', 'bads'] }); }
+    if (cs.cat && cs.cat.id !== cat.id) { await db.doc('sec_cfg/wacat_s').set({ m: {}, at: 0 }); await ref.set({ sets: {}, handles: [], bad: [] }, { mergeFields: ['sets', 'handles', 'bad'] }); }
     await ref.set({ cat, auto: cs.auto !== false }, { merge: true }); await log('waCat', 'start'); await syncNow(db, who.bizId, biz, o);
   } else if (op === 'sync') { await syncNow(db, who.bizId, biz, o); await log('waCat', 'sync'); } else if (op === 'set') {
     for (const k of ['vis', 'cart', 'auto']) if (input[k] !== undefined && typeof input[k] !== 'boolean') throw bad('bad-val', 'ערך לא תקין');
@@ -104,7 +116,7 @@ async function run(input, a, o) {
   } else if (op === 'hide') {
     const pid = String(input.pid || ''); if (!/^[A-Za-z0-9_-]{1,96}$/.test(pid)) throw bad('bad-pid', 'מוצר לא מוכר');
     await db.runTransaction(async (tx) => { const s = await tx.get(ref), h = ((s.data() || {}).hide || []).filter((x) => x !== pid); if (input.on === true) { if (h.length >= 300) throw pre('max', 'אפשר להסתיר עד 300 מוצרים'); h.push(pid); } tx.set(ref, { hide: h }, { merge: true }); });
-    if (((await ref.get()).data() || {}).cat) await syncNow(db, who.bizId, biz, o);
+    if (((await ref.get()).data() || {}).cat) await syncNow(db, who.bizId, biz, o).catch(async (e) => { if (!(e && e.details && e.details.reason === 'busy')) throw e; await ref.set({ dirty: true }, { merge: true }); }); // עדכון אחר רץ עכשיו – יטופל בריצה הבאה, גם כשהעדכון האוטומטי כבוי
   }
   return view(db, c, (await ref.get()).data() || {});
 }
@@ -114,8 +126,8 @@ async function tick(o) {
     if (biz.status !== 'active' || !biz.features || biz.features.secretary !== true) continue;
     await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, async () => {
       const db = T.tdb(), cs = (await db.doc('sec_cfg/wacat').get()).data() || {};
-      if (!cs.cat || cs.auto === false) return;
-      try { try { const c = await conn(db, biz.bizId, o); await check(db, c.token, cs); } catch (e) { /* הבדיקה רשות */ } const r = await syncNow(db, biz.bizId, biz, o); out.ok++; out.chg += r.chg; } catch (e) { out.err++; logger.warn('wa-cat: tick failed', { reason: (e && e.details && e.details.reason) || (e && e.name) }); }
+      if (!cs.cat || (cs.auto === false && cs.dirty !== true)) return;
+      try { const r = await syncNow(db, biz.bizId, biz, o); out.ok++; out.chg += r.chg; } catch (e) { out.err++; logger.warn('wa-cat: tick failed', { reason: (e && e.details && e.details.reason) || (e && e.name) }); }
     });
   }
   return out;

@@ -56,33 +56,32 @@ async function create(token, waba, name) {
 const link = (token, waba, id) => go('link', 'POST', waba + '/product_catalogs', { token, json: { catalog_id: id } });
 async function settings(token, pnid) { const d = rows(await go('settings', 'GET', pnid + '/whatsapp_commerce_settings', { token }))[0] || {}; return { vis: d.is_catalog_visible === true, cart: d.is_cart_enabled !== false }; }
 const setSettings = (token, pnid, v) => go('settings_set', 'POST', pnid + '/whatsapp_commerce_settings', { token, query: { is_catalog_visible: v.vis === true, is_cart_enabled: v.cart === true } });
-// עד 1,000 פריטים בקריאה. מחזיר { handles, bad: [{ id, m }] } – פריטים ש-Meta דחתה מיד
-async function push(token, cat, reqs) {
-  const handles = [], bad = [];
+// עד 1,000 פריטים בקריאה. done(מנה, handle, bad) נקרא אחרי כל מנה. לפי התיעוד: בלי handle – שום דבר מהמנה לא נקלט (גם פריטים תקינים)
+async function push(token, cat, reqs, done) {
   for (let i = 0; i < reqs.length; i += BATCH) {
     const j = await go('items', 'POST', cat + '/items_batch', { token, json: { item_type: 'PRODUCT_ITEM', allow_upsert: true, requests: reqs.slice(i, i + BATCH) }, ms: 60000 });
-    if (Array.isArray(j.handles) && typeof j.handles[0] === 'string') handles.push(j.handles[0].slice(0, 500));
-    for (const v of Array.isArray(j.validation_status) ? j.validation_status : []) if (v && Array.isArray(v.errors) && v.errors.length && bad.length < 50) bad.push({ id: pidOf(v.retailer_id), m: P.cleanMsg(v.errors[0].message, 160) });
+    const h = Array.isArray(j.handles) && typeof j.handles[0] === 'string' ? j.handles[0].slice(0, 500) : '', bad = [];
+    for (const v of Array.isArray(j.validation_status) ? j.validation_status : []) if (v && Array.isArray(v.errors) && v.errors.length) bad.push({ id: pidOf(v.retailer_id), m: P.cleanMsg(v.errors[0].message, 160) });
+    await done(reqs.slice(i, i + BATCH), h, bad);
   }
-  return { handles, bad };
 }
 async function status(token, cat, handle) {
   const d = rows(await go('status', 'GET', cat + '/check_batch_request_status', { token, query: { handle, load_ids_of_invalid_requests: true, fields: 'status,errors_total_count,errors,ids_of_invalid_requests' } }))[0] || {};
   const E = (Array.isArray(d.errors) ? d.errors : []).filter((e) => e && pidOf(e.id)), ids = Array.isArray(d.ids_of_invalid_requests) ? d.ids_of_invalid_requests.map(pidOf).filter(Boolean) : [];
-  return { done: d.status === 'finished', n: Number(d.errors_total_count) || 0, ids: [...new Set(ids.concat(E.map((e) => pidOf(e.id))))].slice(0, 500), bad: E.slice(0, 20).map((e) => ({ id: pidOf(e.id), m: P.cleanMsg(e.message, 160) })) };
+  return { done: d.status === 'finished', n: Number(d.errors_total_count) || 0, ids: [...new Set(ids.concat(E.map((e) => pidOf(e.id))))], bad: E.slice(0, 20).map((e) => ({ id: pidOf(e.id), m: P.cleanMsg(e.message, 160) })) };
 }
 // קטגוריות: "סט" לכל קטגוריה שיש בה פריטים, לפי תווית קבועה. sets = { קטגוריה: { id, n } }
-async function sets(token, cat, want, have) {
-  const next = Object.assign({}, have);
+async function sets(token, cat, want, have, saved) {
+  const next = Object.assign({}, have); let k = 0;
   for (const [c, n] of want) {
-    const h = next[c];
+    let h = next[c];
     if (h && h.n === n) continue;
-    if (h) { await go('set_name', 'POST', h.id, { token, json: { name: n } }); next[c] = { id: h.id, n }; continue; }
+    if (h) { const r = await WE.gcall('POST', h.id, { token, json: { name: n } }), e = (r.j && r.j.error) || {}; if (r.ok) { next[c] = { id: h.id, n }; continue; } if (Number(e.code) !== 100) throw fail('set_name', r); h = null; delete next[c]; } // 100: הקטגוריה נמחקה אצל Meta – יוצרים מחדש
     const r = await WE.gcall('POST', cat + '/product_sets', { token, json: { name: n, retailer_id: lab(c), filter: { custom_label_0: { eq: lab(c) } } }, ms: 30000 });
     let id = r.ok && r.j ? String(r.j.id || '') : '';
     if (!id && Number(r.j && r.j.error && r.j.error.code) === 10803) { const f = rows(await go('sets', 'GET', cat + '/product_sets', { token, query: { fields: 'id,retailer_id', retailer_id: lab(c), limit: 5 } })).find((x) => x && x.retailer_id === lab(c)); id = f ? String(f.id) : ''; if (!id) continue; } // נוצר בעבר והתשובה אבדה
     if (!ID_RE.test(id)) throw fail('set', r);
-    next[c] = { id, n };
+    next[c] = { id, n }; if (saved && ++k % 10 === 0) await saved(next); // חיבור ראשון עם הרבה קטגוריות: ההתקדמות נשמרת
   }
   for (const c of Object.keys(next)) if (!want.has(c)) { const r = await WE.gcall('DELETE', next[c].id, { token }); if (r.ok || (r.j && r.j.error && Number(r.j.error.code) === 100)) delete next[c]; }
   return next;

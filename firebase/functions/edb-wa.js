@@ -10,6 +10,7 @@ const logger = require('firebase-functions/logger');
 const { FieldValue } = require('firebase-admin/firestore');
 const W = require('./lib/sec-wa');
 const WT = require('./lib/wa-tok');
+const { OK_RE } = require('./lib/wa-ord');
 const EM = require('./lib/edb-mail');
 const M = () => require('./edb-mail')._core;
 const WA = () => require('./secretary-wa')._core;
@@ -71,6 +72,8 @@ async function itemOf(db, wa, now) { // הפריט האחרון של הלקוח 
   return L.filter((v) => v.wait && now - v.act < DAY).sort((a, b) => b.act - a.act)[0] || null;
 }
 const colOn = (d, now) => !!d.eb && d.eb.st === 'col' && now - (d.eb.at || 0) < DAY;
+// "מאשר" כשיש גם סיכום הזמנה פתוח וגם טיוטת דף אכיל: שייך להודעה האחרונה שיצאה ללקוח. '' – אין התלבטות
+const okTo = (it, c) => { const w = it && (it.d.pv || {}).st === 'sent' ? Number((it.d.wsn || {}).at) || 0 : 0, s = c && c.ask && ['sum', 'qt'].includes(c.ask.k) && c.sentVer === c.ver ? Number(c.sentAt) || 0 : 0; return !w || !s ? '' : w > s ? 'edb' : 'ord'; };
 const ORD_RE = /להזמין|הזמנה חדשה|הצעת מחיר/;
 // לפני הנעילה: האם ההודעה שייכת לדף אכיל. קובץ בלי הקשר נשמר לחצי שעה – הלקוח אולי יכתוב מיד "דף אכיל"
 async function want(db, d, x, text, ref) {
@@ -79,6 +82,7 @@ async function want(db, d, x, text, ref) {
   const f = fileOf(x);
   if (x.type === 'other' && !f) return false;
   if (EM.hasEdb(text) || EM.hasEdb(x.cap) || colOn(d, x.t)) return true;
+  if (OK_RE.test(text) && d.cart) { const k = okTo(await itemOf(db, x.from, x.t), d.cart); if (k) return k === 'edb'; }
   if (!(d.fo === 'ord' && d.cart) && !ORD_RE.test(text) && await itemOf(db, x.from, x.t)) return true;
   if (f && !d.cart) await ref.set({ im: FieldValue.arrayUnion(Object.assign({ t: x.t }, f)) }, { merge: true });
   return false;
@@ -105,7 +109,8 @@ async function step(S, q) {
   }
   const said = EM.hasEdb(text), on = colOn(d, S.now);
   if (!on && !said && !b) {
-    const it = (d.fo === 'ord' && S.c) || ORD_RE.test(text) ? null : await itemOf(db, wa, S.now);
+    const it0 = OK_RE.test(text) && S.c ? await itemOf(db, wa, S.now) : null, k = okTo(it0, S.c);
+    const it = k === 'edb' ? it0 : k === 'ord' || (d.fo === 'ord' && S.c) || ORD_RE.test(text) ? null : await itemOf(db, wa, S.now);
     if (!it) { if (f && !S.c) S.im.push(Object.assign({ t: q.t }, f)); if (!f) d.fo = 'ord'; return false; }
     const pv = it.d.pv || {}, w = it.d.wsn || {};
     route(S, it, q, text, f, pv.st === 'sent' && w.mid === pv.mid && q.t > w.at ? pv.mid : '');
@@ -160,13 +165,13 @@ async function flush(S, x) {
   }
 }
 // העיבוד נכשל לפני שנוצר פריט – הלקוח והצוות מקבלים הודעה, ולא שתיקה
-async function fail(db, id, why) {
+async function fail(db, id, why, re) { // re – תשובה של לקוח על טיוטה קיימת
   const s = await db.doc('edbwa/' + id).get(), v = s.exists ? s.data() : null;
   if (!v) return;
   const ref = db.doc('sec_wo/' + v.wa), now = Date.now();
   await ref.set({ wa: v.wa, need: 'file', needAt: now, st: 'need', upd: now }, { merge: true });
-  await WA().notifyMgrs(db, 'edbwa|' + id, 'דף אכיל מהווצאפ – לא הוכנה טיוטה', 'הלקוח ' + W.waShow(v.wa) + ' שלח קובץ לדף אכיל, והמערכת לא הצליחה להכין טיוטה (' + String(why || 'תקלה').slice(0, 40) + '). פתחו את השיחה וטפלו ידנית.', now).catch(() => 0);
+  await WA().notifyMgrs(db, 'edbwa|' + id, re ? 'דף אכיל מהווצאפ – תשובת לקוח לא טופלה' : 'דף אכיל מהווצאפ – לא הוכנה טיוטה', re ? 'הלקוח ' + W.waShow(v.wa) + ' ענה על הטיוטה של דף אכיל, והייתה תקלה. שום דבר לא הודפס בגלל התשובה הזו. פתחו את הפריט ובדקו.' : 'הלקוח ' + W.waShow(v.wa) + ' שלח קובץ לדף אכיל, והמערכת לא הצליחה להכין טיוטה (' + String(why || 'תקלה').slice(0, 40) + '). פתחו את השיחה וטפלו ידנית.', now).catch(() => 0);
   if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return;
-  await send(db, { wa: v.wa, from: v.from, pn: v.pnid, hu: true }, 'לא הצלחתי להכין טיוטה מהקובץ. העברתי לנציג, והוא יחזור אליכם. אפשר גם לשלוח תמונה ברורה יותר.', null, '', null);
+  await send(db, { wa: v.wa, from: v.from, pn: v.pnid, hu: true }, re ? 'הייתה תקלה בטיפול בתשובה שלך על הדף האכיל. העברתי לנציג, והוא יחזור אליכם.' : 'לא הצלחתי להכין טיוטה מהקובץ. העברתי לנציג, והוא יחזור אליכם. אפשר גם לשלוח תמונה ברורה יותר.', null, '', null);
 }
 module.exports = { isWa, addr, fileOf, client, send, want, step, flush, fail, itemOf, waText, bareOf, H, HOW, KEEP: 14 * DAY };

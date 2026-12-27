@@ -283,7 +283,8 @@ async function work(bizId, id, o) {
   if (!biz || biz.status !== 'active' || !biz.features || biz.features.secretary !== true) return { skip: 'biz' };
   return T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, async () => {
     const r = await workIn(id, o || {});
-    if (String(id)[0] === 'w' && !(o && o.k === 'r') && r && r.edb && !['ok', 'dup'].includes(r.edb)) await EW().fail(T.tdb(), id, r.edb).catch((e) => logger.warn('edb-mail: wa fail notice', { reason: why(e) }));
+    const re = !!(o && o.k === 'r');
+    if (String(id)[0] === 'w' && r && (re ? r.edb === 'err' : r.edb && !['ok', 'dup'].includes(r.edb))) await EW().fail(T.tdb(), id, r.edb, re).catch((e) => logger.warn('edb-mail: wa fail notice', { reason: why(e) }));
     return r;
   });
 }
@@ -1962,6 +1963,9 @@ async function replyIn(id, o) {
   } catch (e) {
     logger.warn('edb-mail: reply failed', { reason: why(e) });
     await db.collection('sec_log').doc().set(elog('edbmErr', { tgt: id, note: 'r:' + String(why(e)).slice(0, 38) })).catch(() => {});
+    // ווצאפ: תשובה של לקוח (גם "מאשר, להדפיס") לא נעלמת – חוזרת לתור, ואחרי TRIES כשלים הצוות והלקוח מקבלים הודעה
+    const n = String(id)[0] === 'w' && !(o && o.noRetry) ? (Number(((await ref.get().catch(() => null)) || { get: () => TRIES }).get('edbN')) || 0) + 1 : TRIES;
+    if (n < TRIES) { const ok = await ref.update({ edb: 'rq', edbAt: now, edbN: n }).then(() => true, () => false); if (ok) await enqueue(id, now, n, 'r').catch(() => false); return { edb: 'retry' }; }
     await ref.update({ edb: 'err', edbAt: now }).catch(() => {});
     return { edb: 'err' };
   }
@@ -2437,7 +2441,7 @@ async function clean(db, now, o) {
     const v = d.data(), age = now - (Number(v.edbAt) || 0), r = v.edb === 'rq' || v.edb === 'rwork';
     if (age < (v.edb === 'work' || v.edb === 'rwork' ? LEASE : REQ_AGE)) continue;
     const n = (Number(v.edbN) || 0) + 1;
-    if (n >= TRIES) { await d.ref.update({ edb: 'err', edbAt: now }); continue; }
+    if (n >= TRIES) { await d.ref.update({ edb: 'err', edbAt: now }); if (d.id[0] === 'w') await EW().fail(db, d.id, 'stuck', r).catch((e) => logger.warn('edb-mail: wa fail notice', { reason: why(e) })); continue; }
     await d.ref.update({ edb: r ? 'rq' : 'q', edbAt: now, edbN: n });
     await enqueue(d.id, now, n, r ? 'r' : '');
     out.req++;

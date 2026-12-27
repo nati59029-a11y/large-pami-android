@@ -29,7 +29,7 @@ async function prodImg(request, o0) {
     if (typeof input.b64 !== 'string' || !input.b64 || input.b64.length > B64_MAX || !/^[A-Za-z0-9+/]+=*$/.test(input.b64)) throw err('invalid-argument', 'bad-img', 'התמונה לא תקינה או גדולה מדי');
     const s = await ref.get();
     if (!s.exists) throw err('not-found', 'no-prod', 'המוצר לא נמצא');
-    const buf = Buffer.from(input.b64, 'base64'); id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20);
+    const buf = Buffer.from(input.b64, 'base64'); id = crypto.createHash('sha256').update(buf).update('|' + (Number((s.data() || {}).imv) || 0)).digest('hex').slice(0, 20);
     if (!PI.imgs(s.data()).includes(id)) {
       if (PI.imgs(s.data()).length >= PI.MAX) throw err('failed-precondition', 'max', 'עד ' + PI.MAX + ' תמונות למוצר. אפשר להסיר תמונה ולהוסיף אחרת.');
       const [big, small] = await pics(buf), opt = { resumable: false, metadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000' } };
@@ -43,7 +43,7 @@ async function prodImg(request, o0) {
     if (op === 'add') { if (!had) { if (L.length >= PI.MAX) throw err('failed-precondition', 'max', 'עד ' + PI.MAX + ' תמונות למוצר'); L = L.concat(id); } }
     else if (!had) return L;
     else { L = L.filter((x) => x !== id); if (op === 'main') L.unshift(id); else gone = true; }
-    tx.update(ref, { im: L, upd: Date.now() });
+    tx.update(ref, Object.assign({ im: L, upd: Date.now() }, gone ? { imv: (Number((s.data() || {}).imv) || 0) + 1 } : {})); // imv: העלאה חוזרת של תמונה שהוסרה מקבלת מזהה חדש, כדי שמחיקת הקובץ הישן לא תמחק אותה
     return L;
   });
   if (gone) await Promise.all([false, true].map((t) => bkt.file(PI.path(w.bizId, pid, id, t)).delete({ ignoreNotFound: true }).catch(() => {})));

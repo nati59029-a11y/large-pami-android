@@ -267,6 +267,8 @@ async function ingest(m, route, biz, now) {
     if (m.media) doc.media = m.media;
     if (m.sub) doc.sub = m.sub;
     if (m.cap) doc.cap = m.cap;
+    if (m.ordX) doc.ordX = m.ordX;
+    if (m.ordN) doc.ordN = m.ordN;
     if (m.ord && m.ord.length) { doc.ord = m.ord; doc.text = (doc.text + ordTx).slice(0, W.TEXT_MAX || 4000); }
     if (m.cut) doc.cut = true;
     if (m.btn) doc.btn = m.btn;

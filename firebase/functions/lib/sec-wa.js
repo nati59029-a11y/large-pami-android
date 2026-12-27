@@ -92,9 +92,11 @@ function parseHook(body) {
           const r = m.interactive.button_reply || m.interactive.list_reply || {};
           x.type = 'text'; x.text = cleanIn(r.title, 200); x.btn = cleanIn(r.id, 60);
         } else if (m.type === 'order' && m.order && Array.isArray(m.order.product_items)) { // סל שנשלח מהקטלוג (27.12.2026): מזהי מוצר וכמות. המחיר שבהודעה לא נלקח – תמיד מהמערכת
-          x.type = 'text'; x.ord = [];
+          x.type = 'text'; x.ord = []; const all = m.order.product_items.length;
           for (const i of m.order.product_items.slice(0, 60)) { const g = /^lp_([A-Za-z0-9_-]{1,96})$/.exec(String((i && i.product_retailer_id) || '')), q = Number(i && i.quantity); if (g && q > 0 && q <= 100000) x.ord.push({ p: g[1], q }); }
-          x.text = cleanIn('הזמנה מהקטלוג (' + x.ord.length + ' מוצרים)' + (m.order.text ? ': ' + m.order.text : ''), TEXT_MAX);
+          if (m.order.text) x.ordN = cleanIn(m.order.text, 200);
+          x.ordX = all - x.ord.length; // פריט שלא מהאפליקציה (נוסף ידנית אצל Meta) או מעבר ל-60 – אומרים ללקוח
+          x.text = cleanIn('הזמנה מהקטלוג (' + all + ' מוצרים' + (x.ordX ? ', מתוכם ' + x.ordX + ' לא זוהו' : '') + ')' + (m.order.text ? ': ' + m.order.text : ''), TEXT_MAX);
         } else {
           x.sub = cleanIn(String(m.type || ''), 20); // תמונה/מסמך/מיקום… – נשמר כ"קובץ"
           // שלב 7: תמונה או מסמך – מזהה הקובץ אצל Meta (ההורדה רק בעיבוד, עם בדיקת גודל), לקליטת חשבוניות

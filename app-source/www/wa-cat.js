@@ -23,7 +23,7 @@ V.wcQ=()=>{if(!mgr())return{t:T,h:'<div class="empty">המסך פתוח למנה
  ${d.bad.length?`<div class="card"><b>מוצרים ש-Meta לא קיבלה</b>${d.bad.map(x=>`<p style="margin:8px 0 0;overflow-wrap:anywhere"><b>${esc(x.n||'מוצר')}</b><br><span class="note" dir="auto">${esc(x.m||'')}</span></p>`).join('')}</div>`:''}
  <div class="card"><b>מוצרים מוסתרים מהקטלוג</b>${d.hide.map(x=>`<div class="li" style="cursor:default"><div class="m"><b style="overflow-wrap:anywhere">${esc(x.n)}</b></div><button type="button" class="btn g s" data-a="wcShow" data-id="${esc(x.id)}"${S.b?' disabled':''}>להחזיר</button></div>`).join('')||'<p class="note" style="margin:6px 0">אין</p>'}<button type="button" class="btn g w" data-a="wcHide" style="margin-top:8px">הסתרת מוצר</button></div>`}};
 ACT.wcRe=()=>{S.e='';S.d=null;rerender()};
-ACT.wcStart=()=>ask('לחבר קטלוג לחשבון הווצאפ של העסק? המוצרים עם התמונות יישלחו ל-Meta. אם לחשבון כבר מחובר קטלוג, המוצרים יתווספו אליו.',()=>{closeDlg();run('start',null,'הקטלוג חובר')},'כן, לחבר');
+ACT.wcStart=()=>ask(S.d&&S.d.vis?'לחשבון הווצאפ כבר מחובר קטלוג שמוצג ללקוחות. המוצרים והמחירים יתווספו אליו, והלקוחות יראו אותם מיד. להמשיך?':'לחבר קטלוג לחשבון הווצאפ של העסק? המוצרים עם התמונות יישלחו ל-Meta. הלקוחות יראו אותם רק אחרי שתבחרו להציג.',()=>{closeDlg();run('start',{seen:!!(S.d&&S.d.vis)},'הקטלוג חובר')},'כן, לחבר');
 ACT.wcSync=()=>run('sync',null,'הקטלוג עודכן');
 ACT.wcView=()=>{if(S.d&&/^https:\/\/wa\.me\/c\/\d+$/.test(S.d.link))openExt(S.d.link)};
 document.addEventListener('change',e=>{const el=e.target,k=el&&el.dataset&&el.dataset.wcs;if(!k||!at())return;const v=el.checked;
