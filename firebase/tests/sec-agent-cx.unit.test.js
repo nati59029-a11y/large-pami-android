@@ -117,6 +117,16 @@ describe('ב׳ – המדריך', () => {
   });
 });
 
+describe('המדריך – הגרלה לדפי משוב (27.12.2026)', () => {
+  for (const q of ['איפה אני עושה הגרלה לדפי משוב באפליקציה?', 'איך מגרילים זוכה', 'הגרלה', 'זוכה השבוע']) {
+    it('getAppHelp מוצא את ההגרלה ראשונה: ' + q, () => {
+      const r = ST.appHelp(q);
+      assert.ok(r.sections && /הגרלה לדפי משוב/.test(r.sections[0].title), JSON.stringify(r).slice(0, 300));
+      assert.match(r.sections[0].text, /"שלוחות הקו" ← "זוכה השבוע"/);
+    });
+  }
+});
+
 describe('ג׳ – מנהל־על ובקשה לתכונה שלא קיימת', () => {
   it('הנוסחים למנהל־על: רישום בתור הבקשות שלו, בלי הפניה למנהל המערכת / לנתי', () => {
     for (const t of [SS.NOEX_SA, SS.NOEX_SENT_SA]) { assert.doesNotMatch(t, /מנהל המערכת|לנתי|למפתח/); }
