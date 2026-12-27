@@ -32,7 +32,7 @@ const SALT = Buffer.from('large-pami/pos-ecode/v1', 'utf8');
 const CODE_RE = /^[0-9]{4}$/;
 const CARD_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const WHO_PFX = 'c_';
-const WEAK = new Set(['0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '1234', '4321', '0123', '9876']);
+// 27.12.2026 (הכרעת בעל העסק): כל 4 ספרות מותרות, גם 1234 / 1111 – כדי שהקוד יהיה זהה לכספית. ההגנה מניחוש: המונים והנעילות למטה.
 const MIN = 60 * 1000;
 const DEV = Object.freeze({ win: 5 * MIN, max: 5, locks: [5 * MIN, 30 * MIN], decay: 24 * 60 * MIN });
 const BIZ = Object.freeze({ win: 30 * MIN, max: 20, locks: [30 * MIN], decay: 0 });
@@ -42,7 +42,6 @@ const fail = (reason, msg) => { const e = new Error(msg || reason); e.reason = r
 
 function checkNew(code) {
   if (typeof code !== 'string' || !CODE_RE.test(code)) throw fail('bad-code', 'הקוד – 4 ספרות בדיוק');
-  if (WEAK.has(code)) throw fail('weak-code', 'הקוד פשוט מדי. בחרו קוד אחר');
   return code;
 }
 // טביעת הקוד בעסק bizId. secret – לבדיקות; בלי – הסוד CARD_ENC_KEY (חסר → no-card-key, לפני כל כתיבה)
@@ -53,7 +52,8 @@ function lookup(bizId, code, secret) {
 }
 
 // כרטיסי העובדים שפורסמו (cfg/main): Map id → שם. הגדרות פגומות / חסרות – ריק
-async function cardsOf(db) {
+// 27.12.2026: גם עובדים שנוספו במסך "עובדים" ועוד לא נקלטו במכשיר המנהל – empnew/{card} = { name, uid?, at, by } (posAuth empAdd). o.pub – רק מה שפורסם
+async function cardsOf(db, o) {
   const m = new Map();
   try {
     const s = await db.doc('cfg/main').get();
@@ -63,6 +63,7 @@ async function cardsOf(db) {
       for (const x of c.subs) if (x && typeof x.id === 'string' && CARD_RE.test(x.id) && !m.has(x.id)) m.set(x.id, String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'עובד');
     }
   } catch (e) { /* הגדרות פגומות – אין כרטיסים */ }
+  if (!(o && o.pub)) for (const d of (await db.collection('empnew').limit(300).get()).docs) if (CARD_RE.test(d.id) && !m.has(d.id) && typeof d.get('name') === 'string') m.set(d.id, d.get('name'));
   return m;
 }
 
@@ -151,4 +152,4 @@ function tokFits(p, o) {
   return 'exp';
 }
 
-module.exports = { KEY, CODE_RE, CARD_RE, WHO_PFX, WEAK, DEV, BIZ, JUST_IN_MS, TOK_MS, TOK_LATE_MS, checkNew, lookup, cardsOf, lockState, afterFail, minTxt, guardTx, tokSign, tokOpen, tokFits };
+module.exports = { KEY, CODE_RE, CARD_RE, WHO_PFX, DEV, BIZ, JUST_IN_MS, TOK_MS, TOK_LATE_MS, checkNew, lookup, cardsOf, lockState, afterFail, minTxt, guardTx, tokSign, tokOpen, tokFits };

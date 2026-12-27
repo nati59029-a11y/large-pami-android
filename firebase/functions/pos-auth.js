@@ -16,6 +16,11 @@
 //                                     gone = יש קוד לכרטיס שכבר לא ברשימה שפורסמה.
 //   op 'ecSet',  { card, code }     → { ok } – קביעה / החלפה. 4 ספרות, ייחודי בעסק (code-taken), כרטיס שלא ב-cfg/main – no-card.
 //   op 'ecDel',  { card }           → { ok } – הסרת הקוד. נרשם ב-poslog (ecode-set / ecode-del).
+//   27.12.2026 (הכרעת בעל העסק): ecList / ecSet / ecDel – כל מנהל בעסק שלו (לא רק מנהל־על). כל 4 ספרות מותרות.
+//   op 'empAdd', { name, code, card? } → { ok, card } – מנהל: עובד חדש עם קוד שעון, יחד. card – מזהה מהמכשיר של המנהל; בלי – השרת יוצר.
+//                                     נשמר ב-empnew/{card} עד שמכשיר המנהל קולט אותו לכרטיסי המשכורות ומפרסם (empPend → empGot).
+//   op 'empLink', { card, uid }     → { ok } – מנהל־על: קישור כרטיס עובד למשתמש באפליקציה (אחרי addStaff).
+//   op 'empPend'                    → { list: [{ id, name, uid }] } · op 'empGot', { ids } → { ok, n } – מנהל. נמחק רק מה שכבר פורסם ב-cfg/main.
 //   16.12.2026 – קופה נעולה ומוכר בקוד (כל מי שבקופה):
 //   op 'seller', { code, dev? }     → { ok, card, name, tok, exp } – העובד (בלי חשבון) מקליד את קוד השעון שלו; tok = אסימון חתום (lib/pos-ecode.js)
 //                                     ש-posSale / posReturn רושמים ממנו ec / ecn. אותם מונים ונעילות כמו השעון בקוד (poseclk/u_, biz).
@@ -44,8 +49,9 @@ const ACTS = ['disc', 'void', 'ret', 'price', 'drawer'];
 async function auth(request) {
   const input = inputObject(request);
   const op = input.op;
-  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel', 'seller', 'owner', 'acList', 'acAdd', 'acPass', 'acDel'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel', 'empAdd', 'empLink', 'empPend', 'empGot', 'seller', 'owner', 'acList', 'acAdd', 'acPass', 'acDel'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
   if (op === 'acList' || op === 'acAdd' || op === 'acPass' || op === 'acDel') return ACCT.acct(request, input);
+  if (/^emp/.test(op)) return emp(request, input);
   if (op === 'ecList' || op === 'ecSet' || op === 'ecDel') return ecode(request, input);
   if (op === 'seller') return seller(request, input);
   if (op === 'owner') return owner(request, input);
@@ -179,13 +185,13 @@ async function approve(request, input) {
 
 // ---------- קוד שעון לכרטיס עובד (מנהל־על בלבד) ----------
 async function ecode(request, input) {
-  const { who, db } = await G.gate(request, {});
-  if (!who.superadmin) throw G.deny('not-superadmin', 'קוד שעון לעובד – רק מנהל־על');
+  const { who, db } = await G.gate(request, { mgr: true });
   const cards = await EC.cardsOf(db);
   if (input.op === 'ecList') {
     const s = await db.collection('posecode').limit(1000).get();
     const has = new Map(s.docs.filter((d) => typeof d.get('k') === 'string').map((d) => [d.id, d]));
-    const out = [...cards].map(([id, name]) => ({ id, name, has: has.has(id), setAt: has.has(id) ? has.get(id).get('setAt') || null : null }));
+    const app = await appOf(db, s);
+    const out = [...cards].map(([id, name]) => ({ id, name, has: has.has(id), setAt: has.has(id) ? has.get(id).get('setAt') || null : null, app: app.has(id) }));
     for (const [id, d] of has) if (!cards.has(id)) out.push({ id, name: d.get('n') || id, has: true, setAt: d.get('setAt') || null, gone: true });
     out.sort((a, b) => String(a.name).localeCompare(String(b.name), 'he'));
     return { ok: true, cards: out };
@@ -208,7 +214,13 @@ async function ecode(request, input) {
   }
   if (!cards.has(card)) throw G.nf('no-card', 'העובד לא נמצא ברשימת העובדים שפורסמה. פרסמו את ההגדרות במכשיר המנהל ונסו שוב');
   try { EC.checkNew(input.code); } catch (e) { throw G.aggErr(e); }
-  const k = EC.lookup(who.bizId, input.code); // לפני הטרנזקציה: סוד חסר → שום דבר לא נכתב
+  await setCode(db, who, card, cards.get(card), input.code, now);
+  return { ok: true };
+}
+// כתיבת הקוד (ויחד איתו, בעובד חדש, הרישום ב-empnew)
+async function setCode(db, who, card, name, code, now, isNew) {
+  const cRef = db.doc('posecode/' + card);
+  const k = EC.lookup(who.bizId, code); // לפני הטרנזקציה: סוד חסר → שום דבר לא נכתב
   await G.runTx(db, async (tx) => {
     const kRef = db.doc('posecodek/' + k);
     const [c, ks] = [await tx.get(cRef), await tx.get(kRef)];
@@ -225,11 +237,59 @@ async function ecode(request, input) {
       if (os.exists && os.get('card') === card) oldRef = os.ref;
     }
     if (oldRef) tx.delete(oldRef);
-    tx.set(cRef, { k, n: cards.get(card), setAt: now, setBy: who.uid });
+    const u = c.exists ? c.get('uid') : null;
+    tx.set(cRef, Object.assign({ k, n: name, setAt: now, setBy: who.uid }, typeof u === 'string' ? { uid: u } : {}));
     tx.set(kRef, { card, at: now });
-    tx.set(db.collection('poslog').doc(), { k: 'ecode-set', card, by: who.uid, at: now });
+    if (isNew) tx.set(db.doc('empnew/' + card), { name, at: now, by: who.uid });
+    tx.set(db.collection('poslog').doc(), Object.assign({ k: 'ecode-set', card, by: who.uid, at: now }, isNew ? { emp: 1 } : {}));
   });
-  return { ok: true };
+}
+// לאילו כרטיסים יש כבר משתמש באפליקציה (posecode.uid, empnew.uid, או הקישורים מהמכשיר של המנהל – paycfg/clock)
+async function appOf(db, codes) {
+  const o = new Set(codes.docs.filter((d) => typeof d.get('uid') === 'string').map((d) => d.id));
+  const [n, c] = await Promise.all([db.collection('empnew').limit(300).get(), db.doc('paycfg/clock').get()]);
+  n.docs.forEach((d) => { if (typeof d.get('uid') === 'string') o.add(d.id); });
+  for (const g of (c.exists && Array.isArray(c.get('g')) ? c.get('g') : [])) {
+    const w = g && Array.isArray(g.w) ? g.w : [];
+    if (w.some((x) => !String(x).startsWith(EC.WHO_PFX))) w.forEach((x) => { if (String(x).startsWith(EC.WHO_PFX)) o.add(String(x).slice(EC.WHO_PFX.length)); });
+  }
+  return o;
+}
+// ---------- עובד חדש עם קוד שעון (27.12.2026) ----------
+async function emp(request, input) {
+  const { who, db } = await G.gate(request, { mgr: true });
+  const now = Date.now(), op = input.op;
+  if (op === 'empPend') return { ok: true, list: (await db.collection('empnew').limit(300).get()).docs.map((d) => ({ id: d.id, name: d.get('name') || '', uid: d.get('uid') || null })) };
+  if (op === 'empGot') {
+    const ids = input.ids;
+    if (!Array.isArray(ids) || ids.length > 300 || !ids.every((x) => typeof x === 'string' && EC.CARD_RE.test(x))) throw G.bad('bad-input', 'רשימה לא תקינה');
+    const pub = await EC.cardsOf(db, { pub: true }), L = ids.filter((x) => pub.has(x));
+    for (const x of L) await db.doc('empnew/' + x).delete();
+    return { ok: true, n: L.length };
+  }
+  const cards = await EC.cardsOf(db);
+  if (op === 'empLink') {
+    if (!who.superadmin) throw G.deny('not-superadmin', 'כניסה לאפליקציה לעובד – רק מנהל־על');
+    const { card, uid } = input;
+    if (typeof card !== 'string' || !EC.CARD_RE.test(card) || typeof uid !== 'string' || !G.UID_RE.test(uid)) throw G.bad('bad-input', 'עובד לא תקין');
+    if (!cards.has(card)) throw G.nf('no-card', 'העובד לא נמצא ברשימת העובדים');
+    if (!(await db.doc('staff/' + uid).get()).exists) throw G.nf('no-user', 'המשתמש לא נמצא בעסק');
+    await db.doc('posecode/' + card).set({ uid, n: cards.get(card) }, { merge: true });
+    await db.doc('empnew/' + card).set({ name: cards.get(card), uid, at: now, by: who.uid }, { merge: true });
+    return { ok: true };
+  }
+  const name = G.str(input.name, 60);
+  if (!name) throw G.bad('bad-name', 'כתבו את שם העובד (עד 60 תווים)');
+  try { EC.checkNew(input.code); } catch (e) { throw G.aggErr(e); }
+  let card = input.card;
+  if (card === undefined) {
+    const nk = (v) => String(v).replace(/["'`׳״]/g, '').replace(/\s+/g, ' ').trim();
+    if ([...cards.values()].some((n) => nk(n) === nk(name))) throw G.pre('name-taken', 'כבר יש עובד בשם הזה. את הקוד שלו קובעים ב"קודי שעון לעובדים"');
+    card = 'n' + require('node:crypto').randomBytes(9).toString('hex');
+  }
+  if (typeof card !== 'string' || !EC.CARD_RE.test(card)) throw G.bad('bad-input', 'כרטיס עובד לא תקין');
+  await setCode(db, who, card, name, input.code, now, !cards.has(card));
+  return { ok: true, card };
 }
 
 // ---------- מוכר בקוד (16.12.2026): עובד בלי חשבון מוכר בקופה ----------

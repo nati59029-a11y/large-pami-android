@@ -113,9 +113,10 @@ describe('קוד שעון – לוגיקה טהורה (lib/pos-ecode.js)', () =>
 describe('קוד שעון – קביעה (posAuth ecList / ecSet / ecDel)', () => {
   beforeEach(seed);
 
-  it('רק מנהל־על: מנהל העסק (גם בעלים), אחראי וקופאי – not-superadmin', async () => {
-    for (const u of [MGR, LEAD, CASH]) {
-      for (const d of [{ op: 'ecList' }, { op: 'ecSet', card: 'e1', code: '2580' }, { op: 'ecDel', card: 'e1' }]) assert.equal(R(await auth(u, d)), 'not-superadmin', u + ' ' + d.op);
+  it('27.12.2026: כל מנהל בעסק; אחראי וקופאי – not-manager', async () => {
+    assert.equal(R(await auth(MGR, { op: 'ecList' })), 'ok'); assert.equal(R(await auth(MGR, { op: 'ecSet', card: 'e2', code: '1111' })), 'ok'); assert.equal(R(await auth(MGR, { op: 'ecDel', card: 'e2' })), 'ok');
+    for (const u of [LEAD, CASH]) {
+      for (const d of [{ op: 'ecList' }, { op: 'ecSet', card: 'e1', code: '2580' }, { op: 'ecDel', card: 'e1' }]) assert.equal(R(await auth(u, d)), 'not-manager', u + ' ' + d.op);
     }
     assert.equal(R(await auth(FMGR, { op: 'ecList' })), 'feature-off');
     assert.equal(R(await sa({ op: 'ecSet', card: 'e1', code: '2580' })), 'ok');
@@ -156,7 +157,7 @@ describe('קוד שעון – קביעה (posAuth ecList / ecSet / ecDel)', () =
     assert.equal(R(await sa({ op: 'ecSet', card: 'zz9', code: '2580' })), 'no-card');
     assert.equal(R(await sa({ op: 'ecSet', card: 's1', code: '2580' })), 'no-card', 'כרטיס ספק – לא עובד');
     assert.equal(R(await sa({ op: 'ecSet', card: 'e1', code: '25801' })), 'bad-code');
-    assert.equal(R(await sa({ op: 'ecSet', card: 'e1', code: '1234' })), 'weak-code');
+    assert.equal(R(await sa({ op: 'ecSet', card: 'e1', code: '123' })), 'bad-code');
     assert.equal(R(await sa({ op: 'ecSet', card: 'bad/id', code: '2580' })), 'bad-input');
     assert.equal((await all('posecode')).length + (await all('posecodek')).length, 0);
     // cfg/main בלי קטגוריית עובדים – אין כרטיסים
@@ -185,7 +186,7 @@ describe('שעון בקוד בלבד (posClock op code)', () => {
     assert.equal(c.r.act, 'in'); assert.notEqual(c.r.id, a.r.id);
     const y = await code(CASH, '3691');
     assert.equal(y.r.name, 'יוסי');
-    assert.equal(R(await code(NOPOS, '2580')), 'not-pos');
+    assert.equal(R(await code(NOPOS, '2580')), 'just-in'); // 27.12.2026: כל עובד פעיל, גם בלי הרשאת קופה
     assert.equal(R(await code(FMGR, '2580')), 'feature-off');
     assert.equal(R(await clk(CASH, { op: 'code', code: '25' })), 'bad-code');
     assert.equal(R(await clk(CASH, { op: 'code' })), 'bad-code');
