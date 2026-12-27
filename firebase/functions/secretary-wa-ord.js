@@ -68,7 +68,7 @@ async function optsOf(db, L, c, ctx) {
   return L.map((o, i) => {
     if (!P[i].exists || P[i].get('on') === false) return null;
     const p = Object.assign({}, P[i].data(), { id: o.id }, WS[i] && WS[i].exists ? { wp: WS[i].get('wp') } : {}), pr = SO.priceOf(p, ctx.ws ? { wholesale: true } : null, br);
-    return pr > 0 && !SO.isOut(p, sb) ? Object.assign({}, o, { pr }) : null;
+    return pr > 0 && !SO.isOut(p, sb) ? Object.assign({}, o, { pr: pr / 100 }) : null; // priceOf באגורות
   }).filter(Boolean);
 }
 // רבים ← יחיד, רק כשהחיפוש הרגיל לא מצא כלום

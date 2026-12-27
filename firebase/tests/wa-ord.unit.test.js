@@ -306,7 +306,7 @@ test('בדיקה 3: פעולת עובד בזמן ההמתנה – ההודעה �
 const CUPS = ['כוס קרטון קטנה', 'כוס קרטון גדולה', 'כוס פלסטיק שקופה 200', 'כוס פלסטיק לבנה 180', 'כוס יין חד פעמית', 'כוס זכוכית', 'כוס קידוש', 'כוס בירה', 'כוס שמפניה', 'כוס עם שם ארוך מאוד שלא נכנס לשורה'];
 test('"כוסות" ויש הרבה סוגים: רשימה עם מחיר ו"עוד סוגים", צמצום בכתיבה, בלי ניחוש ובלי סוגים שאזלו', () => world({}, async (E) => {
   let r = await E.say('20 כוסות', Object.assign(add(['כוסות', 20]), { name: 'דוד' })); let R = r.m.wi.list.rows;
-  assert.equal(R.length, 10); assert.match(r.m.text, /1–7 מתוך 12/); assert.match(R[0].d, /₪/); assert.equal((await E.card()).cart.items[0].pid, undefined);
+  assert.equal(R.length, 10); assert.match(r.m.text, /1–7 מתוך 12/); assert.ok(R.slice(0, 7).every((x) => { const v = +/₪([\d.,]+)/.exec(x.d)[1].replace(',', ''); return v >= 10 && v <= 20; }), 'מחיר בשקלים'); assert.equal((await E.card()).cart.items[0].pid, undefined);
   const seen = R.slice(0, 7).map((x) => x.id); r = await E.tap('עוד סוגים'); R = r.m.wi.list.rows; assert.match(r.m.text, /8–12 מתוך 12/); assert.equal(new Set(seen.concat(R.slice(0, 5).map((x) => x.id))).size, 12);
   r = await E.tap('לתחילת'); assert.match(r.m.text, /1–7/);
   r = await E.say('פלסטיק', { intent: 'other' }); assert.deepEqual(r.m.wi.list.rows.slice(0, 2).map((x) => x.t).sort(), ['כוס פלסטיק לבנה 180', 'כוס פלסטיק שקופה 200']); assert.match(r.m.text, /לאיזה מוצר/);
