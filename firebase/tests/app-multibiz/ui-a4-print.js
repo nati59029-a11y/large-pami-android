@@ -83,7 +83,7 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   let z = await noSt(''); check('0 בלי תחנה: הסבר, וסגירה לא פותחת את חלון הטלפון', /עוד לא מחוברת/.test(z[0]) && z[1] === true, z); await shot(ph, 'a4-0-none.png');
   z = await noSt('o'); check('0 בלי תחנה: "דרך המכשיר" – רק בבחירה', z[1] === false);
   check('0 הדפסה אוטומטית (copies) – בלי שאלה', await ph.evaluate(() => A4P.go({ name: 'x', copies: 1, pdf: async () => new Uint8Array(1) })) === false);
-  await ph.context().setOffline(true); z = await noSt(''); await ph.context().setOffline(false); check('0 בלי אינטרנט – הסבר', /אין חיבור/.test(z[0]) && z[1] === true, z);
+  const off = (r) => r.abort(); await ph.route(/a4s\/main/, off); await ph.context().setOffline(true); z = await noSt(''); await ph.context().setOffline(false); await ph.unroute(/a4s\/main/, off); check('0 בלי אינטרנט – הסבר', /אין חיבור/.test(z[0]) && z[1] === true, z);
   check('0 אין אריח לעובד בלי תחנה', await ph.evaluate(() => a4Tile() === ''));
   // התחנה: הגדרה במסך
   const S = await H.newPage(browser, www, cfg, [], 'a4-pc'), st = S.page; await run(st); await routes(st, 'S'); await st.setViewportSize({ width: 1200, height: 900 }); await H.login(st, 'm@x.co'); await blank(st);
@@ -91,6 +91,11 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   check('1 בדיקת מדפסות: סמסונג נבחרת לבד', /Samsung/.test(await st.evaluate(() => (document.querySelector('select[name=name]') || {}).value || '')));
   await st.evaluate(() => { const f = document.querySelector('form[data-f=a4Cfg]'); f.querySelector('[name=on]').checked = true; FRM.a4Cfg(f); });
   check('1 התחנה פעילה עם סמסונג', await until(() => B.st && B.st.on === true && B.st.hp === true && /Samsung/.test(B.st.pr), 30000), B.st); await H.settle(st, 800); await shot(st, 'a4-1-pc.png');
+  // 27.12.2026: "אין חיבור" שגוי של הטלפון, או קריאה אחת שנכשלה – עדיין מגיעים למדפסת החנות (חלון עותקים, לא חלון הטלפון)
+  await ph.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })); let cut = 1;
+  const flaky = (r) => (cut-- > 0 ? r.abort() : r.fallback()); await ph.route(/a4s\/main/, flaky);
+  const fl = ph.evaluate(() => A4P.go({ name: 'x', pdf: async () => new Uint8Array(1) })); let got = ''; try { await cop(ph, { b: 'a4Nx' }); got = 'copies'; } catch (e) { got = await txt(ph, '#a4N'); await ph.evaluate(() => ACT.a4Ask({ dataset: { v: '' } })); } await fl;
+  await ph.unroute(/a4s\/main/, flaky); await ph.evaluate(() => { delete navigator.onLine; }); check('1 חיבור מקוטע – מנסה שוב ומגיע למדפסת החנות', got === 'copies' && cut < 1, [got, cut]);
   // הטאבלט: קבצים
   // xlsx.full.min.js מועתק ל-www רק בבנייה (prepare.js) – בבדיקה נטען מ-node_modules
   if (await ph.evaluate(() => typeof XLSX === 'undefined')) await ph.addScriptTag({ path: require.resolve('xlsx/dist/xlsx.full.min.js', { paths: [path.join(__dirname, '../..')] }) });

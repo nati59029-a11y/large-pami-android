@@ -214,7 +214,10 @@ async function many(u8,o,n){const k=Math.ceil(n/20);for(let i=0;i<k;i++)await se
 /* הכניסה מכל כפתורי ההדפסה: o = {name, pdf: async()=>Uint8Array | base64, other: async()=> ההדפסה הרגילה}.
    copies – הדפסה בלי לשאול (למשל אוטומטית בסוף מכירה בקופה).
    true – טופל (נשלח / המשתמש ביטל). false – המשתמש בחר להדפיס דרך המכשיר (ובהדפסה אוטומטית, copies – גם כשאין תחנה או אינטרנט, בלי לשאול) */
-async function go(o){if(!inBiz())return false;const no=async w=>+o.copies||(await askNo(w))==='o'?false:true;if(navigator.onLine===false)return no('off');const v=await stn(true);if(!v||v.on!==true)return no(SE||'none');
+async function go(o){if(!inBiz())return false;const no=async w=>+o.copies||(await askNo(w))==='o'?false:true;let v=await stn(true);
+ // 27.12.2026: navigator.onLine לא אמין בטלפון (VPN, מעבר בין רשתות) – קובעת רק הבדיקה עצמה; תקלה רגעית – עוד שני ניסיונות
+ for(let i=0;i<2&&SE==='net'&&!(v&&v.on===true);i++){await sleep(1200);v=await stn(true)}
+ if(!v||v.on!==true)return no(SE==='net'&&navigator.onLine===false?'off':SE||'none');
  let n=+o.copies||0;if(!n){const r=await askN(o.name,!!o.other);if(!r)return true;if(r.o)return false;n=r.n}
  if(!stnLive(v)){const a=await ask(v,true);if(a==='o')return false;if(a!=='q')return true}
  let d=await o.pdf();if(typeof d==='string')d=Uint8Array.from(atob(d),c=>c.charCodeAt(0));else d=new Uint8Array(d);
