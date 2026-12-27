@@ -75,6 +75,10 @@ const SG = () => require('./secretary-google')._core; // עצלן – secretary-
 const EK = require('./lib/edb-kn'); // שלב ד' חלק ב': למידה ומענה מתוך הידע (טהור)
 const KN = () => require('./lib/sec-agent-kn');
 const KL = () => require('./lib/sec-agent-kn-learn'); // עצלן – knOf (הדגל kn), namesOf (שמות העסק לסינון)
+const EW = () => require('./edb-wa'); // 27.12.2026: דף אכיל בווצאפ – אותה זרימה, box 'wa'
+const WA_SEC = () => [WAT, require('./lib/wa-tok').WA_TOK_KEY], WAT = require('firebase-functions/params').defineSecret('WA_ACCESS_TOKEN'); // שליחה בווצאפ
+const boxC = async (db, box) => (box === 'wa' ? { c: EW().client(db) } : SG().access(db, (T.scope() || {}).bizId, 'mail', box));
+const inRef = (db, id) => db.doc((String(id)[0] === 'w' ? 'edbwa/' : 'sec_in/') + id);
 let SHARP = null;
 const sharp = () => SHARP || (SHARP = require('sharp')); // עצלן – רק כשיש תמונה לעבד
 // הקטנת תמונה (גם סיבוב לפי EXIF): צד ארוך עד px, JPEG. מחזיר { buf, w, h } או null (לא תמונה / נכשל)
@@ -88,7 +92,7 @@ async function shrink(buf, px, q) {
 }
 
 const KEEP_DAYS = 14, DAY_MAX = 50, RATE = { hour: 30, day: 100 }, LEASE = 5 * 60000, REQ_AGE = 10 * 60000, TRIES = 3;
-const ID_RE = /^g[0-9a-f]{40}$/;
+const ID_RE = /^[gw][0-9a-f]{40}$/;
 const midOf = (id) => 'm' + String(id).slice(1, 33);
 // 9.12.2026: עד 20 קבצים לפריט (0–19), ואישורי תשלום p0–p9 (edbm.pay – לא להדפסה)
 const PATH_RE = /^(?:b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/(?:[0-9]|1[0-9]|p[0-9])$/;
@@ -277,7 +281,11 @@ async function thrFiles(db, mref, d, x, c, p, txt, same, o, now) {
 async function work(bizId, id, o) {
   const biz = await T.loadBiz(bizId);
   if (!biz || biz.status !== 'active' || !biz.features || biz.features.secretary !== true) return { skip: 'biz' };
-  return T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => workIn(id, o || {}));
+  return T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, async () => {
+    const r = await workIn(id, o || {});
+    if (String(id)[0] === 'w' && !(o && o.k === 'r') && r && r.edb && !['ok', 'dup'].includes(r.edb)) await EW().fail(T.tdb(), id, r.edb).catch((e) => logger.warn('edb-mail: wa fail notice', { reason: why(e) }));
+    return r;
+  });
 }
 // מכסה יומית לעסק (sec_cfg/mail_use.edbm) – הגנה מהצפה (ספאם עם תמונות)
 async function dayTake(db, now) {
@@ -309,7 +317,7 @@ async function classify(db, subj, txt, files, o) {
 async function workIn(id, o) {
   if (o && o.k === 'r') return replyIn(id, o); // 30.11 סבב 2: תשובת הלקוחה בשרשור
   const db = T.tdb(), now = o.now || Date.now(), sc = T.scope() || {};
-  const ref = db.doc('sec_in/' + id);
+  const ref = inRef(db, id);
   const x = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) return null;
@@ -329,7 +337,7 @@ async function workIn(id, o) {
     const mid = midOf(id), mref = db.doc('edbm/' + mid);
     if ((await mref.get()).exists) return fin('dup');
     if (typeof x.box !== 'string' || typeof x.gid !== 'string') return wfin('bad', 'err');
-    const { c } = await SG().access(db, sc.bizId, 'mail', x.box);
+    const { c } = await boxC(db, x.box);
     let p = null;
     try { p = G.parseMsg(await c.full(x.gid)); } catch (e) { if (gone404(e)) return wfin('gone', 'gone'); p = null; } // מייל גדול מדי לשליפה מלאה – המבנה בלבד והמלל שנשמר
     let att = p && p.att.length ? p.att.concat(p.xatt || []) : null;
@@ -400,6 +408,7 @@ async function workIn(id, o) {
     const doc = { from: G.addrOf(x.from) || '', subj, txt, at: now, files: out, st: 'new', ua: x.auth !== true, ai: unchecked ? 'no' : 'ok', gone: false,
       thr: typeof x.thr === 'string' ? x.thr.slice(0, 64) : '', gm: typeof x.mid === 'string' ? x.mid.slice(0, 300) : '', box: x.box }; // 30.11 סבב 2: לתשובה בשרשור
     const h0 = EM.hxItem('c', (subj ? 'נושא: ' + subj + '\n' : '') + txt + '\n[' + files.length + ' קבצים מצורפים]', now); // 9.12.2026: היסטוריית השיחה – המייל המקורי
+    if (x.box === 'wa') Object.assign(doc, { wa: x.wa, pn: x.pnid || '' });
     if (h0) doc.hx = [h0];
     if (typeof x.name === 'string' && x.name.trim()) doc.nm = x.name.trim().slice(0, 100); // שלב ד' חלק ב': שם השולח – רק לסינון הידע (שם הלקוחה לא נשמר בידע)
     // ההוראות מהמלל (טיוטה מוכנה במסך ההדפסה). אינדקס הקובץ במודל → אינדקס הקובץ השמור. לא קריא / נכשל – none
@@ -422,6 +431,7 @@ async function workIn(id, o) {
     } else if (x.auth === true && doc.from && x.st !== 'sus' && !BOT_HW.includes(x.hw)) { // לא למענה אוטומטי / דיוור / noreply (מניעת לולאה)
       try { auto = doc.plan.st === 'ask' ? await askSend(db, mref, o) : doc.plan.st === 'ok' ? await autoPv(db, mref, keep.map((f) => f.buf), o) : ''; } catch (e) { auto = 'err'; logger.warn('edb-mail: auto send failed', { reason: why(e) }); }
     }
+    if (x.box === 'wa' && /(^|,)(err|manual|(pv|ask|ack|draft)-(?!print|tk))/.test(auto)) await todo(db, mref, 'go', now, { txt: 'הטיוטה לא נשלחה ללקוח בווצאפ (' + auto.slice(0, 60) + ')', nomail: true }).catch(() => {});
     return fin('ok', Object.assign({ mid, n: out.length }, auto ? { auto } : {}));
   } catch (e) {
     logger.warn('edb-mail: work failed', { reason: why(e) });
@@ -631,7 +641,7 @@ async function thrHx(db, c, d, x) {
   try {
     const thr = (d && d.thr) || (x && x.thr) || '', box = (d && d.box) || (x && x.box) || '';
     if (!thr || typeof box !== 'string' || !box) return keep;
-    const gc = (c && x && x.box === box ? c : null) || (await SG().access(db, (T.scope() || {}).bizId, 'mail', box)).c;
+    const gc = (c && x && x.box === box ? c : null) || (await boxC(db, box)).c;
     if (!gc || typeof gc.threadText !== 'function') return keep;
     const bx = SG().mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[box] || {};
     const t = await gc.threadText(thr);
@@ -648,15 +658,20 @@ const pvName = (m) => ('ממתין לאישור – ' + (m.subj || m.from || 'ד
 const firstMsg = (m) => !!m && !EM.hxOf(m.hx).some((h) => h.w === 'b') && !(m.ack && m.ack.st === 'sent') && !(m.ask && m.ask.st === 'sent') && !(m.pv && Number(m.pv.n) >= 1) && !m.hk;
 async function thrSend(db, m, text, att, auto, now, ref, go) {
   const SGc = SG();
-  const bx = SGc.mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[m.box];
-  if (!bx || bx.st !== 'ok') return { no: 'box' };
+  const isW = m.box === 'wa', bx = isW ? null : SGc.mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[m.box];
+  if (!isW && (!bx || bx.st !== 'ok')) return { no: 'box' };
   const to = G.addrOf(m.from);
   if (!to || !m.thr) return { no: 'to' };
   if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return { no: 'stop' }; // גם בלחיצה של העובדת (תיקון בודק סבב 2 – כמו בתוכנית)
   const q = go && go.q && go.q.pre && !go.q.used ? go.q : null; // 11.12.2026 (בעל העסק): בלוק התשובות לשאלות – בראש ההודעה הראשונה שנשלחת, פעם אחת
-  if (go && go.cfg) text = EM.mailText(text, go.cfg, firstMsg(m), q ? q.pre : ''); // 11.12.2026: נוסחים – הפתיח רק בהודעה הראשונה בשיחה
+  if (go && go.cfg) text = EM.mailText(text, go.cfg, !isW && firstMsg(m), q ? q.pre : ''); // 11.12.2026: נוסחים – הפתיח רק בהודעה הראשונה בשיחה
   else if (q) text = q.pre + '\n\n' + text;
   if (auto && ref) { const g = await gGate(db, ref, now, go); if (g) return { no: g }; } // תיקון בודק: המונים עולים רק אחרי "עצור הכל" ובדיקת התיבה
+  if (isW) {
+    const r = await EW().send(db, m, text, att, EM.sigOf((go && go.cfg) || await gCfg(db)), ref);
+    if (r.sent) { if (q) q.used = true; await hxAdd(db, ref, 'b', text, now); }
+    return r;
+  }
   if (!(await SGc.outTake(db, now))) return { no: 'out' };
   // Message-ID ידוע (שלנו), ואם Gmail החליף אותו – זה ש-Gmail שמר (קריאה אחת). כך תשובת הלקוחה מקושרת לשליחה המסוימת (In-Reply-To)
   const dom = (/@([A-Za-z0-9.-]{3,100})$/.exec(bx.addr || '') || [])[1] || 'mail.invalid';
@@ -811,6 +826,7 @@ const cliAuto = (c, a) => !!c && c.auto === true && !EM.botAddr(a);
 const bizRef = (db) => db.doc('edbc/_auto');
 async function bizAuto(db) { const d = await bizRef(db).get(); return d.exists ? d.data() : {}; }
 async function autoFor(db, a, c0) {
+  if (EW().isWa(a)) return true; // ווצאפ: הטיוטה תמיד נשלחת לבד, וההדפסה – רק אחרי אישור הלקוח
   if (EM.botAddr(a)) return false;
   if ((await bizAuto(db)).on === true) return true;
   return cliAuto(c0 !== undefined ? c0 : await cliGet(db, a), a);
@@ -826,7 +842,7 @@ async function cliSent(db, a, by, now) {
     return Object.assign({}, v, up);
   });
 }
-const askAuto = (c, a) => !!c && c.auto !== true && c.dec !== true && !EM.botAddr(a); // לשאול "לבד בפעם הבאה?" – רק עד שהתקבלה תשובה
+const askAuto = (c, a) => !EW().isWa(a) && !!c && c.auto !== true && c.dec !== true && !EM.botAddr(a); // לשאול "לבד בפעם הבאה?" – רק עד שהתקבלה תשובה
 // הגבלת קצב לכל משתמש (שליחה ללקוח מהאפליקציה): עד USER_HOUR בשעה ו-USER_DAY ביום; לכתובת בלי רשומת edbc (fresh) – עד USER_NEW_DAY ביום.
 // sec_cfg/edbc_use { u: { <uid>: { h (מספר השעה), n, d (יום), dn, nn (חדשות) } } } – שרת בלבד. מחזיר '' (מותר) או 'rate' / 'day' / 'new'
 async function userTake(db, uid, now, fresh) {
@@ -1122,10 +1138,11 @@ async function gitiIn(db, mref, doc, x, bufs, t, cfg, o, now) {
   // 9.12.2026 (החלטת בעל העסק): מייל אחד בלבד. כשנשלחת מיד הודעה נוספת ("להדפיס?", פרטים חסרים, תצוגה לאישור) – בלי "קיבלנו" נפרד,
   //   ו-ack מסומן כנשלח (m – באיזו הודעה). אחרת (הדפסה ישירה / טיוטה שממתינה לעובד / "לטיפול") – "קיבלנו" כמו קודם. התשובות – בראש אותה הודעה
   const out = [], oq = Object.assign({}, o, { q: Q });
-  const ack = async () => { out.push(await ackSend(db, mref, cfg, false, now, Q)); };
+  const isW = doc.box === 'wa', ack = async () => { if (isW) return merged('wa'); out.push(await ackSend(db, mref, cfg, false, now, Q)); };
   const merged = async (k) => { await claim(db, mref, 'ack', (a) => !a, { st: 'sent', at: now, m: k }).catch(() => null); };
   const tds = async () => { for (const w of Q.td) out.push(await todo(db, mref, w, now, { txt: t.txt, nomail: true })); };
-  const st = doc.plan.st, pl = st === 'none' ? EM.plainOf(t.subj, t.txt, t.names, x.name) : '';
+  const st = doc.plan.st, pl0 = st === 'none' ? EM.plainOf(t.subj, t.txt, t.names, x.name) : '';
+  const pl = isW ? '' : pl0; // ווצאפ: תמיד טיוטה לאישור, בלי הדפסה ישירה
   if (pl === 'print') { await ack(); await tds(); out.push(await directGo(db, mref, bufs, o, now, 'auto', cfg)); if (Q.pre && !Q.used) out.push(await qaSend(db, mref, cfg, Q, now)); return out.join(','); }
   let a = '', fp = null;
   if (pl === 'empty' && doc.files.every((f) => f.type === 'application/pdf' || (f.w > 0 && f.h > 0))) { a = await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg, '', doc.files.reduce((n, f) => n + (f.type === 'application/pdf' ? Math.max(1, Number(f.pg) || 0) : 1), 0)), Q); if (a === 'ask-print') await merged('ask'); }
@@ -1379,7 +1396,7 @@ async function thrOf(db, thr) {
   return d ? d.id : '';
 }
 async function replyQ(db, id, now) {
-  await db.doc('sec_in/' + id).update({ edb: 'rq', edbAt: now, edbN: 0 });
+  await inRef(db, id).update({ edb: 'rq', edbAt: now, edbN: 0 });
   await enqueue(id, now, 0, 'r');
 }
 async function askAi(db, d, txt, o, sys) {
@@ -1796,7 +1813,7 @@ async function fixGo(db, mref, d, x, t, o) {
   if (!spec) return humOut(db, mref, m, cur, 'job', t, now);
   // הקבצים שהלקוחה צירפה (תמונות בלבד) – רק השמות למודל; ההורדה – רק כשהמודל משתמש בקובץ
   let c = null, atts = [];
-  try { c = (await SG().access(db, (T.scope() || {}).bizId, 'mail', x.box)).c; const p = G.parseMsg(await c.full(x.gid)); atts = EM.pickAtts(p.att, true).filter((a) => a.mime !== 'application/pdf').slice(0, J.C.CG_MAX); } catch (e) { atts = []; } // 11.12.2026: עד 8 (קולאז'; היה 4)
+  try { c = (await boxC(db, x.box)).c; const p = G.parseMsg(await c.full(x.gid)); atts = EM.pickAtts(p.att, true).filter((a) => a.mime !== 'application/pdf').slice(0, J.C.CG_MAX); } catch (e) { atts = []; } // 11.12.2026: עד 8 (קולאז'; היה 4)
   let r = null, cost = 0, ptxt = '';
   if (!orig) try {
     let th = null;
@@ -1896,7 +1913,7 @@ async function fixGo(db, mref, d, x, t, o) {
   return 'fixed';
 }
 async function replyIn(id, o) {
-  const db = T.tdb(), now = o.now || Date.now(), ref = db.doc('sec_in/' + id);
+  const db = T.tdb(), now = o.now || Date.now(), ref = inRef(db, id);
   const x = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) return null;
@@ -1916,7 +1933,7 @@ async function replyIn(id, o) {
     const flg = Array.isArray(x.flags) ? x.flags : [], big = flg.includes('big');
     let text = x.text || '', p = null, c = null;
     if ((big || flg.includes('file')) && typeof x.box === 'string' && typeof x.gid === 'string') {
-      try { c = (await SG().access(db, (T.scope() || {}).bizId, 'mail', x.box)).c; p = G.parseMsg(await c.full(x.gid)); if (p && big && p.text) text = p.text; } catch (e) { if (!gone404(e)) logger.warn('edb-mail: reply full failed', { reason: why(e) }); p = null; }
+      try { c = (await boxC(db, x.box)).c; p = G.parseMsg(await c.full(x.gid)); if (p && big && p.text) text = p.text; } catch (e) { if (!gone404(e)) logger.warn('edb-mail: reply full failed', { reason: why(e) }); p = null; }
     }
     const d = ms.data(), full = EM.cleanText(text, x.subj), txt = full.slice(0, 300), long = full.length > EM.REPLY_MAX || flg.includes('cut') || (big && !(p && p.text));
     const bot = x.st === 'sus' || BOT_HW.includes(x.hw);
@@ -1957,14 +1974,14 @@ async function replyIn(id, o) {
 //   op 'auto' { to, on } – on true: "לשלוח לבד בפעם הבאה" (רק מי ששלח ללקוח הזה ב-15 הדקות האחרונות, וכתובת של אדם); on false: מנהל – תמיד (ביטול "לבד");
 //   עובד – רק תשובה "לא" לשאלה (אותם תנאים, והלקוח לא "לבד"). send / mail: הגבלת קצב לכל משתמש (USER_HOUR בשעה) + מכסת היוצאים היומית של העסק.
 //   send / mail מחזירים גם auto (הלקוח "לבד") ו-ask (לשאול "לבד בפעם הבאה?")
-const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'תיבת המייל של העסק לא מחוברת', to: 'אין כתובת של הלקוחה במייל המקורי', out: 'הגעתם למכסת המיילים היוצאים להיום', gmail: 'השליחה נכשלה (Gmail). נסו שוב.', render: 'הכנת התצוגה נכשלה', 'bad-alb': 'דפי הטיוטה לא נמצאו', busy: 'הטיוטה כבר נשלחה או נשלחת עכשיו', rate: 'יותר מדי שליחות בשעה האחרונה. נסו שוב מאוחר יותר.', day: 'הגעת למכסת השליחות ללקוחות להיום.', new: 'הגעת למכסת השליחות לכתובות חדשות להיום.' };
+const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'תיבת המייל של העסק לא מחוברת', to: 'אין כתובת של הלקוחה במייל המקורי', out: 'הגעתם למכסת המיילים היוצאים להיום', gmail: 'השליחה נכשלה (Gmail). נסו שוב.', wa: 'השליחה לווצאפ נכשלה. נסו שוב.', window: 'עברו 24 שעות מההודעה האחרונה של הלקוח בווצאפ. אפשר להתקשר אליו.', render: 'הכנת התצוגה נכשלה', 'bad-alb': 'דפי הטיוטה לא נמצאו', busy: 'הטיוטה כבר נשלחה או נשלחת עכשיו', rate: 'יותר מדי שליחות בשעה האחרונה. נסו שוב מאוחר יותר.', day: 'הגעת למכסת השליחות ללקוחות להיום.', new: 'הגעת למכסת השליחות לכתובות חדשות להיום.' };
 // שלב ג': op 'dsend' { mid } – "שלח" לטיוטה שהשרת הכין (draft) או לתיקון שממתין לאישור (fixd): הדפים שכבר באלבום נשלחים כמו שהם, והגרסה (drv) נהיית הגרסה שנשלחה.
 //   op 'back' { mid, rv } – מנהל: "חזרה לגרסה ושליחה" – המפרט של rev/{rv} מצויר מחדש ונשלח כגרסה חדשה (היומן לא נמחק). op 'auto' { biz: true, on, to? } – הסימון של העסק
 //   "שליחה לבד ללקוחות": הדלקה – מנהל, או עובד מיד אחרי ששלח ללקוח (to); כיבוי – מנהל בלבד (עובד – רק תשובה "לא" לשאלה, כשהסימון כבוי). נרשם ביומן מי ומתי.
 //   send / mail – job { id, spec } (שלב ג', אופציונלי): מפרט העבודה + התמונות שהועלו (jobIn). מחזירים גם bask – לשאול "לשלוח לבד לכל הלקוחות מעכשיו?"
 //   (החלטה 7) – רק כל עוד הסימון כבוי ולא נענה. מנהל-על שאינו מנהל / עובד בעסק – לא שולח ללקוחות של העסק (not-member)
 const isMember = (who) => !!((who.admin && who.admin.exists) || (who.staff && who.staff.exists && who.staff.get('active') === true));
-async function bAsk(db, a) { const b = await bizAuto(db); return b.on !== true && b.dec !== true && !EM.botAddr(a); }
+async function bAsk(db, a) { const b = await bizAuto(db); return !EW().isWa(a) && b.on !== true && b.dec !== true && !EM.botAddr(a); }
 async function pvOp(request, o0) {
   const tst = process.env.FUNCTIONS_EMULATOR === 'true' && o0 && typeof o0.ai === 'function' ? { ai: o0.ai } : {}; // בבדיקות בלבד: מודל מדומה (בדיקת הפרטיות)
   const input = R.inputObject(request);
@@ -2342,7 +2359,7 @@ const pvCall = T.scoped(async (request, o) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-exports.secEdbmPv = onCall({ secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET], timeoutSeconds: 120, memory: '1GiB' }, pvCall);
+exports.secEdbmPv = onCall({ secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, ...WA_SEC()], timeoutSeconds: 120, memory: '1GiB' }, pvCall);
 
 // ---------- ניקוי וחזרה לתור (מתוך הריצה המתוזמנת של המזכירה, כל 15 דקות, לכל עסק עם מזכירה) ----------
 async function delFiles(bucket, files) {
@@ -2413,8 +2430,10 @@ async function clean(db, now, o) {
     } catch (e) { logger.warn('edb-mail: clean printed failed', { reason: why(e) }); }
   }
   // מייל שנתקע בתור (הטריגר לא רץ / נפל באמצע) – חוזר לתור, עד TRIES פעמים
-  const st = await db.collection('sec_in').where('edb', 'in', ['q', 'work', 'rq', 'rwork']).limit(50).get();
-  for (const d of st.docs) {
+  const ew = await db.collection('edbwa').where('t', '<', now - EW().KEEP).limit(200).get().catch(() => ({ docs: [] })); // הודעות דף אכיל מווצאפ – נמחקות אחרי 14 יום
+  for (const d of ew.docs) await d.ref.delete().catch(() => {});
+  const QS = ['q', 'work', 'rq', 'rwork'], st = await db.collection('sec_in').where('edb', 'in', QS).limit(50).get(), sw = await db.collection('edbwa').where('edb', 'in', QS).limit(50).get();
+  for (const d of st.docs.concat(sw.docs)) {
     const v = d.data(), age = now - (Number(v.edbAt) || 0), r = v.edb === 'rq' || v.edb === 'rwork';
     if (age < (v.edb === 'work' || v.edb === 'rwork' ? LEASE : REQ_AGE)) continue;
     const n = (Number(v.edbN) || 0) + 1;
@@ -2427,7 +2446,7 @@ async function clean(db, now, o) {
 }
 
 // 30.11 סבב 2: 1GiB ו-300 שניות – ציור דפי הטיוטה בשרת (A4 ב-600 DPI) ושליחה ללקוחה
-exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 300, memory: '1GiB', maxInstances: 2, secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, AI.GEMINI_API_KEY] }, async (ev) => {
+exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 300, memory: '1GiB', maxInstances: 2, secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, ...WA_SEC(), AI.GEMINI_API_KEY] }, async (ev) => {
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   if (!d || typeof d.biz !== 'string' || typeof d.id !== 'string' || !ID_RE.test(d.id)) return; // בלי מחיקה של רשומה לא תקינה (כמו secMailWork)
@@ -2438,7 +2457,7 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
 
 // שלב ד' (D5): עבודת הדפסה שהסתיימה בתחנה (st → done / err) → "הודפס בהצלחה" / "יש עיכוב" ללקוחה, פעם אחת. גיבוי – clean (כל 15 דקות).
 // בשורש – רק לארג' פעמי במצב legacy; b/{bizId} – שאר העסקים (כמו ordWaNotify). גיטי כבויה – יציאה אחרי קריאה אחת (edbc/_cfg)
-const JOB_OPTS = { region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 2, secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET] };
+const JOB_OPTS = { region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 2, secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, ...WA_SEC()] };
 // 11.12.2026: גם המעבר ל-'hold' (ממתין לאיסוף – הודעה ללקוחה). מחזיר '' (לא רלוונטי), 'hold', 'exp' (פג תוקף ההמתנה) או 'end' (done / err)
 const jobChg = (ev) => {
   const a = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null, b = ev.data && ev.data.after && ev.data.after.exists ? ev.data.after.data() : null;
@@ -2467,7 +2486,7 @@ exports.secEdbmJobB = onDocumentUpdated(Object.assign({ document: 'b/{bizId}/edb
   await jobRun(ev.params.bizId, ev.params.jid, k);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, IMG_DRAW, offer, enqueue, warn, W_DAYS, W_WHY, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
+Object.defineProperty(exports, '_core', { enumerable: false, value: { gCfg, PV_WAIT, TK_WAIT, specSrc, IMG_DRAW, offer, enqueue, warn, W_DAYS, W_WHY, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
   cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN,
   pageG, tileSpec, specSrc, specAlb, specPath, revAdd, jobIn, fixGo, humOut, xCap, xAdd, bizAuto, autoFor, FIX_HOUR, FIX_DAY, FIX_LEASE, PV_WAIT,

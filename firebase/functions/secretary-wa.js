@@ -259,11 +259,12 @@ async function ingest(m, route, biz, now) {
     const own = W.routeOf({ mgrUid, ordOn: cfg.ord, snd, btn: m.btn, text: m.text, now });
     const rn = snd && snd.rh === h ? snd.rn || 0 : 0, rdn = snd && snd.rd === d ? snd.rdn || 0 : 0;
     // מגבלת הודעות לשולח (89): מעבר – נשמר בלי עיבוד AI ובלי תמלול
-    const lim = /^wo:/.test(m.btn || '') ? cfg.hour * 4 : cfg.hour; // לחיצה על כפתור בהזמנה (secretary-wa-ord.js) לא עולה AI – שהאישור לא ייחסם בהזמנה ארוכה
+    const lim = /^(wo|eb):/.test(m.btn || '') ? cfg.hour * 4 : cfg.hour; // לחיצה על כפתור בהזמנה (secretary-wa-ord.js) לא עולה AI – שהאישור לא ייחסם בהזמנה ארוכה
     const over = own !== 'ord' && (rn >= lim || rdn >= lim * W.DAY_MULT);
     const doc = { wamid: m.wamid, ch: 'wa', from: m.from, pnid: m.pnid, name: m.name || '', t, rt: now, type: m.type, text: m.text || '', own, st: own === 'ord' ? 'ord' : over ? 'over' : 'new', flags: over ? ['over'] : [], tf: t };
     if (m.media) doc.media = m.media;
     if (m.sub) doc.sub = m.sub;
+    if (m.cap) doc.cap = m.cap;
     if (m.cut) doc.cut = true;
     if (m.btn) doc.btn = m.btn;
     if (own === 'mgr') doc.mgr = mgrUid;
@@ -554,7 +555,7 @@ async function doSec(db, id, x, o) {
   const snd = ss.exists ? ss.data() : {};
   const cfg = waCfgOf(cs);
   const WOC = () => require('./secretary-wa-ord')._core; // 27.12.2026: הזמנות בווצאפ (כבוי כברירת מחדל – sec_cfg/wo)
-  const wog = await WOC().gate(db, x, o, cfg.stop.on);
+  let wog = await WOC().gate(db, x, o, cfg.stop.on);
   if (wog === 'hold' && !(await SS().whoOf(db, { phone: x.from }).catch(() => null))) { await ref.update({ st: 'hold', flags: ['hold'] }); return { hold: true }; } // שבת/חג: נשמר, ומעובד אחרי צאתם (requeue)
   const upS = {};
   if (!snd.link) { const l = await custLink(db, x.from); if (l) upS.link = l; } // קישור אוטומטי ללקוח לפי טלפון (17). ספק – קישור ידני בכרטיס
@@ -570,6 +571,7 @@ async function doSec(db, id, x, o) {
   // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה של העסק (טלפון בכרטיס) – שאלה על האפליקציה / בקשה (secretary-staff.js). אחרת – כמו היום
   if (!W.susOf(text)) { const st = await staffWa(db, id, x, o, text, lang, flags, tr).catch((e) => { logger.warn('secretary-wa: staff flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; }); if (st) return st; }
   if (wog === 'on' && !W.susOf(text)) { const wr = await WOC().turn(db, id, x, o, text, tr, lang, flags); if (wr) return wr; text = require('./lib/wa-ord').maskCard(text).text; if (tr) tr = text; }
+  if (o.wo && !o.wo.ord) wog = null; // רק דף אכיל פעיל – הזמנה רגילה ממשיכה כמו קודם
   // קובץ (תמונה/מסמך) – נשמר, בלי טיוטה. שלב 7: הקובץ נקלט לתור החשבוניות (secretary-inv.js) – בדיקת הקובץ, טביעה, זיהוי דרך המכסה
   if (x.type === 'other') {
     const up = { st: 'done', cls: 'inv', flags: ['file'], lang };
@@ -881,6 +883,7 @@ async function sendDraft(db, uid, input, o) {
   b.set(db.collection('sec_log').doc(), wlog(uid, 'mgr', 'send', { tgt: dr.wa, note: (tpl ? 'tpl:' + tpl.name : 'text') + (edited ? ':edited' : '') + ':' + id }));
   await b.commit();
   if (dr.wo && !tpl) await require('./secretary-wa-ord')._core.sentDraft(db, dr).catch(() => {});
+  else if (!tpl) await require('./secretary-wa-ord')._core.answered(db, dr.wa, text).catch(() => {});
   // 15.11.2026: טיוטה שנכתבה לפי כלל אישי ונשלחה בלי שינוי על ידי בעל הכלל – אישור (appr++). תקלה כאן לא פוגעת בשליחה
   await MLC().approved(db, dr, uid, edited || !!tpl).catch(() => {});
   // חניכה (21): אחרי 3 אישורים זהים (אותו סוג, בלי עריכה) – הצעה בלבד. שאלות מחיר/חוב/תשלום/תלונה – לעולם לא (3.5)
@@ -1226,4 +1229,4 @@ exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, wrap('se
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
+Object.defineProperty(exports, '_core', { enumerable: false, value: { countOut, handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)

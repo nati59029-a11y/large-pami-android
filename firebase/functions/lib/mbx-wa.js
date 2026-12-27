@@ -193,7 +193,7 @@ async function putHist(db, list, now, mgr) {
 async function out(db, to, wamid, payload, now) {
   const p = payload || {}, wa = W.waNum(to);
   if (!wa || !wamid) return;
-  const c = p.tpl ? { ty: 'text', x: '[תבנית] ' + (cl(p.tpl.label, 100) || p.tpl.name) } : p.doc ? { ty: 'document', x: cl(p.doc.caption, 1000) || cl(p.doc.filename, 120) } : { ty: 'text', x: cl(String(p.text || ''), TEXT) };
+  const c = p.img ? { ty: 'text', x: '[תמונה] ' + cl(p.img.caption, 200) } : p.wi && p.wi.img ? { ty: 'text', x: '[תמונה] ' + cl(String(p.text || ''), TEXT) } : p.tpl ? { ty: 'text', x: '[תבנית] ' + (cl(p.tpl.label, 100) || p.tpl.name) } : p.doc ? { ty: 'document', x: cl(p.doc.caption, 1000) || cl(p.doc.filename, 120) } : { ty: 'text', x: cl(String(p.text || ''), TEXT) };
   await putLive(db, { wa, wamid, d: 'o', t: now, src: 'api', st: 'sent', c }, now);
 }
 
