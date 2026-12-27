@@ -267,6 +267,8 @@ Object.assign(exports, require('./yemot'));
 // תוכן שלוחות הקו (שלוחות 1, 3, 4 והפתיחה): publishLineItem, removeLineItem, getLineState
 // + setLineLayout (מנהל, משימה 2026-11-17): "כל התוכן בשלוחה אחת" (yemot_state/layout)
 Object.assign(exports, require('./yemot-line'));
+// מעקב "זוכה השבוע" (27.12.2026): lineWinners – מנהל, ועובדים שהמנהל בחר
+Object.assign(exports, require('./yemot-win'));
 
 // "ההודעות שבקו" (משימה 2026-11-04, שלב 5): getLineBoard, getLineAudio (עובד/מנהל), extendLineItem, restoreLineItem (מנהל)
 Object.assign(exports, require('./yemot-board'));
