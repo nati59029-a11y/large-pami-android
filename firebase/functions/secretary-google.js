@@ -1888,22 +1888,9 @@ const SEC_BY = { uid: 'sec', name: 'המזכירה' };
 // שלב ג/5 (תיקון): מזהה מייל אמיתי (g + 40 תווים) ארוך מדי ל-reqId (עד 40) – אז טביעה קבועה (sha256, 28 תווים) של המזהה. קצר – כמו קודם
 const secReq = (mailId, ver) => { const r = 'sec' + mailId + 'v' + ver; return r.length <= 40 ? r : 'sec' + require('crypto').createHash('sha256').update(mailId, 'utf8').digest('hex').slice(0, 28) + 'v' + ver; };
 const SEC_LK_MS = 120000; // נעילת יצירה על sec_ord (lk) – אחרי 2 דקות נחשבת נטושה
-async function ordCreateFromSec(db, o, opt) {
+// 27.12.2026 (הזמנות בווצאפ, secretary-wa-ord.js): ההכנה משותפת ליצירה (ordCreateFromSec) ולחישוב מחיר בלבד (ordQuote) – כך הסיכום ללקוח והזמנה שנוצרת מחושבים באותו קוד
+async function ordPrep(db, o, biz, opt) {
   const ORD = require('./orders')._core;
-  if (!o || typeof o !== 'object') throw pre('not-found', 'טיוטת ההזמנה לא נמצאה');
-  const biz = (T.scope() || {}).biz;
-  if (!biz || !biz.features || biz.features.orders !== true) throw pre('feature-off', 'תוספת ההזמנות כבויה בעסק הזה');
-  const mailId = typeof o.in === 'string' && ID_RE.test(o.in) ? o.in : '';
-  const reqId = secReq(mailId, o.ver);
-  if (!mailId || !Number.isInteger(o.ver) || o.ver < 1 || o.ver > 9999 || reqId.length > 40) throw bad('bad-req', 'מזהה הטיוטה לא תקין');
-  const sRef = db.doc('sec_ord/' + mailId);
-  const mark = (id) => sRef.update({ ordId: id, st: 'ordered', upd: Date.now(), lk: FieldValue.delete() }).catch((e) => { logger.warn('secretary-google: sec_ord mark failed', { reason: (e && e.code) || 'error' }); });
-  const [ex, so] = await db.getAll(db.doc('ord/o' + reqId), sRef);
-  if (ex.exists) {
-    if (!so.exists || so.get('ordId') !== ex.id) await mark(ex.id);
-    return { id: ex.id, no: ex.get('no'), total: ex.get('total'), dup: true, warn: [] };
-  }
-  if (o.ordId || (so.exists && so.get('ordId'))) throw pre('already-ordered', 'מהטיוטה הזו כבר נוצרה הזמנה');
   const st = await ordState(db, o);
   if (st.blk.length) throw pre('ord-blocked', 'הטיוטה חסומה: ' + st.blk.join(','));
   const src = Array.isArray(o.lines) ? o.lines : [];
@@ -1922,9 +1909,35 @@ async function ordCreateFromSec(db, o, opt) {
   const pd = await db.getAll(...[...new Set(b.lines.map((l) => l.id))].map((i) => db.doc('prod/' + i)));
   if (pd.some((d) => !d.exists || SO.isOut({ q: d.get('q'), r: d.get('r') }, stockBr))) throw pre('ord-blocked', 'מוצר בטיוטה אזל במלאי');
   const items = b.lines.map((l) => Object.assign({ pid: l.id, qty: l.qty, price: l.pr / 100 }, brs.length && !fixed ? { from: br } : {}));
-  const cust = ORD.cleanCust({ name: st.custName || (o.custNew && o.custNew.bn) || '', phone: st.phone }); // טלפון/שם חסר – bad-phone/bad-name
-  const raw = ORD.rawItems(items);
+  const cust = ORD.cleanCust(Object.assign({ name: st.custName || (o.custNew && o.custNew.bn) || '', phone: st.phone }, opt && opt.addr ? { addr: opt.addr } : {})); // טלפון/שם חסר – bad-phone/bad-name
+  const raw = ORD.rawItems(items.concat(opt && Array.isArray(opt.extra) ? opt.extra : [])); // extra (27.12.2026): שורות ידניות מהשרת בלבד (דמי משלוח לפי הגדרות המנהל)
   const custId = o.custId ? ORD.idOf(o.custId, 'לקוח') : '';
+  return { ORD, w, br, src, cust, raw, custId };
+}
+// חישוב בלבד: אותם מחירים, מבצעים ומע"מ כמו בהזמנה אמיתית (createCore dry) – בלי לכתוב כלום
+async function ordQuote(db, o, opt) {
+  const biz = (T.scope() || {}).biz;
+  if (!biz || !biz.features || biz.features.orders !== true) throw pre('feature-off', 'תוספת ההזמנות כבויה בעסק הזה');
+  const { ORD, w, br, cust, raw, custId } = await ordPrep(db, o, biz, opt);
+  return ORD.createCore(db, w, { reqId: 'dry' + require('crypto').randomBytes(12).toString('hex'), br, cust, raw, note: '', custId, input: {}, src: 'wa', dry: true });
+}
+async function ordCreateFromSec(db, o, opt) {
+  const ORD = require('./orders')._core;
+  if (!o || typeof o !== 'object') throw pre('not-found', 'טיוטת ההזמנה לא נמצאה');
+  const biz = (T.scope() || {}).biz;
+  if (!biz || !biz.features || biz.features.orders !== true) throw pre('feature-off', 'תוספת ההזמנות כבויה בעסק הזה');
+  const mailId = typeof o.in === 'string' && ID_RE.test(o.in) ? o.in : '';
+  const reqId = secReq(mailId, o.ver);
+  if (!mailId || !Number.isInteger(o.ver) || o.ver < 1 || o.ver > 9999 || reqId.length > 40) throw bad('bad-req', 'מזהה הטיוטה לא תקין');
+  const sRef = db.doc('sec_ord/' + mailId);
+  const mark = (id) => sRef.update({ ordId: id, st: 'ordered', upd: Date.now(), lk: FieldValue.delete() }).catch((e) => { logger.warn('secretary-google: sec_ord mark failed', { reason: (e && e.code) || 'error' }); });
+  const [ex, so] = await db.getAll(db.doc('ord/o' + reqId), sRef);
+  if (ex.exists) {
+    if (!so.exists || so.get('ordId') !== ex.id) await mark(ex.id);
+    return { id: ex.id, no: ex.get('no'), total: ex.get('total'), dup: true, warn: [] };
+  }
+  if (o.ordId || (so.exists && so.get('ordId'))) throw pre('already-ordered', 'מהטיוטה הזו כבר נוצרה הזמנה');
+  const { w, br, src, cust, raw, custId } = await ordPrep(db, o, biz, opt);
   // נעילה על הטיוטה (בלי לשנות את createCore): שתי גרסאות במקביל לא יוצרות שתי הזמנות. נעילה של אותו reqId לא חוסמת את עצמה (ניסיון חוזר)
   // lk של reqId אחר (גם ישן) שההזמנה שלו כבר נוצרה (קריסה לפני כתיבת ordId) – משלימים ordId/st ומוחקים lk, ואז already-ordered
   const lt = await db.runTransaction(async (tx) => {
@@ -1949,7 +1962,7 @@ async function ordCreateFromSec(db, o, opt) {
     // 7.12.2026 (חלק ב): מקור לפי ערוץ הטיוטה (mail / wa), ושורות שזוהו לא בוודאות (chk בטיוטה) – ord.chk = רשימת המוצרים "לבדיקה"
     const ch = o.ch === 'wa' ? 'wa' : 'mail';
     const chk = src.filter((l) => l.chk === true && typeof l.id === 'string').map((l) => l.id);
-    r = await ORD.createCore(db, w, Object.assign({ reqId, br, cust, raw, note: opt && typeof opt.note === 'string' ? opt.note.slice(0, 300) : '', custId, input: {}, src: ch, sec: { in: mailId, ch } }, chk.length ? { chk } : {}));
+    r = await ORD.createCore(db, w, Object.assign({ reqId, br, cust, raw, note: opt && typeof opt.note === 'string' ? opt.note.slice(0, 300) : '', custId, input: {}, src: ch, sec: { in: mailId, ch } }, chk.length ? { chk } : {}, opt && opt.web ? { web: opt.web } : {}, opt && typeof opt.expect === 'number' ? { expect: opt.expect } : {}));
   } catch (e) {
     await sRef.update({ lk: FieldValue.delete() }).catch(() => {});
     throw e;
@@ -3924,7 +3937,7 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: {
   mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
   outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailApi: { list: mailList, get: mailGet, draft: mailDraft, done: mailDone, refine: refineOp, mailDoc, searchIn, gmailSearch, ensureIn, routeFile, histInfo, trashOne, newDraft, sendNew, mailCfgOf, GX_RE, NEW_ID_RE },
-  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
+  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, ordQuote, ordBrs, ordState, custLive, prodOf, PROD_F, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },
 } });

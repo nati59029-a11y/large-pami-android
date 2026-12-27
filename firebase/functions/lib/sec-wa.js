@@ -217,6 +217,12 @@ async function gfetch(url, opt, timeoutMs) {
   const tm = setTimeout(() => ctl.abort(), timeoutMs || 15000);
   try { return await fetch(url, Object.assign({}, opt, { signal: ctl.signal, redirect: 'error' })); } catch (e) { throw waErr(e && e.name === 'AbortError' ? 'wa-timeout' : 'wa-network'); } finally { clearTimeout(tm); }
 }
+// כפתורים (עד 3) או רשימה (עד 10 שורות). wi = { btn:[{id,t}] } | { list:{ label, rows:[{id,t,d?}] } }
+function wiBody(text, wi) {
+  const body = { text: String(text).slice(0, 1024) };
+  if (wi.btn) return { type: 'button', body, action: { buttons: wi.btn.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: b.t } })) } };
+  return { type: 'list', body, action: { button: wi.list.label, sections: [{ rows: wi.list.rows.slice(0, 10).map((r) => Object.assign({ id: r.id, title: r.t }, r.d ? { description: r.d } : {})) }] } };
+}
 // payload: { text } או { tpl: { name, lang } }. מחזיר { wamid }
 // תוספת (14.11.2026, מסמכים – שלב 3): tpl.params (פרמטרים לגוף התבנית) ו-tpl.doc { link, filename } (כותרת מסמך),
 // ו-{ doc: { link, filename, caption } } – הודעת מסמך בתוך חלון 24 השעות. בלי השדות החדשים – בדיוק כמו קודם.
@@ -229,7 +235,11 @@ async function send(token, pnid, to, payload) {
     const comps = tplComps(payload.tpl);
     if (comps.length) body.template.components = comps;
   } else if (payload.doc) Object.assign(body, { type: 'document', document: docOf(payload.doc, true) });
-  else Object.assign(body, { type: 'text', text: { body: String(payload.text).slice(0, DRAFT_MAX), preview_url: false } });
+  else if (payload.wi && String(payload.text).length > 1000) { // גוף הודעה עם כפתורים מוגבל אצל Meta – טקסט ארוך נשלח לפני הכפתורים
+    await send(token, pnid, to, { text: payload.text, long: true });
+    return send(token, pnid, to, { text: payload.wi.btn ? 'מה לעשות עם ההזמנה?' : 'לבחירה:', wi: payload.wi });
+  } else if (payload.wi) Object.assign(body, { type: 'interactive', interactive: wiBody(payload.text, payload.wi) });
+  else Object.assign(body, { type: 'text', text: { body: String(payload.text).slice(0, payload.long ? 4000 : DRAFT_MAX), preview_url: false } });
   const r = await gfetch(`${baseOf()}/${verOf()}/${pnid}/messages`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) { try { await r.arrayBuffer(); } catch (e) { /* */ } throw waErr(r.status === 429 ? 'wa-quota' : 'wa-rejected', r.status); } // בלי גוף השגיאה (עלול להכיל פרטים)
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
@@ -288,6 +298,6 @@ async function media(token, mediaId, max) {
 module.exports = {
   BODY_MAX, MSGS_MAX, TEXT_MAX, AUDIO_MAX, DRAFT_MAX, HOUR_DEFAULT, DAY_MULT, FLOOD_HOUR, WIN_MS, MGR_DAY, OUT_DAY, ORD_TTL, ORD_BTN, NEVER_AUTO, CLS, LANGS, MGR_FIXED, TIME_RE,
   waNum, waShow, localOf, sigOk, sameSecret, msgId, parseHook, routeOf, susOf, langOf, mgrIntent, FIN_RE, draftCheck, numsOf, inWindow, winLeft, outsideHours, hmOf,
-  send, media, mediaUrlOk, baseOf, verOf,
+  send, wiBody, media, mediaUrlOk, baseOf, verOf,
   docLinkOk, tplComps, paramTxt, // תוספת 14.11.2026 – מסמכים (lib/ar-send.js)
 };

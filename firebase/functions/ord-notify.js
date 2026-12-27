@@ -57,7 +57,7 @@ const whenOf = (dv) => [ymd(dv.d), dv.w1 && dv.w2 ? dv.w1 + '–' + dv.w2 : dv.w
 // האירועים שהשינוי הזה יוצר (לפי הסדר). a = לפני (או null), b = אחרי
 function evOf(a, b) {
   if (!b) return [];
-  if (!a) return b.status === 'new' ? ['new'] : [];
+  if (!a) return b.status === 'new' && !(b.sec && b.sec.ch === 'wa' && /^wo/.test(String(b.sec.in || ''))) ? ['new'] : []; // הזמנה מהשיחה בווצאפ (secretary-wa-ord.js) – הלקוח כבר קיבל שם את מספר ההזמנה
   const out = [];
   const st = a.status !== b.status ? b.status : '';
   const da = dvOf(a), db = dvOf(b);

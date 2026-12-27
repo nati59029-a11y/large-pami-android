@@ -142,7 +142,7 @@ async function errMark(db, ok, now) {
 // ---------- שליחה אוטומטית (פתיחה 97, "קיבלנו" 22, תשובה למנהל 112) – נעצרת ב"עצור הכל" ----------
 // 24.11.2026 (גיטי סבב 4, החלטת המשתמש 4) – חריג מכוון: הודעות הפתיחה, "קיבלנו" והתשובה למנהל הן נוסח קבוע שהמנהל הגדיר, ולא פעולה של גיטי,
 // ולכן הן מחוץ למסך ההרשאות (lib/sec-perm.js). "עצור הכל" כן עוצר אותן – הבדיקה הראשונה כאן (בדיקות: secretary-wa.test.js, sec-perm.unit.test.js)
-async function sendAuto(db, ctx, to, text, kind, o) {
+async function sendAuto(db, ctx, to, text, kind, o, wi) { // wi (27.12.2026) – כפתורים / רשימה (secretary-wa-ord.js)
   const now = o.now || Date.now();
   const cs = await db.doc('sec_cfg/wa').get();
   const cfg = waCfgOf(cs);
@@ -155,10 +155,10 @@ async function sendAuto(db, ctx, to, text, kind, o) {
   }
   if (!(await countOut(db, now))) { await db.collection('sec_log').doc().set(wlog('', 'auto', 'outLimit', { note: kind })); return { limit: true }; }
   try {
-    const r = await (o.send || W.send)(o.token, ctx.pnid, to, { text });
+    const r = await (o.send || W.send)(o.token, ctx.pnid, to, wi || kind === 'wo' ? { text, wi, long: true } : { text });
     await errMark(db, true, now);
     const b = db.batch();
-    if (kind !== 'mgr') b.set(db.collection('sec_draft').doc(), { in: ctx.in || '', wa: to, text: text.slice(0, W.DRAFT_MAX), st: 'sent', auto: true, kind, t: now, sentAt: now, wamid: r.wamid || '', tf: now, flags: [] });
+    if (kind !== 'mgr') b.set(db.collection('sec_draft').doc(), { in: ctx.in || '', wa: to, text: text.slice(0, kind === 'wo' ? 4000 : W.DRAFT_MAX), st: 'sent', auto: true, kind, t: now, sentAt: now, wamid: r.wamid || '', tf: now, flags: [] });
     b.set(db.collection('sec_log').doc(), wlog('', 'auto', 'autoSend', { tgt: to, note: kind }));
     await b.commit();
     return { sent: true };
@@ -552,6 +552,9 @@ async function doSec(db, id, x, o) {
   const [ss, cs] = await Promise.all([sRef.get(), db.doc('sec_cfg/wa').get()]);
   const snd = ss.exists ? ss.data() : {};
   const cfg = waCfgOf(cs);
+  const WOC = () => require('./secretary-wa-ord')._core; // 27.12.2026: הזמנות בווצאפ (כבוי כברירת מחדל – sec_cfg/wo)
+  const wog = await WOC().gate(db, x, o, cfg.stop.on);
+  if (wog === 'hold' && !(await SS().whoOf(db, { phone: x.from }).catch(() => null))) { await ref.update({ st: 'hold', flags: ['hold'] }); return { hold: true }; } // שבת/חג: נשמר, ומעובד אחרי צאתם (requeue)
   const upS = {};
   if (!snd.link) { const l = await custLink(db, x.from); if (l) upS.link = l; } // קישור אוטומטי ללקוח לפי טלפון (17). ספק – קישור ידני בכרטיס
   let text = x.text || '', tr = '';
@@ -565,6 +568,7 @@ async function doSec(db, id, x, o) {
   if (Object.keys(upS).length || lang !== snd.lang) await sRef.set(Object.assign({ lang }, upS), { merge: true });
   // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה של העסק (טלפון בכרטיס) – שאלה על האפליקציה / בקשה (secretary-staff.js). אחרת – כמו היום
   if (!W.susOf(text)) { const st = await staffWa(db, id, x, o, text, lang, flags, tr).catch((e) => { logger.warn('secretary-wa: staff flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; }); if (st) return st; }
+  if (wog === 'on' && !W.susOf(text)) { const wr = await WOC().turn(db, id, x, o, text, tr, lang, flags); if (wr) return wr; text = require('./lib/wa-ord').maskCard(text).text; if (tr) tr = text; }
   // קובץ (תמונה/מסמך) – נשמר, בלי טיוטה. שלב 7: הקובץ נקלט לתור החשבוניות (secretary-inv.js) – בדיקת הקובץ, טביעה, זיהוי דרך המכסה
   if (x.type === 'other') {
     const up = { st: 'done', cls: 'inv', flags: ['file'], lang };
@@ -634,7 +638,7 @@ async function doSec(db, id, x, o) {
   if (o.afterCommit) await o.afterCommit(); // בדיקות בלבד
   // 7.12.2026 (feature/wa-orders): בקשת הזמנה – טיוטה ב-sec_ord והזמנה "חדשה" עם שורות "לבדיקה" (secretary-google.js waOrd). תקלה – לא פוגעת בטיוטת התשובה
   let wo = null;
-  if (ord && ord.lines && ord.lines.length) wo = await require('./secretary-google')._core.waOrd(db, id, x, ord, now).catch((e) => { logger.warn('secretary-wa: wa order failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return { err: true }; });
+  if (!wog && ord && ord.lines && ord.lines.length) wo = await require('./secretary-google')._core.waOrd(db, id, x, ord, now).catch((e) => { logger.warn('secretary-wa: wa order failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return { err: true }; });
   if (flags.includes('unsure')) await notifyMgrs(db, 'unsure|' + id, 'המזכירה לא בטוחה בטיוטה', (ask && flags.includes('unsure') ? 'שאלה לגבי ההודעה מ-' + W.waShow(x.from) + ': ' + ask : 'הודעה מ-' + W.waShow(x.from) + ' מחכה לבדיקה שלך בתיבת ההודעות.'), now).catch(() => {});
   // 15.11.2026: כלל אישי "לבד" – תשובה שהמזכירה כתבה עכשיו לפי ההוראה, רק אחרי כל הבדיקות בקוד (tryMrAutoWa). נשלחה → בלי "קיבלנו"
   let mra = null;
@@ -812,6 +816,10 @@ async function secSend(request, opts) {
   const o = opts || {};
   const input = inputObject(request);
   const { who, db } = await gate(request, { consent: true });
+  return sendDraft(db, who.uid, input, o);
+}
+// הליבה של secSend – גם ל-secWaOrd (עובד עם הרשאת הזמנות, רק טיוטות של שיחת הזמנה)
+async function sendDraft(db, uid, input, o) {
   for (const k of Object.keys(input)) if (!['id', 'sendId', 'text', 'tpl'].includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 30));
   const id = typeof input.id === 'string' && ID_RE.test(input.id) ? input.id : null;
   if (!id) throw bad('bad-id', 'מזהה לא תקין');
@@ -846,30 +854,31 @@ async function secSend(request, opts) {
     if (v.st === 'sent') throw pre('not-pending', 'ההודעה כבר נשלחה');
     if (v.st === 'sending' && now - (v.sAt || 0) < 60000) throw pre('in-progress', 'השליחה כבר בדרך');
     if (!['pend', 'fail', 'sending'].includes(v.st)) throw pre('not-pending', 'הטיוטה כבר טופלה');
-    tx.update(dRef, { st: 'sending', sid: input.sendId, sAt: now, sBy: who.uid });
+    tx.update(dRef, { st: 'sending', sid: input.sendId, sAt: now, sBy: uid });
   });
   if (!(await countOut(db, now))) { await dRef.update({ st: 'fail' }); throw new HttpsError('resource-exhausted', 'הגעתם למספר ההודעות היוצאות המרבי להיום.', { reason: 'out-limit' }); }
   let r;
   try {
-    r = await (o.send || W.send)(o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)), cfg.pnid, dr.wa, tpl ? { tpl } : { text });
+    r = await (o.send || W.send)(o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)), cfg.pnid, dr.wa, tpl ? { tpl } : dr.wo ? { text, wi: dr.wi || null, long: true } : { text });
   } catch (e) {
     await dRef.update({ st: 'fail' });
-    await db.collection('sec_log').doc().set(wlog(who.uid, 'mgr', 'sendFail', { tgt: id, note: String((e.details && e.details.reason) || 'error').slice(0, 30) }));
+    await db.collection('sec_log').doc().set(wlog(uid, 'mgr', 'sendFail', { tgt: id, note: String((e.details && e.details.reason) || 'error').slice(0, 30) }));
     await errMark(db, false, now);
     if (e instanceof HttpsError) throw e;
     throw new HttpsError('unavailable', 'השליחה לווצאפ נכשלה. נסו שוב בעוד דקה.', { reason: 'wa-error' });
   }
   await errMark(db, true, now);
   const b = db.batch();
-  b.update(dRef, Object.assign({ st: 'sent', sentAt: now, sentBy: who.uid, wamid: r.wamid || '', text: tpl ? '[תבנית] ' + (tpl.label || tpl.name) : text, edited }, tpl ? { tpl: tpl.name } : {}));
+  b.update(dRef, Object.assign({ st: 'sent', sentAt: now, sentBy: uid, wamid: r.wamid || '', text: tpl ? '[תבנית] ' + (tpl.label || tpl.name) : text, edited }, tpl ? { tpl: tpl.name } : {}));
   if (dr.in) b.set(db.doc('sec_in/' + dr.in), { st: 'replied' }, { merge: true });
-  b.set(db.collection('sec_log').doc(), wlog(who.uid, 'mgr', 'send', { tgt: dr.wa, note: (tpl ? 'tpl:' + tpl.name : 'text') + (edited ? ':edited' : '') + ':' + id }));
+  b.set(db.collection('sec_log').doc(), wlog(uid, 'mgr', 'send', { tgt: dr.wa, note: (tpl ? 'tpl:' + tpl.name : 'text') + (edited ? ':edited' : '') + ':' + id }));
   await b.commit();
+  if (dr.wo && !tpl) await require('./secretary-wa-ord')._core.sentDraft(db, dr).catch(() => {});
   // 15.11.2026: טיוטה שנכתבה לפי כלל אישי ונשלחה בלי שינוי על ידי בעל הכלל – אישור (appr++). תקלה כאן לא פוגעת בשליחה
-  await MLC().approved(db, dr, who.uid, edited || !!tpl).catch(() => {});
+  await MLC().approved(db, dr, uid, edited || !!tpl).catch(() => {});
   // חניכה (21): אחרי 3 אישורים זהים (אותו סוג, בלי עריכה) – הצעה בלבד. שאלות מחיר/חוב/תשלום/תלונה – לעולם לא (3.5)
   let offer = '';
-  if (!edited && !tpl && dr.cls && !W.NEVER_AUTO.includes(dr.cls)) {
+  if (!edited && !tpl && !dr.wo && dr.cls && !W.NEVER_AUTO.includes(dr.cls)) {
     const cRef = db.doc('sec_cfg/wa');
     offer = await db.runTransaction(async (tx) => {
       const c = waCfgOf(await tx.get(cRef));
@@ -1156,8 +1165,16 @@ async function shrinkOld(db, cutoff) {
 // 'saving' (מצב חיסכון) לא מוחזר – זו עצירה מכוונת של העלות.
 const REQ_MAX = 3, REQ_AGE = 10 * 60000;
 async function requeue(db, bizId, now) {
-  const s = await db.collection('sec_in').where('st', 'in', ['new', 'work', 'err']).limit(100).get();
   const out = { requeued: 0, failed: 0 };
+  // הודעות שהמתינו לצאת שבת/חג (27.12.2026) – חוזרות לתור לפי סדר ההגעה
+  if (!require('./lib/tk-time').quietAt(now)) {
+    const h = await db.collection('sec_in').where('st', '==', 'hold').limit(100).get();
+    for (const d of h.docs.sort((a, b) => (a.get('t') || 0) - (b.get('t') || 0))) {
+      const go = await db.runTransaction(async (tx) => { const c = await tx.get(d.ref); if (!c.exists || c.get('st') !== 'hold') return false; tx.update(d.ref, { st: 'new', rt: now, flags: [] }); return true; });
+      if (go) { await getFirestore().doc('sec_waq/' + bizId + '__' + d.id + '__h').create({ biz: bizId, id: d.id, t: now }).catch(() => {}); out.requeued++; }
+    }
+  }
+  const s = await db.collection('sec_in').where('st', 'in', ['new', 'work', 'err']).limit(100).get();
   for (const d of s.docs) {
     const r = await db.runTransaction(async (tx) => {
       const c = await tx.get(d.ref);
@@ -1202,4 +1219,4 @@ exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, wrap('se
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
