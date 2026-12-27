@@ -91,11 +91,18 @@ function parseHook(body) {
         else if (m.type === 'interactive' && m.interactive) {
           const r = m.interactive.button_reply || m.interactive.list_reply || {};
           x.type = 'text'; x.text = cleanIn(r.title, 200); x.btn = cleanIn(r.id, 60);
+        } else if (m.type === 'order' && m.order && Array.isArray(m.order.product_items)) { // סל שנשלח מהקטלוג (27.12.2026): מזהי מוצר וכמות. המחיר שבהודעה לא נלקח – תמיד מהמערכת
+          x.type = 'text'; x.ord = []; const all = m.order.product_items.length;
+          for (const i of m.order.product_items.slice(0, 60)) { const g = /^lp_([A-Za-z0-9_-]{1,96})$/.exec(String((i && i.product_retailer_id) || '')), q = Number(i && i.quantity); if (g && q > 0 && q <= 100000) x.ord.push({ p: g[1], q }); }
+          if (m.order.text) x.ordN = cleanIn(m.order.text, 200);
+          x.ordX = all - x.ord.length; // פריט שלא מהאפליקציה (נוסף ידנית אצל Meta) או מעבר ל-60 – אומרים ללקוח
+          x.text = cleanIn('הזמנה מהקטלוג (' + all + ' מוצרים' + (x.ordX ? ', מתוכם ' + x.ordX + ' לא זוהו' : '') + ')' + (m.order.text ? ': ' + m.order.text : ''), TEXT_MAX);
         } else {
           x.sub = cleanIn(String(m.type || ''), 20); // תמונה/מסמך/מיקום… – נשמר כ"קובץ"
           // שלב 7: תמונה או מסמך – מזהה הקובץ אצל Meta (ההורדה רק בעיבוד, עם בדיקת גודל), לקליטת חשבוניות
           const md = (m.type === 'image' || m.type === 'document') && m[m.type] && typeof m[m.type].id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(m[m.type].id) ? m[m.type] : null;
           if (md) x.media = { id: md.id, mime: cleanIn(md.mime_type, 80), fn: cleanIn(md.filename, 120) };
+          if (md && md.caption) x.cap = cleanIn(md.caption, 1000);
         }
         out.msgs.push(x);
       }
@@ -220,13 +227,28 @@ async function gfetch(url, opt, timeoutMs) {
 // כפתורים (עד 3) או רשימה (עד 10 שורות). wi = { btn:[{id,t}] } | { list:{ label, rows:[{id,t,d?}] } }
 function wiBody(text, wi) {
   const body = { text: String(text).slice(0, 1024) };
-  if (wi.btn) return { type: 'button', body, action: { buttons: wi.btn.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: b.t } })) } };
+  if (wi.btn) return { type: 'button', ...(wi.img ? { header: { type: 'image', image: { id: wi.img } } } : {}), body, action: { buttons: wi.btn.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: b.t } })) } };
   return { type: 'list', body, action: { button: wi.list.label, sections: [{ rows: wi.list.rows.slice(0, 10).map((r) => Object.assign({ id: r.id, title: r.t }, r.d ? { description: r.d } : {})) }] } };
 }
 // payload: { text } או { tpl: { name, lang } }. מחזיר { wamid }
 // תוספת (14.11.2026, מסמכים – שלב 3): tpl.params (פרמטרים לגוף התבנית) ו-tpl.doc { link, filename } (כותרת מסמך),
 // ו-{ doc: { link, filename, caption } } – הודעת מסמך בתוך חלון 24 השעות. בלי השדות החדשים – בדיוק כמו קודם.
+// העלאת תמונה (דפי טיוטה) → מזהה לשליחה
+async function upload(token, pnid, buf, mime, fn) {
+  if (!token) throw new HttpsError('failed-precondition', 'ווצאפ לא מחובר בשרת', { reason: 'no-wa-token' });
+  const fd = new FormData(); fd.append('messaging_product', 'whatsapp'); fd.append('type', mime); fd.append('file', new Blob([buf], { type: mime }), fn);
+  const r = await gfetch(`${baseOf()}/${verOf()}/${pnid}/media`, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd }, 60000);
+  if (!r.ok) { try { await r.arrayBuffer(); } catch (e) { /* */ } throw waErr('wa-upload', r.status); }
+  const j = await r.json().catch(() => null);
+  if (!j || !/^[A-Za-z0-9_-]{1,100}$/.test(String(j.id || ''))) throw waErr('wa-upload');
+  return String(j.id);
+}
 async function send(token, pnid, to, payload) {
+  if (payload.wi && Array.isArray(payload.wi.pics)) { // תמונות מוצרים (27.12.2026) לפני ההודעה. תמונה שנכשלה לא עוצרת את ההודעה
+    const { pics, ...wi } = payload.wi;
+    for (const p of pics.slice(0, 5)) try { await send(token, pnid, to, { img: { link: p.u, caption: p.n } }); } catch (e) { /* */ }
+    payload = Object.assign({}, payload, { wi: wi.btn || wi.list ? wi : null });
+  }
   if (!token) throw new HttpsError('failed-precondition', 'ווצאפ לא מחובר בשרת', { reason: 'no-wa-token' });
   if (!/^\d{5,25}$/.test(String(pnid)) || !waNum(to)) throw new HttpsError('invalid-argument', 'נמען לא תקין', { reason: 'bad-to' });
   const body = { messaging_product: 'whatsapp', recipient_type: 'individual', to: String(to) };
@@ -234,10 +256,11 @@ async function send(token, pnid, to, payload) {
     Object.assign(body, { type: 'template', template: { name: payload.tpl.name, language: { code: payload.tpl.lang || 'he' } } });
     const comps = tplComps(payload.tpl);
     if (comps.length) body.template.components = comps;
-  } else if (payload.doc) Object.assign(body, { type: 'document', document: docOf(payload.doc, true) });
+  } else if (payload.img) Object.assign(body, { type: 'image', image: { ...(payload.img.link ? { link: String(payload.img.link) } : { id: payload.img.id }), caption: String(payload.img.caption || '').slice(0, 1000) } });
+  else if (payload.doc) Object.assign(body, { type: 'document', document: docOf(payload.doc, true) });
   else if (payload.wi && String(payload.text).length > 1000) { // גוף הודעה עם כפתורים מוגבל אצל Meta – טקסט ארוך נשלח לפני הכפתורים
     await send(token, pnid, to, { text: payload.text, long: true });
-    return send(token, pnid, to, { text: payload.wi.btn ? 'מה לעשות עם ההזמנה?' : 'לבחירה:', wi: payload.wi });
+    return send(token, pnid, to, { text: payload.wi.ask || payload.wi.btn ? payload.wi.ask || 'מה לעשות עם ההזמנה?' : 'לבחירה:', wi: payload.wi });
   } else if (payload.wi) Object.assign(body, { type: 'interactive', interactive: wiBody(payload.text, payload.wi) });
   else Object.assign(body, { type: 'text', text: { body: String(payload.text).slice(0, payload.long ? 4000 : DRAFT_MAX), preview_url: false } });
   const r = await gfetch(`${baseOf()}/${verOf()}/${pnid}/messages`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -295,7 +318,7 @@ async function media(token, mediaId, max) {
   return { buf, mime: /^audio\/[a-z0-9.+-]+$/i.test(mime) ? mime : 'audio/ogg' };
 }
 
-module.exports = {
+module.exports = { upload,
   BODY_MAX, MSGS_MAX, TEXT_MAX, AUDIO_MAX, DRAFT_MAX, HOUR_DEFAULT, DAY_MULT, FLOOD_HOUR, WIN_MS, MGR_DAY, OUT_DAY, ORD_TTL, ORD_BTN, NEVER_AUTO, CLS, LANGS, MGR_FIXED, TIME_RE,
   waNum, waShow, localOf, sigOk, sameSecret, msgId, parseHook, routeOf, susOf, langOf, mgrIntent, FIN_RE, draftCheck, numsOf, inWindow, winLeft, outsideHours, hmOf,
   send, wiBody, media, mediaUrlOk, baseOf, verOf,

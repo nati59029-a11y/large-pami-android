@@ -306,11 +306,20 @@ function setH(S){return `<div class="card"><b>מראה הכספים בענן</b>
  ${typeof window.__secGrpSetH==='function'?window.__secGrpSetH():''/* 23.11.2026: קבוצות פנימיות שגיטי רשאית לקרוא – sec-comm.js */}
  ${idnH(S)}
  ${typeof window.__secCmtSetH==='function'?window.__secCmtSetH():''/* 24.11.2026: זיהוי התחייבויות – sec-cmt.js */}
+ ${hlpSetH(S)}
  ${mrqSetH(S)}
  ${typeof window.__secPermSetH==='function'?window.__secPermSetH():''/* 24.11.2026 (סבב 4 חלק א): הרשאות לכל מנהל – sec-perm.js */}
  ${ntH(S)}
  <button class="btn g w" data-a="secEdit" style="margin-top:10px">שינוי שם ואופן פנייה</button><button class="btn g w" data-a="secSetX" style="margin-top:8px">חזרה לשיחה</button>
  <div class="sec"><h3>יומן פעולות</h3></div><div class="card"><p class="note" style="margin:0 0 8px">היומן המלא: חיפוש, סינון לפי סוג ותאריך, ופירוט לכל פעולה.</p><button class="btn w" data-a="hubLog" style="min-height:44px">פתיחת יומן הפעולות המלא</button></div>`}
+/* 28.12.2026: מתג עזרה לצוות בווצאפ (sec_cfg/main.hlp, secPrefs op:'hlpOn'). שרת ישן (בלי S.hlp) – בלי הכרטיס */
+function hlpSetH(S){const s=S&&S.hlp;if(!s||typeof s!=='object')return '';
+ return `<div class="card" id="secHlpSet" style="margin-top:8px"><b>עזרה לצוות בווצאפ</b>
+ <p class="note" style="margin:4px 0 8px">עובד או מנהל ששולח הודעה מהטלפון שרשום בכרטיס שלו יכול לשאול איך עושים כל פעולה באפליקציה, או לשלוח צילום מסך של תקלה. המזכירה עונה לפי המדריך ולפי ההרשאות שלו. בתקלה היא שואלת עד שברור, מציגה סיכום, ופותחת בקשת תיקון רק אחרי שהשולח כתב "כן". נספר בתקרת העלות של המזכירה.</p>
+ <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="hlpOn"${s.on?' checked':''}${s.edit?'':' disabled'}> עזרה לצוות בווצאפ</label>${s.edit?'':'<p class="note" style="margin:6px 0 0">רק מנהל-על יכול לשנות.</p>'}</div>`}
+CHG.hlpOn=async el=>{const on=!!el.checked;el.disabled=true;
+ try{await fnCall('secPrefs',{op:'hlpOn',on});if(X.st&&X.st.hlp)X.st.hlp.on=on;toast(on?'✓ עזרה לצוות בווצאפ פעילה':'✓ עזרה לצוות בווצאפ כבויה')}
+ catch(e){el.checked=!on;toast(e&&e.message||'השמירה נכשלה')}finally{el.disabled=false}};
 /* 29.11.2026 (בקשות מנהלים לעדכון האפליקציה, שלב 4): מתג שיחות הבירור עם מנהלים (sec_cfg/main.mrq, secPrefs op:'mrqOn'). שרת ישן (בלי S.mrq) – בלי הכרטיס */
 function mrqSetH(S){const s=S&&S.mrq;if(!s||typeof s!=='object')return '';
  return `<div class="card" id="secMrqSet" style="margin-top:8px"><b>בקשות מנהלים לעדכון האפליקציה</b>
@@ -1143,7 +1152,7 @@ ACT.wpSave=async()=>{const w=X.wp;if(!w||!w.d||w.busy)return;const x=wpDiff(w),b
  if(bad.length)dlg(`<h3>${done.length?'חלק מהשינויים לא נשמרו':'השינויים לא נשמרו'}</h3>${bad.map(t=>`<p style="overflow-wrap:anywhere">${esc(t)}</p>`).join('')}${done.length?`<p class="note">נשמר: ${esc(done.join(', '))}</p>`:''}<button class="btn w" data-a="closeDlg">סגירה</button>`);else toast('הפרופיל עודכן בווצאפ')};
 /* ---------- /WP ---------- */
 function waSetH(){const c=X.wc;if(!c){if(!X.wcb)wcLoad();return '<div class="empty">טוען…</div>'}if(c.err)return '';
- return weH()+wpH()+`<form class="card" data-f="secWaSetF" id="secWaSet" style="margin-top:8px"><b>ווצאפ</b><p class="note" style="margin:4px 0 8px">${c.connected?'מחובר: <bdi dir="ltr">'+esc(c.num)+'</bdi>'+(c.link==='coexist'?' (דו־קיום עם WhatsApp Business בטלפון)':c.link==='moved'?' (המספר הועבר לשירות)':''):'עוד לא מחובר. אפשר לחבר בכרטיס "חיבור ווצאפ" למעלה.'}</p>
+ return weH()+wpH()+(c.connected&&V.wcQ?`<div class="card" style="margin-top:8px"><b>הקטלוג בווצאפ</b><p class="note" style="margin:4px 0 8px">תמונות, מחירים וקטגוריות מהמלאי, כמו שהלקוחות רואים בפרופיל העסק.</p><button type="button" class="btn w" data-a="go" data-v="wcQ">פתיחת הקטלוג</button></div>`:'')+`<form class="card" data-f="secWaSetF" id="secWaSet" style="margin-top:8px"><b>ווצאפ</b><p class="note" style="margin:4px 0 8px">${c.connected?'מחובר: <bdi dir="ltr">'+esc(c.num)+'</bdi>'+(c.link==='coexist'?' (דו־קיום עם WhatsApp Business בטלפון)':c.link==='moved'?' (המספר הועבר לשירות)':''):'עוד לא מחובר. אפשר לחבר בכרטיס "חיבור ווצאפ" למעלה.'}</p>
  <label class="f"><span>המספר שלי ("מספר המנהל" – רק יומן ותזכורות)</span><input name="num" type="tel" dir="ltr" inputmode="tel" maxlength="20" value="${esc(c.myNum||c.myReq||'')}" placeholder="050-0000000"><small class="note">${c.myNum?'מאושר. מהמספר הזה אפשר לשאול על היומן ולבקש תזכורת ("תזכירי לי מחר ב-10…"). נתוני כספים והוראות אחרות – רק באפליקציה.':c.myReq?'ממתין לאישור מנהל המערכת.':'מנהל המערכת מאשר את המספר.'}</small></label>
  <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;margin-top:8px"><input type="checkbox" name="openOn" value="1"${c.open.on?' checked':''}> הודעת פתיחה לפונה חדש</label><label class="f"><span>נוסח הודעת הפתיחה</span><textarea name="openText" rows="2" class="secin" maxlength="500">${esc(c.open.text||'')}</textarea></label>
  <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;margin-top:8px"><input type="checkbox" name="ackOn" value="1"${c.ack.on?' checked':''}> "קיבלנו" מחוץ לשעות העבודה (<bdi dir="ltr">${esc(c.ackH.f)}–${esc(c.ackH.t)}</bdi>), בימי חול בלבד</label><label class="f"><span>נוסח "קיבלנו"</span><textarea name="ackText" rows="2" class="secin" maxlength="500">${esc(c.ack.text||'')}</textarea></label>

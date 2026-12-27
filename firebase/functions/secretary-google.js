@@ -1908,7 +1908,8 @@ async function ordPrep(db, o, biz, opt) {
   if (b.lines.some((l) => l.st !== 'ok' || l.ctw || typeof l.id !== 'string')) throw pre('ord-blocked', 'יש בטיוטה שורה חוסמת (לפי הקטלוג הנוכחי)');
   const pd = await db.getAll(...[...new Set(b.lines.map((l) => l.id))].map((i) => db.doc('prod/' + i)));
   if (pd.some((d) => !d.exists || SO.isOut({ q: d.get('q'), r: d.get('r') }, stockBr))) throw pre('ord-blocked', 'מוצר בטיוטה אזל במלאי');
-  const items = b.lines.map((l) => Object.assign({ pid: l.id, qty: l.qty, price: l.pr / 100 }, brs.length && !fixed ? { from: br } : {}));
+  // הזמנה מהשיחה בווצאפ (o.wo): בלי מחיר – createCore קובע אותו כמו בהזמנה רגילה (מחיר קבוע ללקוח ← סיטונאי ← רגיל, ולסיטונאי בלי מחיר סיטונאי – הרגיל בלי המע"מ)
+  const items = b.lines.map((l) => Object.assign({ pid: l.id, qty: l.qty }, o.wo === true ? {} : { price: l.pr / 100 }, brs.length && !fixed ? { from: br } : {}));
   const cust = ORD.cleanCust(Object.assign({ name: st.custName || (o.custNew && o.custNew.bn) || '', phone: st.phone }, opt && opt.addr ? { addr: opt.addr } : {})); // טלפון/שם חסר – bad-phone/bad-name
   const raw = ORD.rawItems(items.concat(opt && Array.isArray(opt.extra) ? opt.extra : [])); // extra (27.12.2026): שורות ידניות מהשרת בלבד (דמי משלוח לפי הגדרות המנהל)
   const custId = o.custId ? ORD.idOf(o.custId, 'לקוח') : '';
@@ -1920,6 +1921,18 @@ async function ordQuote(db, o, opt) {
   if (!biz || !biz.features || biz.features.orders !== true) throw pre('feature-off', 'תוספת ההזמנות כבויה בעסק הזה');
   const { ORD, w, br, cust, raw, custId } = await ordPrep(db, o, biz, opt);
   return ORD.createCore(db, w, { reqId: 'dry' + require('crypto').randomBytes(12).toString('hex'), br, cust, raw, note: '', custId, input: {}, src: 'wa', dry: true });
+}
+// מחיר ליחידה לכל מוצר בנפרד, כפי שייגבה בהזמנה (כולל מחיר קבוע ומבצע לכמות הזו) – לרשימת הבחירה בווצאפ. L: [{ pid, qty }] ← [מחיר | null]
+async function ordPrices(db, o, L) {
+  const biz = (T.scope() || {}).biz, ORD = require('./orders')._core, brs = await ordBrs(biz);
+  const w = Object.assign({}, SEC_BY, { biz, branches: brs, activeBr: brs.filter((x) => x.on !== false).map((x) => x.id), mine: null }), br = ORD.brOf(w, o.br);
+  return Promise.all(L.map(async (x) => {
+    try {
+      const r = await ORD.createCore(db, w, { reqId: 'dry' + require('crypto').randomBytes(12).toString('hex'), br, cust: ORD.cleanCust({ name: o.name || 'לקוח', phone: o.phone }), raw: ORD.rawItems([{ pid: x.pid, qty: x.qty }]), note: '', custId: o.custId || '', input: {}, src: 'wa', dry: true });
+      const p = Math.round(r.total / x.qty * 100) / 100;
+      return p > 0 ? p : null;
+    } catch (e) { return null; }
+  }));
 }
 async function ordCreateFromSec(db, o, opt) {
   const ORD = require('./orders')._core;
@@ -3908,7 +3921,7 @@ exports.secMailHook = onMessagePublished({ topic: G.TOPIC, region: LEGACY_REGION
   const msg = ev && ev.data && ev.data.message;
   try { await mailHook(msg && typeof msg.data === 'string' ? msg.data : '', {}); } catch (e) { logger.error('secretary-google: hook failed', { reason: (e && e.details && e.details.reason) || 'internal', name: e && e.name }); }
 });
-exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minutes', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300, memory: '256MiB', secrets: SECRETS }, async () => {
+exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minutes', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300, memory: '256MiB', secrets: [...SECRETS, require('firebase-functions/params').defineSecret('WA_ACCESS_TOKEN'), require('./lib/wa-tok').WA_TOK_KEY] }, async () => { // ווצאפ: ניקוי דפי אכיל עונה גם ללקוח שכתב בווצאפ
   const r = await syncAll();
   logger.info('secretary-google: sync done', r);
 });
@@ -3937,7 +3950,7 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: {
   mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
   outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailApi: { list: mailList, get: mailGet, draft: mailDraft, done: mailDone, refine: refineOp, mailDoc, searchIn, gmailSearch, ensureIn, routeFile, histInfo, trashOne, newDraft, sendNew, mailCfgOf, GX_RE, NEW_ID_RE },
-  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, secReq, ordQuote, ordBrs, ordState, custLive, prodOf, PROD_F, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
+  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, secReq, ordQuote, ordBrs, ordPrices, ordBrs, ordState, custLive, prodOf, PROD_F, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },
 } });

@@ -663,4 +663,4 @@ function systemPrompt(o) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { RULE2, RULE2_AGENT, cleanFin, toolsFor, declsOf, runTool, sourceOf, verify, policyOf, applyPolicy, systemPrompt, forecast, loanCalc, ideas, TXT, RE, FIN_TOOLS, DECL, fmtAt, dayOf, appHelp, useGuide }; // appHelp – גם לגיטי עונה לצוות (lib/sec-staff.js, 29.11.2026)
+module.exports = { appGuide, RULE2, RULE2_AGENT, cleanFin, toolsFor, declsOf, runTool, sourceOf, verify, policyOf, applyPolicy, systemPrompt, forecast, loanCalc, ideas, TXT, RE, FIN_TOOLS, DECL, fmtAt, dayOf, appHelp, useGuide }; // appHelp – גם לגיטי עונה לצוות (lib/sec-staff.js, 29.11.2026)

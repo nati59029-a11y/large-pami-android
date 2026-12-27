@@ -35,6 +35,7 @@ function contentOf(m) {
   } else if (t === 'contacts') {
     o.ty = 'contact';
     o.x = arr(m.contacts).slice(0, 10).map((c) => [cl(obj(obj(c).name).formatted_name, 100)].concat(arr(obj(c).phones).slice(0, 3).map((p) => cl(obj(p).phone, 40))).filter(Boolean).join(' ')).join('\n');
+  } else if (t === 'order') { o.ty = 'text'; const n = arr(obj(m.order).product_items).length; o.x = cl('סל מהקטלוג (' + n + ' מוצרים)' + (obj(m.order).text ? ': ' + obj(m.order).text : ''), 1000); // 27.12.2026
   } else if (t === 'button') { o.ty = 'text'; o.x = cl(obj(m.button).text, 1000); } else if (t === 'interactive') {
     const i = obj(m.interactive); o.ty = 'text'; o.x = cl(obj(i.button_reply || i.list_reply).title || obj(i.body).text, 1000);
   } else if (t === 'template') { o.ty = 'text'; o.x = '[הודעת תבנית]'; } else if (t === 'reaction') { const r = obj(m.reaction); return { ty: 'reaction', to: String(r.message_id || '').slice(0, 300), em: cl(r.emoji, 16) }; } else if (t === 'revoke') return { ty: 'revoke', to: String(obj(m.revoke).original_message_id || '').slice(0, 300) };
@@ -193,7 +194,7 @@ async function putHist(db, list, now, mgr) {
 async function out(db, to, wamid, payload, now) {
   const p = payload || {}, wa = W.waNum(to);
   if (!wa || !wamid) return;
-  const c = p.tpl ? { ty: 'text', x: '[תבנית] ' + (cl(p.tpl.label, 100) || p.tpl.name) } : p.doc ? { ty: 'document', x: cl(p.doc.caption, 1000) || cl(p.doc.filename, 120) } : { ty: 'text', x: cl(String(p.text || ''), TEXT) };
+  const c = p.img ? { ty: 'text', x: '[תמונה] ' + cl(p.img.caption, 200) } : p.wi && p.wi.img ? { ty: 'text', x: '[תמונה] ' + cl(String(p.text || ''), TEXT) } : p.tpl ? { ty: 'text', x: '[תבנית] ' + (cl(p.tpl.label, 100) || p.tpl.name) } : p.doc ? { ty: 'document', x: cl(p.doc.caption, 1000) || cl(p.doc.filename, 120) } : { ty: 'text', x: cl(String(p.text || ''), TEXT) };
   await putLive(db, { wa, wamid, d: 'o', t: now, src: 'api', st: 'sent', c }, now);
 }
 

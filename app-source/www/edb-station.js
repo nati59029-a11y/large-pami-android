@@ -86,6 +86,7 @@ const fp=(id,i)=>pre()+'edb_tmp/'+id+'/p'+i+'.png';
 const dec=d=>Object.assign({id:idOf(d)},Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,fvj(v)])));
 const fld=o=>{const f={};for(const k in o){const v=o[k];f[k]=typeof v==='boolean'?{booleanValue:v}:typeof v==='number'?{integerValue:String(Math.round(v))}:{stringValue:String(v)}}return f};
 const mask=ks=>ks.map(k=>'updateMask.fieldPaths='+k).join('&');
+const frH=v=>String(v||'').replace(/^972(\d{8,9})@wa\.invalid$/,'ווצאפ 0$1');
 const rid=()=>{const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',b=new Uint8Array(20);crypto.getRandomValues(b);return Array.from(b,x=>a[x%62]).join('')};
 const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'עכשיו':m<60?'לפני '+m+' דק\'':m<1440?'לפני '+Math.round(m/60)+' שע\'':'לפני '+Math.round(m/1440)+' ימים'};
 
@@ -402,7 +403,7 @@ async function hPoll(force){if(!ok()||!cfg().on||HL.run||(!force&&Date.now()-HL.
     const d=(q||[]).find(y=>y&&y.document);if(d){const m=dec(d.document);HL.M.set(x.id,{mid:m.id,subj:String(m.subj||'').slice(0,80),from:String(m.from||'').slice(0,80)})}}catch(e){}}}
  catch(e){}finally{HL.run=0}hv()}
 function hv(){const G=cfg().on&&ok()?holdG(HL.L,HL.M):[];if(!G.length){box('edbHold','');return}
- const row=g=>`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line,#888)"><div style="font-size:1.2rem;font-weight:800;overflow-wrap:anywhere">${fnH(g.subj||'הזמנה מהמייל')}${g.ids.length>1?' · '+g.ids.length+' דפים':''}</div>${g.from?`<div class="note" dir="auto" style="overflow-wrap:anywhere">${esc(g.from)}</div>`:''}<div class="note">ממתינה לאיסוף ${ago(g.at)}</div>
+ const row=g=>`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line,#888)"><div style="font-size:1.2rem;font-weight:800;overflow-wrap:anywhere">${fnH(g.subj||'הזמנה מהמייל')}${g.ids.length>1?' · '+g.ids.length+' דפים':''}</div>${g.from?`<div class="note" dir="auto" style="overflow-wrap:anywhere">${esc(frH(g.from))}</div>`:''}<div class="note">ממתינה לאיסוף ${ago(g.at)}</div>
 <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn grow" data-a="edbHgo" data-v="${esc(g.k)}" style="min-height:56px;font-size:1.2rem;font-weight:800">הלקוחה הגיעה – להדפיס</button><button class="btn r" data-a="edbHx" data-v="${esc(g.k)}" style="min-height:56px">${armed('edbHx|'+g.k)?'לחצו שוב לאישור הביטול':'ביטול'}</button></div></div>`;
  box('edbHold',`<div style="border-inline-start:6px solid #e6a21a;padding-inline-start:12px"><div style="font-size:1.35rem;font-weight:800;color:#e6a21a">הזמנות ממתינות לאיסוף (${G.length})</div><div style="font-size:1.05rem">הזמנות מהמייל שלא הודפסו, כדי לשמור על טריות הדף. כשהלקוחה מגיעה – לוחצים על ההזמנה שלה.</div>${G.map(row).join('')}</div>`,
   'top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:min(600px,94vw);max-height:45vh;border:4px solid #e6a21a;')}

@@ -107,6 +107,7 @@ function cfgOf(snap, bizId) {
     rate: { hour: Number.isInteger(d.rate && d.rate.hour) ? d.rate.hour : RATE_HOUR, day: Number.isInteger(d.rate && d.rate.day) ? d.rate.day : RATE_DAY },
     // 15.11.2026 ("תגובה למזכירה"): כללים אישיים של מנהל – פעיל כברירת מחדל (החלטת בעל הפרויקט); learn:false במסמך = כבוי בעסק
     learn: d.learn !== false,
+    hlp: require('./secretary-help')._core.enabled(d, bizId), // 28.12.2026: עזרה לצוות בווצאפ
     mrq: d.mrq === true, // 29.11.2026 (בקשות מנהלים, שלב 4): שיחות בירור עם מנהלים – כבוי כברירת מחדל (secretary-mrq.js)
     cmt: d.cmt === true, // 24.11.2026 (גיטי, סבב 3 חלק ב): זיהוי התחייבויות – כבוי כברירת מחדל (lib/sec-cmt.js)
     idn: require('./lib/sec-staff').idnOf(d, bizId), // 29.11.2026 (סבב שינוי 2): שם המזכירה / המזכירה של
@@ -215,6 +216,7 @@ async function secState(request) {
   out.grp = { on: grpOn, n: grpOn && cfg.grp.length ? (await GRP.allowedGroups(T.tdb(), cfg.grp)).length : 0, edit: !!who.superadmin }; // edit – רק מנהל־העל (24.11.2026, החלטה 5)
   out.idn = { nm: cfg.idn.nm, of: cfg.idn.of, def: !!cfg.idn.def, max: require('./lib/sec-staff').IDN_MAX, edit: !brLimited }; // 29.11.2026 (סבב שינוי 2): שם המזכירה לכל העסק
   out.cmt = { on: cfg.cmt, edit: !brLimited };
+  out.hlp = { on: cfg.hlp, edit: !!who.superadmin }; // 28.12.2026: עזרה לצוות בווצאפ
   out.mrq = { on: cfg.mrq, edit: !!who.superadmin }; // 29.11.2026 (בקשות מנהלים, שלב 4): מתג עסקי, כמו cmt // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
   if (AG.agentOn(cfg, who.uid)) out.ad = true; // 16.12.2026: גיטי עוברת לעומק לבד – האפליקציה מסתירה את הכפתור "חשבי לעומק"
   if (AG.agentOn(cfg, who.uid)) out.stf = { on: cfg.stf === true, edit: !brLimited }; // 3.12.2026 (שלב 8): מתג "גיטי לעובדים" – רק כשגיטי החדשה דלוקה למנהל
@@ -679,6 +681,13 @@ async function secPrefs(request) {
     b.set(main, { stf: input.on, upd: t }, { merge: true });
     b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'stfOn' : 'stfOff'));
     out = { stf: input.on };
+  } else if (input.op === 'hlpOn') {
+    // 28.12.2026: מתג "עזרה לצוות בווצאפ" (secretary-help.js) לכל העסק. רק מנהל-על
+    if (!who.superadmin) throw deny('super-only', 'רק מנהל-על יכול לשנות את ההגדרה הזו');
+    if (typeof input.on !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    b.set(main, { hlp: input.on, upd: t }, { merge: true });
+    b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'hlpOn' : 'hlpOff'));
+    out = { hlp: input.on };
   } else if (input.op === 'mrqOn') {
     // 29.11.2026 (בקשות מנהלים, שלב 4): מתג שיחות הבירור עם מנהלים (secretary-mrq.js) לכל העסק. סבב 4: רק מנהל-על
     if (!who.superadmin) throw deny('super-only', 'רק מנהל-על יכול לשנות את ההגדרה הזו');

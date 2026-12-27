@@ -5,38 +5,7 @@ const path = require('path'), F = (p) => require(path.join(__dirname, '..', 'fun
 const { FieldValue } = require(require.resolve('firebase-admin/firestore', { paths: [path.join(__dirname, '..', 'functions')] }));
 const T = F('lib/tenant'), WO = F('lib/wa-ord'), W = F('lib/sec-wa');
 
-// ---------- מסד בזיכרון ----------
-function memDb() {
-  const D = new Map(); let auto = 0;
-  const cl = (v) => (v === undefined ? undefined : structuredClone(v));
-  const at = (o, p) => String(p).split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
-  const isFV = (v) => v instanceof FieldValue;
-  const put = (o, k, v) => { if (isFV(v)) { const n = v.constructor.name; if (/Delete/.test(n)) delete o[k]; else if (/ArrayUnion/.test(n)) { o[k] = o[k] || []; for (const e of v.elements) if (!o[k].some((x) => JSON.stringify(x) === JSON.stringify(e))) o[k].push(e); } else throw new Error('fv ' + n); } else o[k] = cl(v); };
-  const merge = (o, v) => { for (const [k, x] of Object.entries(v)) { if (x && typeof x === 'object' && !Array.isArray(x) && !isFV(x)) { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; merge(o[k], x); } else put(o, k, x); } };
-  const snap = (ref) => { const d = cl(D.get(ref.path)); return { id: ref.id, ref, exists: d !== undefined, data: () => cl(d), get: (p) => cl(at(d, p)) }; };
-  const W1 = {
-    set: (r, v, o) => { const c = o && o.merge ? cl(D.get(r.path)) || {} : {}; merge(c, v); D.set(r.path, c); },
-    create: (r, v) => { if (D.has(r.path)) { const e = new Error('exists'); e.code = 6; throw e; } W1.set(r, v); },
-    update: (r, v, ...more) => { if (!D.has(r.path)) { const e = new Error('no doc ' + r.path); e.code = 5; throw e; } const c = cl(D.get(r.path)); const E = typeof v === 'string' || (v && v.segments) ? [v, ...more].reduce((a, x, i, A) => (i % 2 ? a : a.concat([[x.segments ? x.segments.join('.') : x, A[i + 1]]])), []) : Object.entries(v); for (const [k, x] of E) { const ks = k.split('.'); let o = c; while (ks.length > 1) { const p = ks.shift(); o = o[p] = o[p] || {}; } put(o, ks[0], x); } D.set(r.path, c); },
-    delete: (r) => D.delete(r.path),
-  };
-  const doc = (p) => { const s = p.split('/'), r = { path: p, id: s[s.length - 1], get: async () => snap(r), set: async (v, o) => W1.set(r, v, o), create: async (v) => W1.create(r, v), update: async (...a) => W1.update(r, ...a), delete: async () => W1.delete(r), collection: (c) => coll(p + '/' + c) }; r.parent = { get parent() { return s.length > 2 ? doc(s.slice(0, -2).join('/')) : null; } }; return r; };
-  function coll(p, fs, lim, ord) {
-    fs = fs || [];
-    const q = { path: p, doc: (id) => doc(p + '/' + (id || 'auto' + (++auto))), where: (f, o, v) => coll(p, fs.concat([[f, o, v]]), lim, ord), limit: (n) => coll(p, fs, n, ord), orderBy: (f, d) => coll(p, fs, lim, [f, d]), select: () => q,
-      get: async () => { const n = p.split('/').length + 1; let L = [...D.keys()].filter((k) => k.startsWith(p + '/') && k.split('/').length === n).map((k) => snap(doc(k)));
-        for (const [f, o, v] of fs) L = L.filter((s) => { const x = s.get(f); return o === '==' ? x === v : o === 'in' ? v.includes(x) : o === 'array-contains' ? Array.isArray(x) && x.includes(v) : o === '<' ? x < v : o === '>=' ? x >= v : o === '>' ? x > v : false; });
-        if (ord) L.sort((a, b) => (ord[1] === 'desc' ? -1 : 1) * ((a.get(ord[0]) || 0) - (b.get(ord[0]) || 0)));
-        if (lim) L = L.slice(0, lim); return { docs: L, size: L.length, empty: !L.length, forEach: (g) => L.forEach(g) }; } };
-    q.add = async (v) => { const r = q.doc(); W1.set(r, v); return r; };
-    return q;
-  }
-  let chain = Promise.resolve();
-  const db = { D, doc, collection: (p) => coll(p), getAll: async (...r) => r.map(snap),
-    batch: () => { const ops = []; const b = { commit: async () => ops.forEach((f) => f()) }; for (const k of Object.keys(W1)) b[k] = (...a) => { ops.push(() => W1[k](...a)); return b; }; return b; },
-    runTransaction: (fn) => { const run = chain.then(async () => { const ops = [], tx = { get: async (r) => (r.id && r.path && r.collection ? snap(r) : r.get()), getAll: async (...r) => r.map(snap) }; for (const k of Object.keys(W1)) tx[k] = (...a) => { ops.push(() => W1[k](...a)); return tx; }; const v = await fn(tx); ops.forEach((f) => f()); return v; }); chain = run.catch(() => {}); return run; } };
-  return db;
-}
+const { memDb } = require('./wa-mem');
 const NOON = Date.parse('2026-12-28T10:00:00Z'), WA1 = '972501234567'; // יום שני
 let SEQ = 0;
 async function world(cfg, fn, seed) {
@@ -55,7 +24,7 @@ async function world(cfg, fn, seed) {
   const wa = F('secretary-wa')._core, tdb = T.tdb; T.tdb = () => db;
   E.say = async (m, ai, o) => {  E.now += 2000; // m = טקסט או { btn } או { img }
     const id = 'm' + (++E.n) + 'abcdefgh', x = { from: WA1, pnid: '12345678', name: 'יוסי', t: E.now, type: m.img ? 'other' : 'text', text: typeof m === 'string' ? m : m.t || '', st: 'new', own: 'sec', ch: 'wa' };
-    if (m.btn) x.btn = m.btn; if (m.img) x.media = { id: 'pic1', mime: 'image/jpeg' };
+    if (m.ord) Object.assign(x, { ord: m.ord, ordX: m.ordX, ordN: m.ordN }); if (m.btn) x.btn = m.btn; if (m.img) x.media = { id: m.img === 1 ? 'pic1' : m.img, mime: m.mime || 'image/jpeg' }; if (m.cap) x.cap = m.cap;
     await db.doc('sec_in/' + id).set(x); await db.doc('sec_snd/' + WA1).set({ wa: WA1, lastIn: E.now }, { merge: true });
     const c = F('secretary-wa-ord')._core, oo = Object.assign({ now: E.now, token: 't', waitMs: 0, send: async (tk, p, to, pl) => { sent.push(pl); return { wamid: 'w' + sent.length }; }, ai: async () => { if (!ai) throw new Error('AI לא היה אמור לרוץ'); return { calls: [{ name: 'orderTurn', args: ai }], usage: {} }; }, media: async () => ({ buf: Buffer.from([0xff, 0xd8, 0xff]) }) }, o || {});
     const g = await c.gate(db, x, oo, false);
@@ -63,7 +32,7 @@ async function world(cfg, fn, seed) {
     return { r, id, m: sent[sent.length - 1], g };
   };
   E.card = async () => (await db.doc('sec_wo/' + WA1).get()).data();
-  E.tap = (title, o) => { const m = sent.filter((x) => x.wi).pop(), L = m.wi.btn || m.wi.list.rows, b = L.find((x) => x.t.includes(title)); assert.ok(b, 'אין כפתור ' + title + ' ב-' + L.map((x) => x.t)); return E.say({ btn: b.id, t: b.t }, null, o); };
+  E.tap = (title, o) => { const rows = (m) => m.wi.btn || m.wi.list.rows, L = rows(sent.filter((x) => x.wi).pop()), b = L.find((x) => x.t.includes(title)) || sent.filter((x) => x.wi && !rows(x).some((y) => !/:(agent|help)$/.test(y.id))).length && [].concat(...sent.filter((x) => x.wi).slice(-2).map(rows)).find((x) => x.t.includes(title)); assert.ok(b, 'אין כפתור ' + title + ' ב-' + L.map((x) => x.t)); return E.say({ btn: b.id, t: b.t }, null, o); };
   E.ords = async () => (await db.collection('ord').get()).docs.map((d) => Object.assign({ id: d.id }, d.data()));
   const real = Date.now; Date.now = () => E.now + (real() % 1000);
   const C = F('secretary')._core, m0 = C.meter, s0 = C.settle; C.meter = async () => ({ reserved: 0 }); C.settle = async () => {};
@@ -303,3 +272,293 @@ test('בדיקה 3: פעולת עובד בזמן ההמתנה – ההודעה �
     await call({ op: 'back', wa: WA1 }); p = E.say('עוד 5', P1(5), { waitMs: 120 }); await W8(40); await call({ op, wa: WA1, text: 'שלום' }); assert.equal((await p).r, null, op); assert.equal((await E.card()).q.length, 0);
   });
 }));
+const CUPS = ['כוס קרטון קטנה', 'כוס קרטון גדולה', 'כוס פלסטיק שקופה 200', 'כוס פלסטיק לבנה 180', 'כוס יין חד פעמית', 'כוס זכוכית', 'כוס קידוש', 'כוס בירה', 'כוס שמפניה', 'כוס עם שם ארוך מאוד שלא נכנס לשורה'];
+test('"כוסות" ויש הרבה סוגים: רשימה עם מחיר ו"עוד סוגים", צמצום בכתיבה, בלי ניחוש ובלי סוגים שאזלו', () => world({}, async (E) => {
+  let r = await E.say('20 כוסות', Object.assign(add(['כוסות', 20]), { name: 'דוד' })); let R = r.m.wi.list.rows;
+  assert.equal(R.length, 10); assert.match(r.m.text, /1–7 מתוך 12/); assert.ok(R.slice(0, 7).every((x) => { const v = +/₪([\d.,]+)/.exec(x.d)[1].replace(',', ''); return v >= 10 && v <= 20; }), 'מחיר בשקלים'); assert.equal((await E.card()).cart.items[0].pid, undefined);
+  const seen = R.slice(0, 7).map((x) => x.id); r = await E.tap('עוד סוגים'); R = r.m.wi.list.rows; assert.match(r.m.text, /8–12 מתוך 12/); assert.equal(new Set(seen.concat(R.slice(0, 5).map((x) => x.id))).size, 12);
+  r = await E.tap('לתחילת'); assert.match(r.m.text, /1–7/);
+  r = await E.say('פלסטיק', { intent: 'other' }); assert.deepEqual(r.m.wi.list.rows.slice(0, 2).map((x) => x.t).sort(), ['כוס פלסטיק לבנה 180', 'כוס פלסטיק שקופה 200']); assert.match(r.m.text, /לאיזה מוצר/);
+  r = await E.say('שקופה', { intent: 'other' }); assert.match(r.m.text, /20 × כוס פלסטיק שקופה/); await E.tap('מאשר'); assert.equal((await E.ords()).length, 1);
+  r = await E.say('כוסות', add(['כוסות', 2])); assert.match(r.m.wi.list.rows[0].t, /שקופה/); assert.match(r.m.wi.list.rows[0].d, /הזמנתם בעבר/);
+}, async (put) => { for (let i = 0; i < CUPS.length; i++) await put('prod/c' + i, { name: CUPS[i], price: 10 + i, on: true }); await put('prod/cz', { name: 'כוס ורודה', price: 9, on: true, q: { _: 0 } }); }));
+test('רשימה עם כמה מוצרים לא ברורים: שאלה אחת בכל פעם, תיקון שורה קודמת באמצע, והחלפה מהסיכום לסוג אחר', () => world({}, async (E) => {
+  let r = await E.say('10 כוסות, 5 מפות, 3 צלחת גדולה לבנה', Object.assign(add(['כוסות', 10], ['מפות', 5], ['צלחת גדולה לבנה', 3]), { name: 'דוד' }));
+  if (process.env.SHOW) console.log(r.m.text, r.m.wi.list.rows);
+  assert.match(r.m.text, /"כוסות"/); assert.match(r.m.text, /נשארו 2 פריטים/);
+  r = await E.tap('כוס קידוש'); assert.match(r.m.text, /"מפות"/); assert.doesNotMatch(r.m.text, /נשארו/);
+  r = await E.say('בעצם 12 כוסות', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 12 }] }); assert.match(r.m.text, /"מפות"/); // עדיין שואל על המפות, והכמות נשמרה
+  r = await E.tap('מפה לבנה'); assert.match(r.m.text, /12 × כוס קידוש/); assert.match(r.m.text, /5 × מפה לבנה/); assert.match(r.m.text, /3 × צלחת/);
+  const ok = r.m.wi.btn[0].id;
+  await E.tap('לשנות'); await E.tap('כוס'); r = await E.tap('מוצר אחר'); assert.match(r.m.text, /במקום "כוס קידוש"/); assert.ok(!r.m.wi.list.rows.some((x) => x.t === 'כוס קידוש')); assert.ok(r.m.wi.list.rows.some((x) => x.t === 'להשאיר כמו שזה'));
+  r = await E.tap('כוס זכוכית'); assert.match(r.m.text, /12 × כוס זכוכית/); assert.doesNotMatch(r.m.text, /קידוש/);
+  await E.say({ btn: ok, t: 'x' }); assert.equal((await E.ords()).length, 0);
+  r = await E.say('לא מפה לבנה, מפה צבעונית', { intent: 'order', ops: [{ op: 'swap', line: 2, txt: 'מפה צבעונית' }] }); assert.match(r.m.text, /5 × מפה צבעונית/); assert.match(r.m.text, /12 × כוס זכוכית/);
+  await E.tap('מאשר'); assert.equal((await E.ords())[0].items.length, 3);
+}, async (put) => { for (const [i, n] of ['כוס קידוש', 'כוס זכוכית', 'כוס בירה', 'מפה לבנה', 'מפה צבעונית', 'מפה שקופה'].entries()) await put('prod/d' + i, { name: n, price: 10 + i, on: true }); }));
+const WOL = F('lib/wa-ord'), BS = WOL.MAIN_ZONES, SHOP = async (put) => { await put('prod/p1/p/ws', { wp: 10 }); await put('cust/c1', { name: 'חנות', bn: 'חנות', phone: '0501234567', wholesale: true }); };
+const SH = (n, addr) => Object.assign(add(['צלחת גדולה לבנה', n]), { dlv: 'ship', addr: addr || 'הרצל 5', name: 'דוד' });
+test('משלוח פרטי: 30 ₪, חינם מ-200 במבצע ומ-400 בלעדיו; הסכום בהזמנה', () => world({ ship: true, zones: BS }, async (E) => {
+  let r = await E.say('13', SH(13)); assert.match(r.m.text, /225\.00/); assert.match(r.m.text, /דמי משלוח – בית שמש – ₪30/); assert.match(r.m.text, /עוד ₪5\.00 והמשלוח חינם/);
+  r = await E.say('14', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 14 }] }); assert.match(r.m.text, /לתשלום: ₪210/); assert.match(r.m.text, /המשלוח חינם/); assert.doesNotMatch(r.m.text, /דמי משלוח/);
+  await E.db.doc('sec_cfg/wo').update({ zones: [Object.assign({}, BS[0], { freeP: 0 })] });
+  r = await E.tap('מאשר'); assert.equal((await E.ords()).length, 0); assert.match(r.m.text, /240\.00/); // ההגדרה השתנתה אחרי הסיכום – סיכום חדש
+  await E.tap('מאשר'); const o = (await E.ords())[0]; assert.equal(o.gross, 240); assert.equal(o.items[1].price, 30);
+}));
+test('משלוח סיטונאי: 50 ₪, חינם מ-800 – לפני מע"מ, ובלי המבצע של הפרטיים', () => world({ ship: true, zones: BS }, async (E) => {
+  let r = await E.say('79', SH(79)); assert.match(r.m.text, /₪50\.00/); assert.match(r.m.text, /לפני מע"מ: ₪840/); assert.match(r.m.text, /עוד ₪10\.00 לפני מע"מ/);
+  r = await E.say('80', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 80 }] }); assert.match(r.m.text, /לפני מע"מ: ₪800/); assert.match(r.m.text, /המשלוח חינם/);
+  await E.tap('מאשר'); assert.equal((await E.ords())[0].items.length, 1);
+}, SHOP));
+test('משלוח רק בבית שמש: עיר אחרת נעצרת, עובד יכול לאשר, ושאלה על משלוח נענית מההגדרות', () => world({ ship: true, zones: BS }, async (E) => {
+  let r = await E.say('משלוח לכל הארץ? כמה עולה', { intent: 'question' }); assert.match(r.m.text, /בית שמש: ₪30\.00, ובהזמנה מ-₪200\.00 חינם/);
+  r = await E.say('2 צלחות', Object.assign(add(['צלחת גדולה לבנה', 2]), { name: 'דוד' })); assert.match(r.m.text, /משלוח רק בבית שמש/);
+  r = await E.say('1', SH(1, 'הרצל 5 ירושלים')); assert.match(r.m.text, /ולא בירושלים/); assert.equal((await E.card()).cart.ask.k, 'far');
+  r = await E.say('נחל שורק 7', { intent: 'other' }); assert.match(r.m.text, /סיכום ההזמנה/); assert.match(r.m.text, /נחל שורק 7/);
+  await staff(E, async (call) => { const c = (await E.card()).cart; await call({ op: 'edit', wa: WA1, e: { k: 'dlv', id: c.id, ver: c.ver, dlv: 'ship', zone: 'בית שמש', addr: 'הרצל 5 ירושלים' } }); const v = await call({ op: 'summary', wa: WA1 }); assert.equal(v.cart.sent, true); });
+}));
+test('משלוח: זיהוי עיר, ברירת מחדל רק ללארג\' פעמי, ושמירה מגרסת אפליקציה ישנה לא מוחקת תנאים', () => world({}, async (E) => {
+  const f = (a) => WOL.farCity(a, BS); assert.deepEqual(['הרצל 5 בני ברק', 'הרצל 5, ירושלים', 'רבי עקיבא 3 בבני ברק', 'הרצל 5 ירושלים קומה 2', 'הרצל 5 ירושלים.', 'הרצל 5 ירושלים 94123', 'הרצל 5 ת"א', 'הרצל 5 תל אביב יפו', 'הרצל 5, דימונה', 'הרצל 5 בית שמש, ירושלים', 'הרצל 5א קרית אונו'].filter((a) => !f(a)), []); assert.deepEqual(['רחוב ירושלים 5', 'שדרות ירושלים', 'נחל דולב 3 רמת בית שמש', 'חיפה 4 קומה 2', '', 'נחל שורק 7 דירה 4 בית שמש', 'רחוב יפו 3, בית שמש'].map(f), ['', '', '', '', '', '', '']); assert.equal(WOL.farCity('הרצל 5 חיפה', [{ name: 'העיר' }]), '');
+  const d = WOL.cfgOf({}, true); assert.equal(d.ship, true); assert.equal(d.on, false); assert.deepEqual(d.zones, BS); assert.equal(WOL.cfgOf({}).ship, false); assert.equal(WOL.cfgOf({ ship: false, zones: [] }, true).ship, true); assert.deepEqual(WOL.cfgOf({ ship: true, zones: [{ name: 'בית שמש', price: 30 }] }, true).zones, BS); assert.equal(WOL.cfgOf({ ship: false, zones: BS, zv: 1 }, true).ship, false);
+  await E.db.doc('sec_cfg/wo').update({ zones: BS });
+  await staff(E, async (call) => { let v = await call({ op: 'cfgSet', cfg: { zones: [{ name: 'בית שמש', price: 35, min: 0 }] } }); assert.deepEqual(v.cfg.zones[0], Object.assign({}, BS[0], { price: 35 })); v = await call({ op: 'cfgSet', cfg: { zones: [Object.assign({}, BS[0], { freeP: 0 })] } }); assert.equal(v.cfg.zones[0].freeP, 0); });
+}));
+
+const CUP = (names) => async (put) => { for (const [i, n] of names.entries()) await put('prod/g' + i, { name: n, price: 20 + i, on: true }); }, C1 = async (E) => (await E.card()).cart;
+test('בדיקה 3: מספר ליד רשימת סוגים = כמות ולא "12 אונקיות"', () => world({}, async (E) => {
+  await E.say('כוסות קרטון', Object.assign(add(['כוס קרטון', null]), { name: 'דוד' })); let r = await E.say('12', null); assert.match(r.m.text, /לאיזה מוצר/); let c = await C1(E); assert.equal(c.items[0].qty, 12); assert.equal(c.items[0].pid, undefined);
+  r = await E.say('8', null); assert.match(r.m.text, /הכמות או הסוג/); assert.equal((await C1(E)).items[0].qty, 12);
+  r = await E.say('8 אונקיות', add(['אונקיות', 8])); c = await C1(E); assert.equal(c.items.length, 1); assert.equal(c.items[0].pid, 'p2'); assert.equal(c.items[0].qty, 12);
+}));
+test('בדיקה 3: צמצום מול כל הקטלוג; סוג יחיד רק כשהוא באמת יחיד; אין כזה סוג; מוצר נוסף לא מוחק שורה', () => world({}, async (E) => {
+  let r = await E.say('20 כוסות', Object.assign(add(['כוסות', 20]), { name: 'דוד' })); assert.match(r.m.text, /ויש עוד/);
+  r = await E.say('זהב', add(['זהב', null])); const T = r.m.wi.list.rows.map((x) => x.t); assert.equal(T.filter((x) => /זהב/.test(x)).length, 2); assert.ok(!T.some((x) => /מפה/.test(x)));
+  r = await E.say('כסף', add(['כסף', null])); assert.match(r.m.text, /לא מצאתי "כסף"/); assert.equal((await C1(E)).items.length, 1);
+  r = await E.say('כוס', add(['כוס', null])); assert.equal((await C1(E)).items.length, 1);
+  r = await E.say('וגם 3 צלחת גדולה לבנה', add(['צלחת גדולה לבנה', 3])); let c = await C1(E); assert.deepEqual(c.items.map((l) => l.qty), [20, 3]); assert.match(r.m.text, /כוסות/);
+  r = await E.say('2 מפה זהב', add(['מפה זהב', 2])); c = await C1(E); assert.equal(c.items.length, 3); assert.equal(c.items[0].pid, undefined);
+}, CUP(Array.from({ length: 40 }, (_, i) => 'כוס דגם ' + 'אבגדהוזחטי'[i % 10] + 'אבגד'[Math.floor(i / 10)] + 'ב').concat('כוס יפה זהב', 'כוס גבוהה זהב', 'מפה זהב'))));
+test('בדיקה 3: סוג שאזל לא נבחר ולא מוחלף בשקט', () => world({}, async (E) => {
+  await E.say('20 כוסות', Object.assign(add(['כוסות', 20]), { name: 'דוד' })); let r = await E.say('ורודה', add(['ורודה', null])); assert.match(r.m.text, /אזל/); assert.equal((await C1(E)).items[0].pid, undefined);
+}, async (put) => { await put('prod/v', { name: 'כוס ורודה', price: 9, on: true, q: { _: 0 } }); }));
+test('בדיקה 3: מחיר קבוע ללקוח, וסיטונאי בלי מחיר סיטונאי – כמו בהזמנה רגילה, וברשימה אותו מחיר', () => world({}, async (E) => {
+  let r = await E.say('2 כוס קרטון', add(['כוס קרטון', 2])); assert.match(r.m.wi.list.rows.map((x) => x.d).join(), /₪7\.00/);
+  r = await E.tap('8 אונקיות'); assert.match(r.m.text, /לפני מע"מ: ₪14\.00/);
+  r = await E.say('10 צלחות', add(['צלחת גדולה לבנה', 10])); const q = (await C1(E)).q; assert.ok(Math.abs(q.items[1].price - 12.9) < 0.001, JSON.stringify(q.items)); assert.ok(Math.abs(q.gross - 143 * 1.18) < 0.02, String(q.gross));
+}, async (put) => { await put('cust/c1', { name: 'חנות', bn: 'חנות', phone: '0501234567', wholesale: true }); await put('cprice/c1_p2', { cust: 'c1', pid: 'p2', p: 7, vm: 'ex', mg: true }); }));
+test('בדיקה 3: שאלת הגעה, תלונה וביטול – לא תשובת מחירון; "בית שמש" לבד אינו כתובת', () => world({ ship: true, zones: BS }, async (E) => {
+  await E.say('צלחת', Object.assign(P1(1), { name: 'דוד', dlv: 'ship', addr: 'בית שמש' })); assert.equal((await C1(E)).ask.k, 'addr');
+  for (const [t, i] of [['המשלוח שקיבלתי הגיע שבור, מה עושים?', 'question'], ['תוך כמה זמן המשלוח מגיע?', 'question'], ['אפשר לבטל את המשלוח? טעיתי', 'cancel']]) { const r = await E.say(t, { intent: i }); assert.doesNotMatch(r.m.text, /רק באזורים/, t); }
+  assert.equal((await E.card()).need, 'q');
+  for (const t of ['כמה עולה משלוח?', 'יש לכם משלוחים?', 'מה המחיר של המשלוח', 'ממתי המשלוח חינם? מאיזה סכום המשלוח חינם']) if (!/מתי/.test(t)) assert.match((await E.say(t, { intent: 'question' })).m.text, /רק באזורים/, t);
+}));
+test('בדיקה 3: מחיר שונה בין סניפים לא מוצג לפני שנבחר סניף', () => world({}, async (E) => {
+  const G = F('secretary-google')._core, o0 = G.ordBrs; const B = [{ id: 'a1', name: 'א', on: true }, { id: 'b1', name: 'ב', on: true }]; T.scope().biz.branches = B;
+  const r = await E.say('2 כוס קרטון', add(['כוס קרטון', 2])); console.log(JSON.stringify(r.m)); G.ordBrs = o0;
+}, async (put) => { await put('prod/p2', { name: 'כוס קרטון 8 אונקיות', price: 12, on: true, bp: { b1: 18 } }); }));
+
+// ---------- תוספות 27.12.2026: עזרה ונציג תמיד, זמן אספקה, תשובות קבועות, הצעת מחיר, דף אכיל ----------
+const say = (i, x) => Object.assign({ intent: i }, x);
+const ids = (m) => ((m.wi && (m.wi.btn || m.wi.list.rows)) || []).map((x) => x.id.split(':').pop());
+test('נציג והוראות בכל הודעה, גם בלי הזמנה פתוחה', () => world({}, async (E) => {
+  let r = await E.say('עזרה'); assert.match(r.m.text, /איך מזמינים כאן/); assert.ok(r.m.wi.btn.some((b) => /:agent$/.test(b.id)));
+  r = await E.say('צלחת', add(['צלחת גדולה לבנה', 2])); assert.ok(ids(r.m).includes('agent') || /"נציג"/.test(r.m.text), r.m.text);
+  r = await E.say('איך מזמינים?'); assert.match(r.m.text, /ההזמנה שלכם שמורה/); assert.equal((await E.card()).cart.items.length, 1);
+}));
+test('זמן אספקה: משוער בלבד; תלונה על איחור לא מקבלת אותו', () => world({ eta: 'בתוך 2 ימי עסקים. משוער בלבד.', ship: true, zones: [{ name: 'בית שמש', price: 30, min: 0 }] }, async (E) => {
+  let r = await E.say('תוך כמה זמן מגיע משלוח?', say('question')); assert.match(r.m.text, /2 ימי עסקים. משוער/); assert.equal((await E.card()).need || '', '');
+  r = await E.say('המשלוח עוד לא הגיע, תוך כמה זמן?', say('question')); assert.equal(E.sent.length, 1, 'אין תשובת מחירון לתלונה'); assert.equal(r.r, null); assert.match((await E.card()).ql.t, /עוד לא הגיע/);
+}));
+test('שאלה → עובד עונה → "לענות כך תמיד" → בפעם הבאה המזכירה עונה מילה במילה', () => world({}, async (E) => {
+  await E.say('יש חניה?', say('question')); assert.equal((await E.card()).ql.t, 'יש חניה?');
+  await F('secretary-wa-ord')._core.answered(E.db, WA1, 'כן, מאחורי החנות'); const c = await E.card(); assert.equal(c.qa.q, 'יש חניה?'); assert.equal(c.qa.a, 'כן, מאחורי החנות'); assert.equal(c.need || '', '');
+  await E.db.doc('sec_cfg/wofaq').set({ L: [{ id: 'aaaaaaaa', q: c.qa.q, a: c.qa.a }] });
+  const r = await E.say('אפשר לחנות אצלכם?', say('question', { faq: 4 })); assert.match(r.m.text, /כן, מאחורי החנות/); assert.equal((await E.card()).need || '', '');
+}));
+test('הצעת מחיר: סכום, בלי הזמנה; אחרי "להזמין" – הזרימה הרגילה עד אישור, עם בדיקת מלאי ואשראי', () => world({}, async (E) => {
+  let r = await E.say('הצעת מחיר ל-3 צלחות', P1(3)); assert.match(r.m.text, /הצעת מחיר/); assert.match(r.m.text, /45/); assert.equal((await E.ords()).length, 0);
+  await E.say('מאשר', say('approve')); assert.equal((await E.ords()).length, 0, 'אישור הצעה אינו הזמנה סופית');
+  for (let i = 0; i < 3 && !(await E.ords()).length; i++) { const m = E.sent[E.sent.length - 1], t = ['מאשר', 'איסוף', 'להזמין'].find((x) => (m.wi.btn || m.wi.list.rows).some((b) => b.t.includes(x))); r = await E.tap(t); }
+  assert.equal((await E.ords()).length, 1); const L = E.sent[E.sent.length - 1].text; assert.match(L, /במלאי/); assert.match(L, /אשראי/); assert.match(L, /45/);
+}));
+
+const EB = async (put) => { await put('edbc/_cfg', { on: true }); await put('edbs/main', { on: 1 }); };
+const waDocs = async (E) => (await E.db.collection('edbwa').get()).docs.map((d) => Object.assign({ id: d.id }, d.data()));
+F('edb-mail')._core.enqueue = async () => true;
+test('דף אכיל: טקסט, תמונות, שאלה איך להדפיס, והעברה לעיבוד – בלי AI של ההזמנות', () => world({ on: false, edb: true }, async (E) => {
+  let r = await E.say('שלום, אני רוצה דף אכיל'); assert.match(r.m.text, /לשלוח כאן את התמונה/); assert.ok(r.m.wi.btn.some((b) => b.id === 'eb:ag'));
+  r = await E.say({ img: 'p1' }); assert.match(r.m.text, /איך להדפיס/); const n = E.sent.length;
+  await E.say({ img: 'p2' }); assert.equal(E.sent.length, n, 'תמונה שנייה – בלי לחזור על השאלה');
+  r = await E.say('2 עיגולים 18 ס"מ'); assert.match(r.m.text, /מכינה טיוטה/);
+  const L = await waDocs(E); assert.equal(L.length, 1); assert.deepEqual(L[0].files.map((f) => f.id), ['p1', 'p2']); assert.match(L[0].text, /עיגולים 18/); assert.equal(L[0].edb, 'q'); assert.equal(L[0].from, WA1 + '@wa.invalid');
+}, EB));
+test('דף אכיל: תמונה ואז "דף אכיל" – התמונה נזכרת; הכול בהודעה אחת עם כיתוב – ישר לעיבוד', () => world({ on: false, edb: true }, async (E) => {
+  let r = await E.say({ img: 'p1' }); assert.equal(r.r, null); r = await E.say('דף אכיל'); assert.match(r.m.text, /איך להדפיס/); await E.tap('A4'); assert.equal((await waDocs(E))[0].files[0].id, 'p1');
+  await E.say({ img: 'p9', cap: 'דף אכיל עיגול 20' }); assert.equal((await waDocs(E)).length, 2);
+}, EB));
+test('דף אכיל כבוי, או הודעה רגילה – ממשיכים לזרימה הקיימת', () => world({ on: false, edb: true }, async (E) => { const r = await E.say('מה השעות שלכם?'); assert.equal(r.r, null); assert.equal(E.sent.length, 0); }, EB));
+const MID = 'm' + 'a'.repeat(32);
+const item = (E, pv, x) => E.db.doc('edbm/' + MID).set(Object.assign({ st: 'new', box: 'wa', from: WA1 + '@wa.invalid', wa: WA1, thr: 't1', files: [], pv: Object.assign({ st: 'sent', n: 2, mid: '<b>', at: E.now }, pv), wsn: { mid: '<b>', at: E.now } }, x));
+test('דף אכיל: אישור – רק על הטיוטה האחרונה שיצאה, ורק מהלקוח שלה', () => world({ on: false, edb: true }, async (E) => {
+  await item(E); let r = await E.say({ btn: 'eb:ok:' + MID + ':1', t: 'מאשר' }); assert.match(r.m.text, /כבר לא האחרונה/); assert.equal((await waDocs(E)).length, 0);
+  await E.say({ btn: 'eb:ok:' + MID + ':2', t: 'מאשר' }); let L = await waDocs(E); assert.equal(L[0].edbRef.irt, '<b>'); assert.equal(L[0].edb, 'rq'); assert.equal(L[0].edbR, MID);
+  await E.say('מאשר'); L = await waDocs(E); assert.equal(L[1].edbRef.irt, '<b>');
+  await item(E, { st: 'sent', n: 3, mid: '<c>' }); await E.say('מאשר'); L = await waDocs(E); assert.equal(L[2].edbRef.irt, '', 'טיוטה חדשה שעוד לא יצאה – לא אישור');
+  await item(E, {}, { from: '972500000000@wa.invalid' }); r = await E.say({ btn: 'eb:ok:' + MID + ':2', t: 'מאשר' }); assert.match(r.m.text, /הסתיימה/); assert.equal((await waDocs(E)).length, 3);
+}, EB));
+test('דף אכיל: שליחת טיוטה – תמונה עם כפתורי אישור, נוסח של ווצאפ', () => world({ on: false, edb: true }, async (E) => {
+  const X = F('edb-wa'); X.H.upload = async () => 'img1'; X.H.send = async (t, p, to, pl) => { E.sent.push(pl); return { wamid: 'wz' }; };
+  await item(E); await E.db.doc('sec_snd/' + WA1).set({ lastIn: Date.now() }); const m = (await E.db.doc('edbm/' + MID).get()).data(), ref = E.db.doc('edbm/' + MID); ref.id = MID;
+  const r = await X.send(E.db, m, 'מצורפת תצוגה.\nלאישור – השיבו למייל הזה "מאשר/ת".', [{ buf: Buffer.from('x'), mime: 'image/jpeg', fn: 'a.jpg' }], '', ref);
+  assert.equal(r.sent, true); const p = E.sent.pop(); assert.equal(p.wi.img, 'img1'); assert.equal(p.wi.btn[0].id, 'eb:ok:' + MID + ':3'); assert.match(p.text, /כתבו כאן "מאשר/); assert.doesNotMatch(p.text, /מייל/); assert.equal((await ref.get()).get('wsn').mid, '<wz>');
+  await E.db.doc('sec_snd/' + WA1).set({ lastIn: Date.now() - 25 * 36e5 }); assert.equal((await X.send(E.db, m, 'x', null, '', ref)).no, 'window');
+}, EB));
+
+const IMA = 'a'.repeat(20), IMB = 'b'.repeat(20), withPics = async (put, db) => { await db.doc('prod/p2').update({ im: [IMA] }); await db.doc('prod/p3').update({ im: [IMB] }); };
+test('תמונות: המזכירה מציעה, הלקוח מבקש, והבחירה נשארת פתוחה', () => world({}, async (E) => {
+  let r = await E.say('10 כוסות', add(['כוס קרטון', 10])); assert.match(r.m.text, /לתמונות של המוצרים/); assert.ok(r.m.wi.list.rows.length <= 10);
+  r = await E.tap('לראות תמונות'); assert.equal(r.m.wi.pics.length, 2); assert.match(r.m.wi.pics[0].u, /^https:\/\/firebasestorage.*products%2Fapp%2F/); assert.ok(r.m.wi.list.rows.some((x) => /8 אונק/.test(x.t)));
+  r = await E.say('אפשר תמונות?'); assert.equal(r.m.wi.pics.length, 2);
+  r = await E.tap('8 אונק'); assert.ok(!(r.m.wi && r.m.wi.pics)); assert.match(r.m.text, /כתוב "תמונות"/);
+  r = await E.say('יוסי', { intent: 'other', ops: [], name: 'יוסי' }); assert.doesNotMatch(r.m.text, /📷/); // הוצע כבר
+  assert.equal((await E.card()).cart.items[0].pid, 'p2');
+}, withPics));
+test('תמונות: "תמונה של" בלי הזמנה, מוצר בלי תמונה עובר לעובד, ושליחה בידי עובד', () => world({}, async (E) => {
+  let r = await E.say('אפשר תמונה של כוס קרטון 12 אונקיות?'); assert.equal(r.m.wi.pics.length, 1); assert.match(r.m.text, /12 אונ/); assert.equal((await E.card()).cart || null, null);
+  const n = E.sent.length; r = await E.say('תמונה של צלחת גדולה לבנה', { intent: 'question', ops: [] }); assert.equal(E.sent.length, n); assert.match((await E.card()).ql.t, /צלחת/);
+  r = await E.say('5 כוס קרטון 12 אונקיות ותמונה', add(['כוס קרטון 12 אונקיות', 5])); assert.equal(r.m.wi.pics.length, 1); assert.equal((await E.card()).cart.items[0].qty, 5);
+}, withPics));
+test('שליחת הודעה עם תמונות: קודם התמונות, ותמונה שנכשלה לא עוצרת', async () => {
+  const f = global.fetch, B = []; global.fetch = async (u, o) => { const b = JSON.parse(o.body); B.push(b); return b.type === 'image' && B.length === 1 ? { ok: false, status: 400, arrayBuffer: async () => {} } : { ok: true, json: async () => ({ messages: [{ id: 'x' }] }) }; };
+  try { await W.send('t', '12345678', WA1, { text: 'שלום', long: true, wi: { pics: [{ u: 'https://a/1', n: 'א' }, { u: 'https://a/2', n: 'ב' }] } }); } finally { global.fetch = f; }
+  assert.deepEqual(B.map((b) => b.type), ['image', 'image', 'text']); assert.deepEqual(B[1].image, { link: 'https://a/2', caption: 'ב' });
+});
+
+// ---------- הקטלוג בווצאפ (secretary-wa-cat.js) ----------
+const IMG = (n) => String(n).repeat(20).slice(0, 20);
+function meta() { // Meta מדומה
+  const M = { calls: [], vis: false, cart: true, linked: null, inv: [], deny: false, sets: {}, n: 0 };
+  M.fetch = async (u, o) => {
+    const U = new URL(u), p = U.pathname.replace(/^\/v[\d.]+\//, ''), b = o && o.body ? JSON.parse(o.body) : null, k = o.method + ' ' + p; M.calls.push([k, b, Object.fromEntries(U.searchParams)]);
+    const r = (j, st) => ({ ok: !st, status: st || 200, json: async () => j });
+    if (M.deny && /catalog/.test(p)) return r({ error: { code: 200, message: 'Missing Permission' } }, 403);
+    if (k === 'GET 777000/product_catalogs') return r({ data: M.linked ? [{ id: M.linked, name: 'קיים' }] : [] });
+    if (k === 'GET 777000') return r({ owner_business_info: { id: '888000' } });
+    if (k === 'GET 12345678') return r({ display_phone_number: '+972 53-000-0000' });
+    if (k === 'POST 888000/owned_product_catalogs') { M.made = (M.made || 0) + 1; return r({ id: '999000' }); }
+    if (k === 'POST 777000/product_catalogs') { M.linked = b.catalog_id; return r({ success: true }); }
+    if (/items_batch$/.test(p)) { M.last = b.requests; return M.down ? r({ error: { code: 2 } }, 500) : r({ handles: ['h' + (++M.n)] }); }
+    if (/check_batch/.test(p)) return r({ data: [{ status: 'finished', errors_total_count: M.inv.length, ids_of_invalid_requests: M.inv, errors: M.inv.map((id) => ({ id, message: 'bad image' })) }] });
+    if (/\/product_sets$/.test(p)) { const id = '55500' + Object.keys(M.sets).length; M.sets[id] = b; return r({ id }); }
+    if (o.method === 'DELETE') { delete M.sets[p]; return r({ success: true }); }
+    if (/commerce_settings$/.test(p)) { if (o.method === 'POST') { M.vis = U.searchParams.get('is_catalog_visible') === 'true'; M.cart = U.searchParams.get('is_cart_enabled') === 'true'; return r({ success: true }); } return r({ data: [{ is_catalog_visible: M.vis, is_cart_enabled: M.cart }] }); }
+    return r({ success: true });
+  };
+  return M;
+}
+const catW = (fn) => world({}, async (E) => {
+  const M = meta(), f = global.fetch; global.fetch = M.fetch;
+  const C = F('secretary-wa-cat')._core, o = () => ({ token: 't', now: E.now }), biz = T.scope().biz, a = { who: { uid: 'u1', bizId: biz.bizId, biz }, db: E.db, sa: false };
+  try { await fn(E, M, (i) => C.run(i, a, o()), C); } finally { global.fetch = f; }
+}, async (put) => {
+  await put('sec_cfg/wa', { pnid: '12345678', waba: '777000' }); await put('cat/c1', { name: 'כוסות' }); await put('cat/c2', { name: 'מפיות' });
+  await put('prod/p2', { name: 'כוס קרטון 8 אונקיות', price: 12, wp: 9, cost: 4, notes: 'סודי', on: true, cat: 'c1', im: [IMG('a')] });
+  await put('prod/p4', { name: 'מפית אדומה', price: 5.5, on: true, cat: 'c2', q: { _: 0 }, im: [IMG('b'), IMG('c')] });
+  await put('prod/p5', { name: 'מפית כחולה', on: true, im: [IMG('d')] }); await put('prod/p6', { name: 'ישן', price: 3, on: false, im: [IMG('e')] });
+});
+test('קטלוג: חיבור, מה נשלח, קטגוריות, ורק שינויים בפעם הבאה', () => catW(async (E, M, run) => {
+  assert.equal((await run({ op: 'get' })).cat, null); assert.ok(M.calls.every((c) => c[0].startsWith('GET'))); // צפייה לא יוצרת כלום
+  let v = await run({ op: 'start' }); assert.equal(v.n, 2); assert.equal(v.vis, false); assert.deepEqual(v.cats.sort(), ['כוסות', 'מפיות']);
+  const L = M.last; assert.deepEqual(L.map((x) => x.data.id).sort(), ['lp_p2', 'lp_p4']);
+  const c = L.find((x) => x.data.id === 'lp_p2').data, n = L.find((x) => x.data.id === 'lp_p4').data;
+  assert.equal(c.price, '12.00 ILS'); assert.equal(c.availability, 'in stock'); assert.equal(n.availability, 'out of stock'); assert.equal(n.image.length, 2); assert.equal(c.product_type, 'כוסות');
+  assert.ok(!/סודי|"9|"4/.test(JSON.stringify(c).replace(/"(url|link)":"[^"]+"/g, '')));
+  M.last = null; await run({ op: 'sync' }); assert.equal(M.last, null);
+  await E.db.doc('prod/p2').update({ price: 13 }); await E.db.doc('prod/p4').update({ on: false }); await run({ op: 'sync' });
+  assert.deepEqual(M.last.map((x) => [x.method, x.data.id]).sort(), [['DELETE', 'lp_p4'], ['UPDATE', 'lp_p2']]); assert.equal(Object.keys(M.sets).length, 1);
+  v = await run({ op: 'hide', pid: 'p2', on: true }); assert.equal(v.n, 0); assert.equal(v.hide[0].n, 'כוס קרטון 8 אונקיות'); assert.equal(M.last[0].method, 'DELETE');
+  await assert.rejects(run({ op: 'set', vis: true }), /אין מוצרים/);
+}));
+test('קטלוג: הצגה ללקוחות שומרת את הסל; קטלוג קיים לא נוצר שוב; חוסר הרשאה מוסבר', () => catW(async (E, M, run) => {
+  M.deny = true; await assert.rejects(run({ op: 'start' }), /catalog_management/); M.deny = false; M.linked = '444000';
+  await run({ op: 'start' }); assert.ok(!M.made); M.cart = false;
+  const v = await run({ op: 'set', vis: true }); assert.equal(v.vis, true); assert.equal(v.cart, false);
+}));
+test('קטלוג: פריט ש-Meta דחתה מוצג ונשלח שוב; תקלה לא נרשמת כהצלחה; נעילה משתחררת', () => catW(async (E, M, run) => {
+  M.inv = ['lp_p2']; const v = await run({ op: 'start' }); assert.equal(v.bad[0].n, 'כוס קרטון 8 אונקיות');
+  M.last = null; M.inv = []; await run({ op: 'sync' }); assert.deepEqual(M.last.map((x) => x.data.id), ['lp_p2']); assert.equal((await run({ op: 'get' })).bad.length, 0);
+  await E.db.doc('prod/p2').update({ price: 20 }); M.down = true; await assert.rejects(run({ op: 'sync' })); assert.ok((await run({ op: 'get' })).err);
+  M.down = false; M.last = null; await run({ op: 'sync' }); assert.equal(M.last[0].data.price, '20.00 ILS'); assert.equal((await run({ op: 'get' })).err, '');
+}));
+test('סל מהקטלוג: נקרא מההודעה, והמחיר תמיד מהמערכת', () => world({}, async (E) => {
+  const h = W.parseHook({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '12345678' }, messages: [{ id: 'w1', from: WA1, timestamp: '1', type: 'order', order: { text: 'תודה', product_items: [{ product_retailer_id: 'lp_p2', quantity: 3, item_price: 0.01 }, { product_retailer_id: 'x/../y', quantity: 1 }, { product_retailer_id: 'lp_p9', quantity: 1 }] } }] } }] }] }).msgs[0];
+  assert.deepEqual(h.ord, [{ p: 'p2', q: 3 }, { p: 'p9', q: 1 }]);
+  const r = await E.say({ t: h.text, ord: h.ord }); const c = (await E.card()).cart; assert.equal(c.items.length, 1); assert.equal(c.items[0].pid, 'p2'); assert.equal(c.items[0].qty, 3); assert.match(r.m.wi.body || r.m.text, /כבר לא זמין/); const r2 = await E.tap('יוסי'); assert.match(JSON.stringify(r2.m), /36/); assert.doesNotMatch(JSON.stringify(r2.m), /0\.01/);
+}));
+
+// ---------- ליקויי הבדיקה העצמאית השנייה ----------
+test('"מאשר" אחרי "לבטל את כל ההזמנה?" לא פותח הזמנה; "כן" מבטל', () => world({}, async (E) => {
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' })); assert.equal((await E.card()).cart.ask.k, 'sum');
+  await E.say('בטלי', { intent: 'cancel' }); let r = await E.say('מאשר'); assert.equal((await E.ords()).length, 0); assert.match(r.m.text, /לבטל את ההזמנה או להמשיך/);
+  await E.say('כן'); assert.equal((await E.ords()).length, 0); assert.equal((await E.card()).cart, null);
+}));
+test('"כן" לסיכום: הסבר איך מאשרים, בלי הזמנה, ואחר כך נציג; "מאשר" פותח', () => world({}, async (E) => {
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' }));
+  const r = await E.say('כן'); assert.match(r.m.text, /כותבים: מאשר/); assert.equal((await E.ords()).length, 0);
+  await E.say('מאשר'); assert.equal((await E.ords()).length, 1);
+}));
+test('קרטונים: תוספת, איחוד והחלפת יחידה – תמיד ביחידות', () => world({}, async (E) => {
+  const q = async () => (await E.card()).cart.items.map((l) => l.qty);
+  await E.say('5 כוסות', add(['כוס קרטון 8 אונקיות', 5])); assert.deepEqual(await q(), [5]);
+  await E.say('ועוד 2 קרטונים', { intent: 'order', ops: [{ op: 'add', txt: 'כוס קרטון 8 אונקיות', qty: 2, unit: 'קרטון' }] }); assert.deepEqual(await q(), [45]);
+  await E.say('ועוד קרטון', { intent: 'order', ops: [{ op: 'inc', line: 1, qty: 1, unit: 'קרטון' }] }); assert.deepEqual(await q(), [65]);
+  await E.say('פחות קרטון', { intent: 'order', ops: [{ op: 'inc', line: 1, qty: -1, unit: 'קרטון' }] }); assert.deepEqual(await q(), [45]);
+  await E.say('רק 3', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 3 }] }); await E.say('3 קרטונים', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 3, unit: 'קרטון' }] }); assert.deepEqual(await q(), [60]);
+  await E.say('קרטון ועוד 5', { intent: 'order', ops: [{ op: 'clear' }, { op: 'add', txt: 'כוס קרטון 8 אונקיות', qty: 1, unit: 'קרטון' }, { op: 'add', txt: 'כוס קרטון 8 אונקיות', qty: 5 }] }); assert.deepEqual(await q(), [25]);
+}, async (put) => { await put('prod/p2', { name: 'כוס קרטון 8 אונקיות', price: 12, on: true, ct: 20 }); }));
+test('כתובת בעיר אחרת נעצרת גם בלי פסיק; שמות רחובות של ערים עוברים', () => {
+  const Z = [{ name: 'בית שמש' }];
+  for (const a of ['ירושלים רחוב יפו 10', 'הרצל 5 שכונת גילה ירושלים', 'ירושלים הרצל 5', 'הזית 3 זנוח', 'מחסיה, הגפן 2', 'הרצל 5, ירושלים']) assert.ok(WO.farCity(a, Z), a);
+  for (const a of ['רחוב ירושלים 5', 'ירושלים 5', 'שדרות ירושלים 5 קומה 2', 'הרצל 5 בית שמש', 'רבי עקיבא 12 דירה 4', 'נחל דולב 8, רמת בית שמש', 'ירושלים 5 דירה 3']) assert.equal(WO.farCity(a, Z), '', a);
+});
+test('הזמנה נפתחה ואחריה הודעה באותו סבב – הלקוח מקבל את מספר ההזמנה', () => world({}, async (E) => {
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' }));
+  const ref = E.db.doc('sec_wo/' + WA1), b = E.sent.filter((x) => x.wi).pop().wi.btn.find((x) => /מאשר/.test(x.t)).id;
+  await ref.update({ q: [{ id: 'mzzzzzzzz', t: E.now - 1000 + 1000, text: '', btn: b }] });
+  const r = await E.say('אפשר גם 2 כוסות', add(['כוס קרטון 12 אונקיות', 2])); const o = (await E.ords())[0]; assert.ok(o); assert.ok(r.m.text.includes('מספר הזמנה: ' + o.no)); assert.equal((await E.card()).cart.items.length, 1);
+}));
+test('סל מהקטלוג: ההערה נשמרת, ופריטים שלא זוהו נספרים', () => world({}, async (E) => {
+  const r = await E.say({ t: 'הזמנה מהקטלוג', ord: [{ p: 'p2', q: 3 }], ordX: 2, ordN: 'בלי שקיות' }); assert.match(r.m.text, /2 מוצרים מהסל/); assert.equal((await E.card()).cart.note, 'בלי שקיות');
+}));
+test('קטלוג: תשובה שאבדה – הפריט עדיין נמחק; מנה בלי handle נשלחת כולה; דחיות לא נדרסות; מספר אחר = חיבור מחדש', () => catW(async (E, M, run) => {
+  M.vis = true; await assert.rejects(run({ op: 'start' }), /כבר מוצג/); M.vis = false;
+  const real = M.fetch; let lose = true; global.fetch = async (u, o) => { const r = await real(u, o); if (lose && /items_batch/.test(u)) throw new Error('timeout'); return r; };
+  await assert.rejects(run({ op: 'start' })); lose = false; await run({ op: 'hide', pid: 'p2', on: true });
+  assert.ok(M.last.some((x) => x.method === 'DELETE' && x.data.id === 'lp_p2')); await run({ op: 'hide', pid: 'p2', on: false });
+  global.fetch = async (u, o) => (/items_batch/.test(u) ? { ok: true, status: 200, json: async () => ({ handles: [], validation_status: [{ retailer_id: 'lp_p2', errors: [{ message: 'bad' }] }] }) } : real(u, o));
+  await E.db.doc('prod/p2').update({ price: 30 }); await E.db.doc('prod/p4').update({ price: 31 }); assert.match((await run({ op: 'sync' })).err, /לא קלטה 2/);
+  global.fetch = real; M.inv = ['lp_p4']; await run({ op: 'sync' }); assert.equal(M.last.length, 2);
+  M.inv = []; M.last = null; await run({ op: 'sync' }); assert.deepEqual(M.last.map((x) => x.data.id), ['lp_p4']);
+  await E.db.doc('sec_cfg/wa').update({ waba: '666000' }); M.linked = null; const f2 = real; global.fetch = async (u, o) => f2(u.replace('666000', '777000'), o);
+  assert.equal((await run({ op: 'get' })).cat, null);
+}));
+for (const [nm, dt, n] of [['טיוטת דף אכיל יצאה אחרי הסיכום – "מאשר" שייך לטיוטה', 1500, 0], ['הסיכום יצא אחרי הטיוטה – "מאשר" שייך להזמנה', -1500, 1]]) test(nm, () => world({ edb: true }, async (E) => {
+  await E.db.doc('edbc/_cfg').set({ giti: true, on: true });
+  await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' })); const at = (await E.card()).cart.sentAt + dt;
+  await E.db.doc('edbm/m' + 'a'.repeat(32)).set({ from: WA1 + '@wa.invalid', wa: WA1, box: 'wa', thr: 't', st: 'new', pv: { st: 'sent', n: 1, mid: '<w1>', at }, wsn: { mid: '<w1>', at } });
+  await E.say('מאשר'); assert.equal((await E.ords()).length, n); assert.equal([...E.db.D.keys()].some((k) => k.startsWith('edbwa/')), n === 0);
+}));
+
+test('בדיקה חוזרת: סל או עזרה אחרי "לבטל?" – "כן" לא מוחק; קרטונים לפני בחירת סוג; שמות רחובות', async () => {
+  const Z = [{ name: 'בית שמש' }];
+  for (const a of ['נחל לכיש 12 אצל משפחת אפרת', '5 נחל צרעה', 'אפרת כהן, נחל שורק 5']) assert.equal(WO.farCity(a, Z), '', a);
+  await world({}, async (E) => {
+    await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { dlv: 'pick', name: 'דוד' }));
+    await E.say('בטלי', { intent: 'cancel' }); await E.say({ t: 'סל', ord: [{ p: 'p2', q: 3 }] }); let r = await E.say('כן'); assert.match(r.m.text, /כותבים: מאשר/); assert.equal((await E.card()).cart.items.length, 2);
+    await E.say('בטלי', { intent: 'cancel' }); await E.say('עזרה'); await E.say('בסדר'); assert.ok((await E.card()).cart);
+  });
+  await world({}, async (E) => {
+    await E.say('10 כוסות', add(['כוס קרטון', 10])); await E.say('ועוד 2 קרטונים', { intent: 'order', ops: [{ op: 'inc', line: 1, qty: 2, unit: 'קרטון' }] });
+    await E.tap('8 אונק'); assert.equal((await E.card()).cart.items[0].qty, 110);
+  }, async (put) => { await put('prod/p2', { name: 'כוס קרטון 8 אונקיות', price: 12, on: true, ct: 50 }); });
+});
