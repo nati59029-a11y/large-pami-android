@@ -25,10 +25,27 @@ const path = require('path');
 // ---------- 15.11.2026: מדריך העזרה של האפליקציה (sec-app-guide.md) – לשאלות "איך עושים" ותקלות ----------
 // כל סעיף: "## כותרת", שורת "מילים: ..." ואז הטקסט. החיפוש לפי מילים מהשאלה; מחזיר עד 4 סעיפים.
 let GUIDE = null;
+// 27.12.2026 (עדכון לבד): אחרי כל מיזוג ל-main התהליך giti-guide.yml שומר ב-app_guide/main את המדריך העדכני ואת רשימת הכפתורים (sec-guide.js).
+// useGuide מחליף את העותק שנפרס עם הפונקציות. בלי מסמך / מסמך פגום – העותק הפרוס, כמו קודם.
+let GTXT = '', BTN = [];
+function useGuide(text, btn) {
+  if (typeof text !== 'string' || text.length < 5000 || text.split(/^## /m).length < 20) return false;
+  if (text !== GTXT) { GTXT = text; GUIDE = null; }
+  BTN = (Array.isArray(btn) ? btn : []).filter((x) => Array.isArray(x) && typeof x[0] === 'string').slice(0, 6000).map((x) => [x[0].slice(0, 80), String(x[1] || '').slice(0, 80)]);
+  return true;
+}
+// כפתורים באפליקציה שמתאימים לשאלה – גם אם עוד אין להם הסבר במדריך. לפחות שתי מילים שונות מהשאלה (או מילה אחת, כשזו כל השאלה)
+function btnHits(q) {
+  if (!BTN.length) return [];
+  const W = [...new Set(String(q || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).map((w) => w.replace(HE_PRE, '')).filter((w) => w.length >= 3 && !STOP.has(w)))].slice(0, 20);
+  if (!W.length) return [];
+  const need = Math.min(2, W.length);
+  return BTN.map((b) => ({ b, n: W.filter((w) => b[0].toLowerCase().includes(w)).length })).filter((x) => x.n >= need).sort((a, b) => b.n - a.n || a.b[0].length - b.b[0].length).slice(0, 6).map((x) => ({ button: x.b[0], topic: x.b[1] }));
+}
 function appGuide() {
   if (GUIDE) return GUIDE;
-  let t = '';
-  try { t = fs.readFileSync(path.join(__dirname, 'sec-app-guide.md'), 'utf8'); } catch (e) { t = ''; }
+  let t = GTXT;
+  if (!t) try { t = fs.readFileSync(path.join(__dirname, 'sec-app-guide.md'), 'utf8'); } catch (e) { t = ''; }
   GUIDE = t.split(/^## /m).slice(1).map((b) => {
     const L = b.split('\n'), title = L[0].trim(), kw = (L.find((l) => l.startsWith('מילים:')) || '').slice(6).trim();
     return { title, kw, body: L.slice(1).filter((l) => !l.startsWith('מילים:')).join('\n').trim().slice(0, 3000) };
@@ -42,10 +59,13 @@ function appHelp(q) {
   const G = appGuide();
   if (!G.length) return { error: 'no-guide', note: 'מדריך העזרה לא זמין כרגע.' };
   const W = words(q);
-  const sc = G.map((x, i) => { const t = x.title.toLowerCase(), k = x.kw.toLowerCase(), b = x.body.toLowerCase(); let n = 0; for (const w of W) { if (t.includes(w)) n += 3; if (k.includes(w)) n += 2; if (w.length >= 3 && b.includes(w)) n += 1; } return { i, n }; })
-    .filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 4);
-  if (!sc.length) return { found: 0, note: 'לא נמצא סעיף מתאים במדריך. אפשר לנסות שוב עם אחד הנושאים, או לומר שאין במדריך תשובה ולהפנות למנהל המערכת.', topics: G.map((x) => x.title).slice(0, 80) };
-  return { found: sc.length, note: 'עני רק לפי הסעיפים האלה. אל תמציאי כפתורים, מסכים או הגדרות שלא מופיעים כאן.', sections: sc.map((x) => ({ title: G[x.i].title, text: G[x.i].body })) };
+  // 27.12.2026: המדריך גדל (כ-100 סעיפים) – מילה נפוצה ("לקוחות", "עובד") שוקלת פחות ממילה שמופיעה בסעיפים בודדים. הסף (n ≥ 2) לא השתנה
+  const df = new Map(W.map((w) => [w, G.filter((x) => x.title.toLowerCase().includes(w) || x.kw.toLowerCase().includes(w)).length || 1]));
+  const sc = G.map((x, i) => { const t = x.title.toLowerCase(), k = x.kw.toLowerCase(), b = x.body.toLowerCase(); let n = 0, g = 0; for (const w of W) { let v = 0; if (t.includes(w)) v += 3; if (k.includes(w)) v += 2; if (w.length >= 3 && b.includes(w)) v += 1; n += v; g += v / Math.sqrt(df.get(w)); } return { i, n, g }; })
+    .filter((x) => x.n >= 2).sort((a, b) => b.g - a.g || b.n - a.n).slice(0, 4);
+  const bt = btnHits(q), more = bt.length ? { buttons: bt, buttonsNote: 'כפתורים שקיימים באפליקציה (שם הכפתור והנושא). אם אחד מהם הוא בדיוק מה שנשאל – הדבר קיים: אמרי את שם הכפתור והנושא, ואל תגידי שזה לא קיים.' } : {};
+  if (!sc.length) return { found: 0, ...more, note: 'לא נמצא סעיף מתאים במדריך. אפשר לנסות שוב עם אחד הנושאים, או לומר שאין במדריך תשובה ולהפנות למנהל המערכת.', topics: G.map((x) => x.title).slice(0, 80) };
+  return { found: sc.length, note: 'עני רק לפי הסעיפים האלה. אל תמציאי כפתורים, מסכים או הגדרות שלא מופיעים כאן.', ...more, sections: sc.map((x) => ({ title: G[x.i].title, text: G[x.i].body })) };
 }
 
 const rnd = (x) => Math.round((+x || 0) * 100) / 100;
@@ -476,7 +496,8 @@ async function runTool(name, args, ctx) {
       const L = ctx.notes.filter((r) => !a.employee || match(r[0], a.employee));
       return { count: L.length, notes: L.map((r) => ({ employee: r[0], date: r[1], text: r[2] })), rule: 'הערות פנימיות של המנהל – רק להסבר ולתזכורת למנהל. לא להעביר לעובד ולא כבסיס יחיד להחלטה נגד עובד.', _at: ctx.fin ? ctx.fin.at : now };
     }
-    case 'getAppHelp': { // 8.12.2026: מנהל־על – לא "להפנות למנהל המערכת" כשאין סעיף (הוא מנהל המערכת)
+    case 'getAppHelp': {
+      await require('./sec-guide').refresh(); // 27.12.2026: המדריך העדכני מ-app_guide/main (כשל – העותק הפרוס) // 8.12.2026: מנהל־על – לא "להפנות למנהל המערכת" כשאין סעיף (הוא מנהל המערכת)
       const h = appHelp(clean(String(a.question || ''), 300));
       if (h.found === 0 && ctx && !ctx.staff && ctx.who && ctx.who.superadmin === true) h.note = 'לא נמצא סעיף מתאים במדריך. המשתמש הוא מנהל המערכת – אל תפני אותו למנהל המערכת. אם זו תכונה או נתון שלא קיימים באפליקציה – הפעילי noFeature.';
       return h;
@@ -642,4 +663,4 @@ function systemPrompt(o) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { RULE2, RULE2_AGENT, cleanFin, toolsFor, declsOf, runTool, sourceOf, verify, policyOf, applyPolicy, systemPrompt, forecast, loanCalc, ideas, TXT, RE, FIN_TOOLS, DECL, fmtAt, dayOf, appHelp }; // appHelp – גם לגיטי עונה לצוות (lib/sec-staff.js, 29.11.2026)
+module.exports = { RULE2, RULE2_AGENT, cleanFin, toolsFor, declsOf, runTool, sourceOf, verify, policyOf, applyPolicy, systemPrompt, forecast, loanCalc, ideas, TXT, RE, FIN_TOOLS, DECL, fmtAt, dayOf, appHelp, useGuide }; // appHelp – גם לגיטי עונה לצוות (lib/sec-staff.js, 29.11.2026)
