@@ -7,7 +7,7 @@ require.cache[require.resolve('firebase-admin/firestore', { paths: [path.join(__
 const { memDb } = require('./wa-mem'), T = F('lib/tenant'), H = F('lib/sec-help'), sharp = F('node_modules/sharp');
 const W = '972501112222', M = '972503334444', NOW = Date.parse('2026-12-28T10:00:00Z');
 async function world(fn, cfg) {
-  const db = ROOT = memDb(), sent = [], calls = []; let n = 0, now = NOW;
+  const E = {}, db = ROOT = memDb(), sent = [], calls = []; let n = 0, now = NOW;
   const biz = { bizId: 'b' + Math.floor(Math.random() * 1e6), status: 'active', name: 'עסק', features: { secretary: true, requests: true, orders: true } };
   await db.doc('sec_cfg/main').set(Object.assign({ hlp: true }, cfg)); await db.doc('sec_cfg/wa').set({ pnid: '12345678' });
   await db.doc('staff/w1').set({ name: 'משה', phone: '0501112222', active: true, perms: { ord: true } }); await db.doc('admins/a1').set({ phone: '0503334444' });
@@ -18,14 +18,14 @@ async function world(fn, cfg) {
   const say = async (from, x, ...ai) => {
     now += 5000; const id = 'x' + (++n) + 'abcdefgh', d = Object.assign({ from, pnid: '12345678', name: 'בודק', t: now, type: 'text', st: 'new', own: 'sec', ch: 'wa' }, typeof x === 'string' ? { text: x } : x.img ? { type: 'other', text: '', cap: x.cap || '', media: { id: x.img, mime: 'image/png' } } : x);
     await db.doc('sec_in/' + id).set(d); const k = sent.length, L = ai.slice();
-    const o = { now, token: 't', send: async (a, b, to, p) => { sent.push({ to, text: p.text }); return { wamid: 'w' }; }, multi: async (q) => { calls.push(q); if (!L.length) throw new Error('לא היה אמור לפנות למודל'); return { text: JSON.stringify(L.shift()), usage: {} }; },
+    const o = { now, token: 't', send: async (a, b, to, p) => { if (E.down) throw new Error('down'); sent.push({ to, text: p.text }); return { wamid: 'w' }; }, multi: async (q) => { calls.push(q); if (!L.length) throw new Error('לא היה אמור לפנות למודל'); return { text: JSON.stringify(L.shift()), usage: {} }; },
       ai: async () => ({ calls: [{ name: 'staffReply', args: { kind: 'other' } }], usage: {} }), media: async () => ({ buf: png, mime: 'image/png' }), push: async () => {} };
     const who = await F('lib/sec-staff').whoOf(db, { phone: from }); assert.ok(who);
     const r = await WAc.staffWa(db, id, d, o, d.text || '', 'he', [], ''); assert.equal(L.length, 0, 'נשארו תשובות מודל שלא נצרכו');
     return { r, m: sent.length > k ? sent[sent.length - 1].text : '', id, x: (await db.doc('sec_in/' + id).get()).data() };
   };
   const q = async (c) => (await db.collection(c).get()).docs.map((d) => Object.assign({ id: d.id }, d.data()));
-  try { await T.runInBiz({ bizId: biz.bizId, prefix: '', biz }, () => fn({ db, say, sent, calls, q, biz })); } finally { T.tdb = t0; [C.meter, C.settle, WAc.notifyMgrs] = sv; }
+  try { await T.runInBiz({ bizId: biz.bizId, prefix: '', biz }, () => fn(Object.assign(E, { db, say, sent, calls, q, biz }))); } finally { T.tdb = t0; [C.meter, C.settle, WAc.notifyMgrs] = sv; }
 }
 const SEC = 'איך נכנסים לאפליקציה', ans = (text, src) => ({ kind: 'app', act: 'answer', text, src: src || [SEC] });
 const T1 = { title: 'כפתור שמירה בהזמנה', where: 'הזמנה חדשה', what: 'לוחצים שמירה ולא קורה כלום', want: 'שההזמנה תישמר', steps: 'הוספתי מוצר', see: 'כפתור אפור' };
@@ -42,8 +42,8 @@ test('הסבר בלי מקור מהמדריך, עם קישור או עם הבט�
 }));
 test('תקלה בצילום: בירור, סיכום, ורק "כן" פותח – פעם אחת, עם הצילום; פרט נוסף מצטרף', () => world(async (E) => {
   let r = await E.say(W, { img: 'pic1' }, { kind: 'bug', act: 'ask', text: 'מה לחצתם לפני שזה קרה?' }); assert.match(r.m, /מה לחצתם/); assert.equal(E.calls[0].parts[0].mime, 'image/jpeg');
-  r = await E.say(W, 'לחצתי שמירה', { kind: 'bug', act: 'confirm', t: T1 }); assert.match(r.m, /הבנתי כך/); assert.match(r.m, /הזמנה חדשה/); assert.equal(E.calls[1].parts.length, 2); assert.equal((await E.q('sec_appq')).length, 0);
-  r = await E.say(W, 'לא, זה במסך הזמנות פתוחות', { kind: 'bug', act: 'confirm', t: Object.assign({}, T1, { where: 'הזמנות פתוחות' }) }); assert.match(r.m, /הזמנות פתוחות/);
+  r = await E.say(W, 'לחצתי שמירה', { kind: 'bug', act: 'confirm', same: true, t: T1 }); assert.match(r.m, /הבנתי כך/); assert.match(r.m, /הזמנה חדשה/); assert.match(r.m, /יצורף צילום מסך אחד/); assert.equal(E.calls[1].parts.length, 2); assert.equal((await E.q('sec_appq')).length, 0);
+  r = await E.say(W, 'לא, זה במסך הזמנות פתוחות', { kind: 'bug', act: 'confirm', same: true, t: Object.assign({}, T1, { where: 'הזמנות פתוחות' }) }); assert.match(r.m, /הזמנות פתוחות/);
   r = await E.say(W, 'כן'); assert.match(r.m, /פתחתי בקשת תיקון/); let L = await E.q('sec_appq'); assert.equal(L.length, 1);
   assert.match(L[0].txt, /הזמנות פתוחות/); assert.match(L[0].txt, /לחצתי שמירה/); assert.equal(L[0].ni, 1); assert.equal(L[0].to, W); assert.equal(L[0].role, 'worker'); assert.equal(r.x.appq, L[0].id);
   r = await E.say(W, { img: 'pic2', cap: 'עוד צילום' }, { kind: 'bug', act: 'add' }); assert.match(r.m, /צירפתי/); L = await E.q('sec_appq'); assert.equal(L.length, 1); assert.equal(L[0].ni, 2);
@@ -82,3 +82,32 @@ test('מספר המנהל: שאלה על האפליקציה (גם על הוצא�
   r = await go('מה יש לי היום'); assert.equal(r.intent, 'cal');
   r = await go('הדוח לא נפתח', { kind: 'bug', act: 'confirm', t: T1 }); assert.match(r.m, /הבנתי כך/); r = await go('כן'); assert.match(r.m, /פתחתי/); assert.equal(r.staff, 'req'); assert.equal((await E.q('sec_appq')).length, 1);
 }));
+
+const CONF = { kind: 'bug', act: 'confirm', t: T1 }, ASK = { kind: 'bug', act: 'ask', text: 'מה קרה?' };
+test('"מאשר" אחרי סיכום הזמנה או טיוטת דף אכיל מאוחרים יותר – לא פותח בקשה; מעבר לנושא אחר סוגר את הסיכום', () => world(async (E) => {
+  let r = await E.say(W, 'השמירה לא עובדת', CONF); await E.db.doc('sec_wo/' + W).set({ cart: { ask: { k: 'sum' }, sentAt: NOW + 6000 } });
+  r = await E.say(W, 'מאשר'); assert.equal(r.r, null); assert.equal((await E.q('sec_appq')).length, 0);
+  await E.db.doc('sec_wo/' + W).delete(); await E.say(M, 'לא עובד', CONF); await E.db.doc('edbm/m1').set({ from: M + '@wa.invalid', st: 'new', pv: { st: 'sent', at: NOW + 16000 }, wsn: { at: NOW + 16000 } });
+  r = await E.say(M, 'מאשר'); assert.equal((await E.q('sec_appq')).length, 0);
+  await E.db.doc('edbm/m1').delete(); await E.say(M, 'לא עובד', CONF); await E.say(M, 'מתי מגיע הספק', { kind: 'other' }); await E.say(M, 'כן', { kind: 'other' }); assert.equal((await E.q('sec_appq')).length, 0);
+}));
+test('נושא חדש: צילום וטקסט של הנושא הקודם לא נכנסים לבקשה, והסיכום אומר מה יצורף ולמי', () => world(async (E) => {
+  await E.say(W, { img: 'tlush', cap: 'איך רואים תלוש' }, ASK); let r = await E.say(W, 'רוצה סינון בהזמנות', { kind: 'feature', act: 'confirm', same: false, t: { where: 'הזמנות', want: 'סינון' } });
+  assert.doesNotMatch(r.m, /צילום/); assert.match(r.m, /גלויים לצוות/); await E.say(W, 'כן'); const a = (await E.q('appreq'))[0]; assert.equal(a.ni, 0); assert.doesNotMatch(a.txt, /תלוש/);
+}));
+test('"כן" ואחריו שורת תיקון – לא פותח; בקשה ישנה ממתינה לא נשלחת במקום הסיכום', () => world(async (E) => {
+  await E.say(M, 'לא עובד', CONF); let r = await E.say(M, 'כן\nאבל זה במסך ספקים', Object.assign({}, CONF, { same: true, t: Object.assign({}, T1, { where: 'ספקים' }) })); assert.match(r.m, /ספקים/); assert.equal((await E.q('sec_appq')).length, 0);
+  await E.db.doc('sec_stq/w' + M).set({ pq: 'בקשה ישנה', pqT: NOW, pqUntil: NOW + 9e8 }, { merge: true }); await E.say(M, 'כן'); const L = await E.q('sec_appq'); assert.equal(L.length, 1); assert.match(L[0].txt, /ספקים/); assert.doesNotMatch(L[0].txt, /ישנה/);
+}));
+test('שני צילומים יחד – שניהם בבקשה; צילום מעבר למספר המרבי – אומרים שלא צורף', () => world(async (E) => {
+  await Promise.all([E.say(W, { img: 'a1' }, ASK), E.say(W, { img: 'a2' }, Object.assign({ same: true }, ASK))]);
+  let r = await E.say(W, 'השמירה', Object.assign({ same: true }, CONF)); assert.match(r.m, /יצורפו 2/); await E.say(W, 'כן'); assert.equal((await E.q('sec_appq'))[0].ni, 2);
+  for (const i of ['a3', 'a4']) await E.say(W, { img: i }, { kind: 'bug', act: 'add' }); r = await E.say(W, { img: 'a5' }, { kind: 'bug', act: 'add' }); assert.match(r.m, /לא צורף/);
+}));
+test('התשובה לא יצאה – הפנייה עוברת לזרימה הרגילה, ו"כן" אחר כך לא פותח בקשה שלא נראתה', () => world(async (E) => {
+  E.down = true; let r = await E.say(M, 'לא עובד', CONF); assert.equal(r.r, null); E.down = false; await E.say(M, 'כן', { kind: 'other' }); assert.equal((await E.q('sec_appq')).length, 0);
+}));
+test('שיחות הבירור למנהלים דלוקות – בקשת שינוי ממשיכה אליהן; קישור מהצילום לא נכנס לסיכום; סימון ישן של דף אכיל לא חוסם צילום', async () => {
+  await world(async (E) => { const SF = F('secretary-staff')._core, f = SF.run; let n = 0; SF.run = async () => { n++; return { handled: true, kind: 'mrq', item: 'x', sent: true, att: false }; }; try { await E.say(M, 'אפשר להוסיף סינון', { kind: 'feature', act: 'ask', text: 'איפה?' }); } finally { SF.run = f; } assert.equal(n, 1); }, { mrq: true });
+  await world(async (E) => { await E.db.doc('sec_wo/' + W).set({ eb: { st: 'col', at: NOW - 3 * 864e5 } }); const r = await E.say(W, { img: 'z' }, Object.assign({}, CONF, { t: Object.assign({}, T1, { what: 'כתוב www.evil.com בצד' }) })); assert.match(r.m, /הבנתי כך/); assert.doesNotMatch(r.m, /evil/); });
+});

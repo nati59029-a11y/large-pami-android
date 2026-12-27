@@ -678,14 +678,15 @@ async function doSec(db, id, x, o) {
 const SS = () => require('./lib/sec-staff');
 const imgMime = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
   : b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : '');
-const helpO = (db, o, send, lite) => ({ now: o.now, multi: o.multi, push: o.push, lite, cost: (fn) => withCost(db, o, fn), media: (mid, max) => (o.media || W.media)(o.token, mid, max), send });
+const helpO = (db, o, send, lite, otherAt) => ({ otherAt, now: o.now, multi: o.multi, push: o.push, lite, cost: (fn) => withCost(db, o, fn), media: (mid, max) => (o.media || W.media)(o.token, mid, max), send });
 const helpErr = (e) => { logger.warn('secretary-wa: help flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || (e && e.name) || 'error' }); return null; };
 // 28.12.2026 (secretary-help.js): עזרה באפליקציה, תקלות וצילומי מסך. מחזיר תוצאה, או { pass }. בזמן הזמנה פתוחה – פנייה למודל רק כשההודעה נראית כשאלה על האפליקציה
 async function helpWa(db, id, x, o, who, text, img) {
   const cap = img ? String(x.cap || '') : text, w = (await db.doc('sec_wo/' + x.from).get()).data() || {}, EM = require('./lib/edb-mail');
-  if (x.btn || x.ord || (img && (EM.hasEdb(cap) || (w.eb && w.eb.st === 'col')))) return { pass: true };
+  if (x.btn || x.ord || (img && (EM.hasEdb(cap) || (w.eb && w.eb.st === 'col' && o.now - (Number(w.eb.at) || 0) < 864e5)))) return { pass: true };
+  const di = await require('./edb-wa').itemOf(db, x.from, o.now).catch(() => null), dr = di && (di.d.pv || {}).st === 'sent' ? Number((di.d.wsn || {}).at) || 0 : 0; // טיוטת דף אכיל שמחכה לאישור
   return require('./secretary-help')._core.turn(db, { ch: 'wa', addr: x.from, who, text: cap, name: x.name || '', inId: id, pnid: x.pnid, img: img ? x.media.id : '' },
-    helpO(db, o, (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o, null, true), !!w.cart));
+    helpO(db, o, (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o, null, true), !!w.cart, Math.max(w.cart && w.cart.ask && ['sum', 'qt'].includes(w.cart.ask.k) ? Number(w.cart.sentAt) || 0 : 0, dr)));
 }
 async function staffWa(db, id, x, o, text, lang, flags, tr) {
   const img = x.type === 'other' && !!(x.media && x.media.id) && /^image\//.test(String(x.media.mime || ''));
@@ -693,6 +694,7 @@ async function staffWa(db, id, x, o, text, lang, flags, tr) {
   const who = await SS().whoOf(db, { phone: x.from }).catch(() => null);
   if (!who) return null;
   const hr = await helpWa(db, id, x, o, who, x.type === 'other' ? '' : text, img).catch(helpErr);
+  if (hr && hr.handled && !hr.sent && !hr.item && hr.kind !== 'helpDup') return null; // לא יצאה תשובה ("עצור הכל", מכסה, תקלה) – הפנייה ממשיכה לזרימה הרגילה ולא נעלמת
   if (hr && hr.cls === 'other' && (img || who.role === 'admin')) return null;
   const imgs = img ? async () => {
     const md = await (o.media || W.media)(o.token, x.media.id, Math.floor(SS().IMG_CHARS * 0.74));
