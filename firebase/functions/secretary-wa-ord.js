@@ -379,7 +379,7 @@ async function save(db, wa, me, S, done, passed) { // כותב רק אם הנע�
     for (const k of F) if (S.d[k] !== undefined) up[k] = S.d[k] === null ? FieldValue.delete() : S.d[k];
     up.st = WO.stateOf(Object.assign({}, S.d, { cart: S.c }));
     if (S.taken && up.owe) up.owe = FieldValue.delete();
-    if (S.wipe) up.q = []; // עובד טיפל בשיחה – הודעות ישנות שנכשלו לא חוזרות אחר כך
+    if (S.wipe) { const ids = (s.get('q') || []).map((x) => x.id); up.q = []; for (const k of ['seen', 'seenP']) up[k] = (s.get(k) || []).concat(ids).slice(-40); } // עובד טיפל בשיחה – הודעות ישנות שנכשלו לא חוזרות אחר כך; הודעה שעוד בעיבוד ממשיכה לזרימה הרגילה (טיוטה)
     if (done && done.length) { up.q = (s.get('q') || []).filter((x) => !done.includes(x.id)); up.seen = (s.get('seen') || []).concat(done).slice(-40); up.seenP = (s.get('seenP') || []).concat(passed || []).slice(-40); } // seen – עיבוד חוזר של אותה הודעה לא משנה את הסל פעמיים
     tx.update(ref, up);
   });
@@ -535,7 +535,7 @@ async function sentDraft(db, dr) {
 const ANSWERED = ['q', 'agent', 'miss', 'send', 'window', 'file', 'err', 'saving', 'card', 'loop']; // סיבות שתשובה של עובד סוגרת; השאר (אישור סכום, בחירת לקוח) נשארות פתוחות
 const human = (db, wa, uid) => db.runTransaction(async (tx) => {
   const ref = db.doc('sec_wo/' + wa), s = await tx.get(ref);
-  if (!s.exists || !(s.get('cart') || s.get('man') || s.get('need') || s.get('lk'))) return;
+  if (!s.exists || !(s.get('cart') || s.get('man') || s.get('need') || s.get('lk') || (s.get('q') || []).length)) return;
   const need = ANSWERED.includes(s.get('need')) ? '' : s.get('need') || '';
   tx.update(ref, { man: true, manBy: uid || '', need, upd: Date.now(), st: need ? 'need' : 'man' });
 });

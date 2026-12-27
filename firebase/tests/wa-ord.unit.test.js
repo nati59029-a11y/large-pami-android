@@ -296,3 +296,10 @@ test('בדיקה 2: עובד עונה בזמן עיבוד הודעה ראשונ�
   assert.equal(E.sent.length, 0); assert.equal((await E.card()).man, true);
   await E.db.doc('sec_wo/' + WA1).update({ q: [{ id: 'old', t: 1, text: 'עוד 50' }] }); await staff(E, async (call) => { await call({ op: 'back', wa: WA1 }); }); assert.equal((await E.card()).q.length, 0);
 }));
+test('בדיקה 3: פעולת עובד בזמן ההמתנה – ההודעה ממשיכה לטיוטה הרגילה; עובד שענה לפני הנעילה – המזכירה שותקת', () => world({}, async (E) => {
+  const W8 = (ms) => new Promise((r) => setTimeout(r, ms));
+  let p = E.say('צלחת', P1(1), { waitMs: 120 }); await W8(40); await F('secretary-wa-ord')._core.human(E.db, WA1, 'u9'); await p; assert.equal(E.sent.length, 0); assert.equal((await E.card()).man, true);
+  for (const op of ['take', 'back', 'say']) await staff(E, async (call) => {
+    await call({ op: 'back', wa: WA1 }); p = E.say('עוד 5', P1(5), { waitMs: 120 }); await W8(40); await call({ op, wa: WA1, text: 'שלום' }); assert.equal((await p).r, null, op); assert.equal((await E.card()).q.length, 0);
+  });
+}));
