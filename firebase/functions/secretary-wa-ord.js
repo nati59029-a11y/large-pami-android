@@ -55,6 +55,7 @@ async function ctxOf(db, wa, d, cfg) {
   return { cfg, phone, brs, noBr: !brs0.length, src, cust, cands: !cust && L.length > 1 ? L.slice(0, 5).map((c) => ({ id: c.id, name: String(c.get('bn') || c.get('name') || '').slice(0, 80) })) : null,
     ws: !!(cust && cust.get('wholesale') === true), blk: !!(cust && cust.get('blk') === true), addr: WO.str((cust && cust.get('addr')) || d.addr || '', 150), name: WO.str(d.name, 40) };
 }
+const cfgO = (d) => WO.cfgOf(d, (T.scope() || {}).bizId === T.BIZ0);
 const brOf = (c, ctx) => (ctx.noBr ? '_' : ctx.brs.some((b) => b.id === c.br) ? c.br : ctx.brs[0] ? ctx.brs[0].id : '');
 const stockBr = (br, ctx) => { const s = ctx.src[br]; return !ctx.noBr && s && s !== 'stock' && ctx.brs.some((b) => b.id === s) ? s : br; };
 
@@ -121,15 +122,19 @@ async function alike(db, p, sb, bought) {
   return D.filter((d) => d.exists && d.get('on') !== false && !SO.isOut({ q: d.get('q'), r: d.get('r') }, sb)).slice(0, 5).map((d) => ({ id: d.id, name: String(d.get('name') || '').slice(0, 100) }));
 }
 // הסל כטיוטת הזמנה (sec_ord) – הבסיס המשותף לחישוב ולפתיחה
-const shipLine = (c, ctx) => { const z = c.dlv === 'ship' ? ctx.cfg.zones.find((x) => x.name === c.zone) : null; return z && z.price > 0 ? [{ n: 'דמי משלוח – ' + z.name, qty: 1, price: z.price }] : []; };
+const zoneOf = (c, ctx) => (c.dlv === 'ship' ? ctx.cfg.zones.find((x) => x.name === c.zone) : null);
+const shipLine = (c, fee) => (fee > 0 ? [{ n: 'דמי משלוח – ' + c.zone, qty: 1, price: fee }] : []);
 function draftOf(c, ctx, wa, now) {
   return Object.assign({ in: c.id, ch: 'wa', thr: '', to: wa, wo: true, br: brOf(c, ctx), ver: c.ver, st: 'mgr', t: now, blk: [], nBlock: 0, total: c.q ? Math.round(c.q.total * 100) : 0,
     lines: c.items.map((l) => ({ txt: String(l.txt || l.n).slice(0, 200), qty: l.qty, unit: '', st: 'ok', block: false, id: l.pid, name: l.n })) },
   ctx.cust ? { custId: ctx.cust.id } : { custNew: { bn: c.name || ctx.name || 'לקוח', phone: ctx.phone } });
 }
 async function quote(db, c, ctx, wa, now) {
-  const r = await GO().ordQuote(db, draftOf(c, ctx, wa, now), { extra: shipLine(c, ctx), addr: c.dlv === 'ship' ? c.addr : '' });
-  return { total: r.total, gross: r.gross, net: r.net, vat: r.vat, vm: r.vm || '', items: r.items.map((i) => ({ pid: i.pid, n: String(i.n).slice(0, 100), qty: i.qty, price: i.price })) };
+  const z = zoneOf(c, ctx), calc = (fee) => GO().ordQuote(db, draftOf(c, ctx, wa, now), { extra: shipLine(c, fee), addr: c.dlv === 'ship' ? c.addr : '' });
+  let r = await calc(0); // קודם המוצרים לבד: לפי הסכום שלהם (אחרי מבצעים) נקבע אם המשלוח חינם
+  const goods = r.vm === 'ex' ? r.net : r.gross, goodsG = r.gross, ship = z ? WO.feeOf(z, r.vm === 'ex', goods) : 0;
+  if (ship > 0) r = await calc(ship);
+  return { ship, goods, goodsG, total: r.total, gross: r.gross, net: r.net, vat: r.vat, vm: r.vm || '', items: r.items.map((i) => ({ pid: i.pid, n: String(i.n).slice(0, 100), qty: i.qty, price: i.price })) };
 }
 const sigOf = (q) => JSON.stringify([q.gross, q.items.map((i) => [i.pid, i.qty, i.price])]);
 
@@ -155,8 +160,8 @@ async function compute(S) { // מחזיר את השאלה הבאה, ומעדכן
   try { q = await quote(db, c, ctx, S.wa, S.now); } catch (e) { const r = reasonOf(e); logger.warn('wa-ord: quote failed', { reason: r }); return { k: 'human', why: r === 'cust-blocked' ? 'blk' : 'ord' }; }
   if (c.q && c.sentVer === c.ver && sigOf(c.q) !== sigOf(q)) { bump(c); a.pre = 'המחיר או המלאי השתנו בינתיים. הסיכום המעודכן:'; }
   c.q = q;
-  const z = c.dlv === 'ship' ? ctx.cfg.zones.find((x) => x.name === c.zone) : null;
-  if (z && z.min > 0) { const have = Math.round((q.gross - z.price * (q.vm === 'ex' && q.net > 0 ? q.gross / q.net : 1)) * 100) / 100; if (have < z.min) return { k: 'min', min: z.min, have }; }
+  const z = zoneOf(c, ctx);
+  if (z && z.min > 0 && q.goodsG < z.min) return { k: 'min', min: z.min, have: q.goodsG };
   return a;
 }
 async function show(S) {
@@ -228,6 +233,10 @@ async function onText(S, text, o, img, at) {
   if (r.intent === 'agent') return toAgent(S, 'agent');
   if (r.intent === 'status') return status(S);
   if (r.intent === 'price' && r.ops.length) return price(S, r);
+  if (!r.ops.length && !r.addr && !r.dlv && t.length <= 80 && /משלוח/.test(t) && /כמה|מחיר|עול[הי]|עלות|חינם|לאן|איפה|לאיז|אזור|דמי|\?/.test(t)) { // תנאי המשלוח – מההגדרות, לא מהמודל
+    if (c && c.items.length) { S.pre.push(WO.shipInfo(S.ctx)); return show(S); }
+    S.reply = { text: WO.shipInfo(S.ctx) }; return;
+  }
   if (!c) {
     if (r.intent === 'last') return again(S);
     if (r.intent === 'cancel' && S.d.last && S.d.last.at > S.now - 14 * 864e5) return toAgent(S, 'cancel', 'העברתי את בקשת הביטול לנציג. נחזור אליכם בהקדם.');
@@ -257,7 +266,7 @@ function applyTurn(S, r, t, a) {
   if (r.dlv && r.dlv !== c.dlv && (r.dlv === 'pick' ? S.ctx.cfg.pick : S.ctx.cfg.ship)) { c.dlv = r.dlv; if (r.dlv === 'pick') c.zone = ''; ch = true; }
   if (r.dlv === 'ship' && !S.ctx.cfg.ship) S.pre.push('כרגע אפשר להזמין באיסוף עצמי בלבד.');
   const plain = t.length <= 150 && !/\n/.test(t) && !r.ops.length && !ch;
-  const addr = r.addr || (a.k === 'addr' && plain && r.intent !== 'approve' && /\d/.test(t) && /[א-ת]{2}/.test(t) ? WO.str(t, 150) : '');
+  const addr = r.addr || (['addr', 'far'].includes(a.k) && plain && r.intent !== 'approve' && /\d/.test(t) && /[א-ת]{2}/.test(t) ? WO.str(t, 150) : '');
   if (addr && addr !== c.addr) { c.addr = addr; ch = true; }
   const name = r.name || (a.k === 'name' && plain && t.length <= 40 && /^[א-תa-z'"׳״ .-]{2,40}$/i.test(t) && r.intent !== 'approve' ? WO.str(t, 40) : '');
   if (name && !S.ctx.cust && name !== c.name) { c.name = name; ch = true; }
@@ -311,7 +320,7 @@ async function create(S, by, ex) {
   if (!r) try {
     await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (s.exists && s.get('ordId')) ver0 = s.get('ver'); if (!s.exists) tx.set(ref, o); else if (!s.get('ordId') && s.get('ver') !== o.ver) tx.update(ref, { ver: o.ver, lines: o.lines, total: o.total, br: o.br, upd: now }); });
     const note = ['מווצאפ', c.dlv === 'pick' ? 'איסוף עצמי' : 'משלוח – ' + c.zone, c.note].filter(Boolean).join(' · ').slice(0, 300);
-    r = await GO().ordCreateFromSec(db, o, { note, extra: shipLine(c, ctx), addr: c.dlv === 'ship' ? c.addr : '', web: { ship: c.dlv }, expect: c.q.total });
+    r = await GO().ordCreateFromSec(db, o, { note, extra: shipLine(c, c.q.ship), addr: c.dlv === 'ship' ? c.addr : '', web: { ship: c.dlv }, expect: c.q.total });
   } catch (e) {
     const why = reasonOf(e);
     logger.warn('wa-ord: create failed', { reason: why });
@@ -417,7 +426,7 @@ async function save(db, wa, me, S, done, passed) { // כותב רק אם הנע�
 }
 const unlock = (db, wa, me) => db.runTransaction(async (tx) => { const r = db.doc('sec_wo/' + wa), s = await tx.get(r); if (s.exists && s.get('lk') && s.get('lk').id === me) tx.update(r, { lk: FieldValue.delete() }); }).catch(() => {});
 async function sess(db, wa, d, now) {
-  const cfg = WO.cfgOf((await db.doc('sec_cfg/wo').get()).data());
+  const cfg = cfgO((await db.doc('sec_cfg/wo').get()).data());
   const ctx = await ctxOf(db, wa, d, cfg);
   const c = d.cart && now - (d.cart.t || 0) < WO.TTL ? d.cart : null; // סל ישן – מתחילים מחדש
   if (ctx.cust) { if (d.custId !== ctx.cust.id) d.custPick = false; d.custId = ctx.cust.id; }
@@ -467,7 +476,7 @@ async function gate(db, x, o, stop) {
   const biz = (T.scope() || {}).biz;
   if (!biz || !biz.features || biz.features.orders !== true || stop) return null;
   const s = await db.doc('sec_cfg/wo').get();
-  if (!s.exists || !WO.forWho(WO.cfgOf(s.data()), x.from)) return null;
+  if (!s.exists || !WO.forWho(cfgO(s.data()), x.from)) return null;
   if (!W.localOf(x.from)) return null;
   return TKT.quietAt(o.now) ? 'hold' : 'on';
 }
@@ -606,7 +615,7 @@ function edit(S, e, w) { // שינוי של עובד בסל. כל שינוי מ�
   if (e.k === 'qty') { if (q == null) throw bad('bad-qty', 'כמות לא תקינה'); l.qty = q; l.unit = ''; } else if (e.k === 'del') c.items.splice(e.i, 1);
   else if (e.k === 'prod' || e.k === 'add') { if (typeof e.pid !== 'string' || !ID_RE.test(e.pid)) throw bad('bad-prod', 'בחרו מוצר'); if (e.k === 'prod') c.items[e.i] = { txt: l.txt, qty: l.qty, unit: l.unit || '', pid: e.pid, n: '' }; else { if (c.items.length >= WO.LINES_MAX) throw bad('big', 'יותר מדי שורות'); c.items.push({ txt: '', qty: q || 1, unit: '', pid: e.pid, n: '' }); } } else if (e.k === 'dlv') {
     if (!['pick', 'ship'].includes(e.dlv) || !S.ctx.cfg[e.dlv]) throw bad('bad-dlv', 'אפשרות הקבלה לא פעילה בהגדרות');
-    c.dlv = e.dlv; c.br = S.ctx.brs.some((b) => b.id === e.br) ? e.br : ''; c.zone = S.ctx.cfg.zones.some((z) => z.name === e.zone) ? e.zone : ''; c.addr = WO.str(e.addr, 150);
+    c.dlv = e.dlv; c.br = S.ctx.brs.some((b) => b.id === e.br) ? e.br : ''; c.zone = S.ctx.cfg.zones.some((z) => z.name === e.zone) ? e.zone : ''; c.addr = WO.str(e.addr, 150); c.farOk = c.addr;
     if (w.mine && c.dlv === 'pick' && c.br && !w.mine.includes(c.br)) throw err('permission-denied', 'foreign-br', 'אין לך הרשאה לסניף הזה');
   } else if (e.k === 'info') { if (e.name !== undefined) c.name = WO.str(e.name, 60); if (e.note !== undefined) c.note = WO.str(e.note, 200); } else throw bad('bad-edit', 'שינוי לא מוכר');
   bump(c);
@@ -634,7 +643,7 @@ async function secWaOrd(request, o0) {
       if (v.who !== undefined) { if (!['test', 'all'].includes(v.who)) throw bad('bad-cfg', 'למי – ערך לא תקין'); up.who = v.who; }
       if (v.hello !== undefined) up.hello = WO.str(v.hello, 300);
       if (v.nums !== undefined) { if (!Array.isArray(v.nums) || v.nums.length > WO.NUMS_MAX) throw bad('bad-nums', 'עד ' + WO.NUMS_MAX + ' מספרים'); up.nums = [...new Set(v.nums.map((x) => { const n = W.waNum(x); if (!n || !W.localOf(n)) throw bad('bad-num', 'מספר טלפון לא תקין: ' + String(x).slice(0, 20)); return n; }))]; }
-      if (v.zones !== undefined) { up.zones = WO.zonesOf(v.zones); if (!Array.isArray(v.zones) || up.zones.length !== v.zones.length || new Set(up.zones.map((z) => z.name)).size !== up.zones.length) throw bad('bad-zones', 'אזור משלוח: שם (לא כפול) ומחיר, עד ' + WO.ZONES_MAX + ' אזורים'); }
+      if (v.zones !== undefined) { const old = cfgO((await ref.get()).data()).zones; up.zones = WO.zonesOf(Array.isArray(v.zones) ? v.zones.map((z) => (z && typeof z === 'object' && z.free === undefined ? Object.assign({}, old.find((x) => x.name === z.name), z) : z)) : v.zones); if (!Array.isArray(v.zones) || up.zones.length !== v.zones.length || new Set(up.zones.map((z) => z.name)).size !== up.zones.length) throw bad('bad-zones', 'אזור משלוח: שם (לא כפול) ומחיר, עד ' + WO.ZONES_MAX + ' אזורים'); }
       const n = Object.assign({}, (await ref.get()).data() || {}, up);
       if (n.ship === true && !(n.zones || []).length) throw bad('no-zones', 'כדי להפעיל משלוח צריך להגדיר לפחות אזור אחד ומחיר');
       if (n.pick === false && n.ship !== true) throw bad('no-dlv', 'צריך להשאיר לפחות אפשרות אחת: איסוף או משלוח');
@@ -642,12 +651,12 @@ async function secWaOrd(request, o0) {
       await slog(db, w.uid, 'mgr', 'waOrdCfg', { note: Object.keys(up).join(',') });
     }
     const [s, wc, pay] = await Promise.all([ref.get(), db.doc('sec_cfg/wa').get(), db.doc('private/pay').get()]);
-    const c = WO.cfgOf(s.data()), a = WA().waCfgOf(wc);
+    const c = cfgO(s.data()), a = WA().waCfgOf(wc);
     return { ok: true, cfg: Object.assign({}, c, { ship: c.shipOn, nums: c.nums.map(W.waShow) }), connected: !!a.pnid, stop: a.stop.on, hasPay: pay.exists && pay.get('mode') === 'link' };
   }
   if (op === 'list') {
     const [s, cs, wc] = await Promise.all([db.collection('sec_wo').orderBy('upd', 'desc').limit(150).get(), db.doc('sec_cfg/wo').get(), db.doc('sec_cfg/wa').get()]);
-    const c = WO.cfgOf(cs.data());
+    const c = cfgO(cs.data());
     return { ok: true, cards: s.docs.map((x) => x.data()).filter((d) => d.wa && brSee(w, d)).map(cardOut), on: c.on, mode: c.mode, who: c.who, stop: WA().waCfgOf(wc).stop.on, mgr: w.role === 'manager' };
   }
   if (op === 'alias') { // "לזכור שהכינוי הזה = המוצר הזה"

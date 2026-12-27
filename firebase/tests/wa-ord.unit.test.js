@@ -327,3 +327,30 @@ test('רשימה עם כמה מוצרים לא ברורים: שאלה אחת ב�
   r = await E.say('לא מפה לבנה, מפה צבעונית', { intent: 'order', ops: [{ op: 'swap', line: 2, txt: 'מפה צבעונית' }] }); assert.match(r.m.text, /5 × מפה צבעונית/); assert.match(r.m.text, /12 × כוס זכוכית/);
   await E.tap('מאשר'); assert.equal((await E.ords())[0].items.length, 3);
 }, async (put) => { for (const [i, n] of ['כוס קידוש', 'כוס זכוכית', 'כוס בירה', 'מפה לבנה', 'מפה צבעונית', 'מפה שקופה'].entries()) await put('prod/d' + i, { name: n, price: 10 + i, on: true }); }));
+const WOL = F('lib/wa-ord'), BS = WOL.MAIN_ZONES, SHOP = async (put) => { await put('prod/p1/p/ws', { wp: 10 }); await put('cust/c1', { name: 'חנות', bn: 'חנות', phone: '0501234567', wholesale: true }); };
+const SH = (n, addr) => Object.assign(add(['צלחת גדולה לבנה', n]), { dlv: 'ship', addr: addr || 'הרצל 5', name: 'דוד' });
+test('משלוח פרטי: 30 ₪, חינם מ-200 במבצע ומ-400 בלעדיו; הסכום בהזמנה', () => world({ ship: true, zones: BS }, async (E) => {
+  let r = await E.say('13', SH(13)); assert.match(r.m.text, /225\.00/); assert.match(r.m.text, /דמי משלוח – בית שמש – ₪30/); assert.match(r.m.text, /עוד ₪5\.00 והמשלוח חינם/);
+  r = await E.say('14', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 14 }] }); assert.match(r.m.text, /לתשלום: ₪210/); assert.match(r.m.text, /המשלוח חינם/); assert.doesNotMatch(r.m.text, /דמי משלוח/);
+  await E.db.doc('sec_cfg/wo').update({ zones: [Object.assign({}, BS[0], { freeP: 0 })] });
+  r = await E.tap('מאשר'); assert.equal((await E.ords()).length, 0); assert.match(r.m.text, /240\.00/); // ההגדרה השתנתה אחרי הסיכום – סיכום חדש
+  await E.tap('מאשר'); const o = (await E.ords())[0]; assert.equal(o.gross, 240); assert.equal(o.items[1].price, 30);
+}));
+test('משלוח סיטונאי: 50 ₪, חינם מ-800 – לפני מע"מ, ובלי המבצע של הפרטיים', () => world({ ship: true, zones: BS }, async (E) => {
+  let r = await E.say('79', SH(79)); assert.match(r.m.text, /₪50\.00/); assert.match(r.m.text, /לפני מע"מ: ₪840/); assert.match(r.m.text, /עוד ₪10\.00 לפני מע"מ/);
+  r = await E.say('80', { intent: 'order', ops: [{ op: 'set', line: 1, qty: 80 }] }); assert.match(r.m.text, /לפני מע"מ: ₪800/); assert.match(r.m.text, /המשלוח חינם/);
+  await E.tap('מאשר'); assert.equal((await E.ords())[0].items.length, 1);
+}, SHOP));
+test('משלוח רק בבית שמש: עיר אחרת נעצרת, עובד יכול לאשר, ושאלה על משלוח נענית מההגדרות', () => world({ ship: true, zones: BS }, async (E) => {
+  let r = await E.say('משלוח לכל הארץ? כמה עולה', { intent: 'question' }); assert.match(r.m.text, /בית שמש: ₪30\.00, ובהזמנה מ-₪200\.00 חינם/);
+  r = await E.say('2 צלחות', Object.assign(add(['צלחת גדולה לבנה', 2]), { name: 'דוד' })); assert.match(r.m.text, /משלוח רק בבית שמש/);
+  r = await E.say('1', SH(1, 'הרצל 5 ירושלים')); assert.match(r.m.text, /ולא בירושלים/); assert.equal((await E.card()).cart.ask.k, 'far');
+  r = await E.say('נחל שורק 7', { intent: 'other' }); assert.match(r.m.text, /סיכום ההזמנה/); assert.match(r.m.text, /נחל שורק 7/);
+  await staff(E, async (call) => { const c = (await E.card()).cart; await call({ op: 'edit', wa: WA1, e: { k: 'dlv', id: c.id, ver: c.ver, dlv: 'ship', zone: 'בית שמש', addr: 'הרצל 5 ירושלים' } }); const v = await call({ op: 'summary', wa: WA1 }); assert.equal(v.cart.sent, true); });
+}));
+test('משלוח: זיהוי עיר, ברירת מחדל רק ללארג\' פעמי, ושמירה מגרסת אפליקציה ישנה לא מוחקת תנאים', () => world({}, async (E) => {
+  const f = (a) => WOL.farCity(a, BS); assert.deepEqual(['הרצל 5 בני ברק', 'הרצל 5, ירושלים', 'רבי עקיבא 3 בבני ברק'].map((a) => !!f(a)), [true, true, true]); assert.deepEqual(['רחוב ירושלים 5', 'שדרות ירושלים', 'נחל דולב 3 רמת בית שמש', 'חיפה 4 קומה 2', ''].map(f), ['', '', '', '', '']); assert.equal(WOL.farCity('הרצל 5 חיפה', [{ name: 'העיר' }]), '');
+  const d = WOL.cfgOf({}, true); assert.equal(d.ship, true); assert.equal(d.on, false); assert.deepEqual(d.zones, BS); assert.equal(WOL.cfgOf({}).ship, false); assert.equal(WOL.cfgOf({ ship: false }, true).ship, false);
+  await E.db.doc('sec_cfg/wo').update({ zones: BS });
+  await staff(E, async (call) => { let v = await call({ op: 'cfgSet', cfg: { zones: [{ name: 'בית שמש', price: 35, min: 0 }] } }); assert.deepEqual(v.cfg.zones[0], Object.assign({}, BS[0], { price: 35 })); v = await call({ op: 'cfgSet', cfg: { zones: [Object.assign({}, BS[0], { freeP: 0 })] } }); assert.equal(v.cfg.zones[0].freeP, 0); });
+}));
