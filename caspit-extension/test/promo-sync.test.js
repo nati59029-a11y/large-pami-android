@@ -230,3 +230,15 @@ test('רק בשרשרת הלילה / בקשה: promoSync נקרא רק מ-piAfte
   assert.equal((src.match(/if \(ran\) await piAfter\(\)\.catch\(\(\) => \{\}\);/g) || []).length, 2, 'אחרי startRun ואחרי resume');
   assert.ok(/out\.via = sync \? 'fail' : 'edit'/.test(src));
 });
+
+test('0.1.60: מבנה המבצעים המורכבים (promoRaw) – נשלח רק כשהשרת מבקש, בלי שמות; תקלה בו לא פוגעת בייבוא; שרת ישן – לא נשלח', async () => {
+  const n = () => (srv.raws || []).length;
+  for (const [mode, cnt] of [[1, true], ['fail', true], [undefined, false]]) {
+    srv.raws = []; srv.piRaw = mode;
+    const r = await sync({ agPvN: '19', agPvPs: '19', agPvPgMode: 'rtl' });
+    assert.equal(r.st, 'ok', String(mode)); assert.equal(n() > 0, cnt, String(mode));
+    assert.ok(srv.raws.every((x) => /^\d+$/.test(x.xid) && x.s.length <= 7000 && !/[א-ת]|tok_/.test(x.s)));
+    if (mode === 1) assert.ok(['507', '510', '512', '513', '514', '515'].every((i) => srv.raws.some((x) => x.xid === i)) && !srv.raws.some((x) => x.xid === '502'), srv.raws.map((x) => x.xid).join());
+  }
+  srv.piRaw = undefined;
+});

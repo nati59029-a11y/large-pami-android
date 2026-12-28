@@ -54,6 +54,19 @@ const th = (id) => ({ id, st: 'plan', ver: 1, note: 'x', q: '', qa: [], cust: ''
   // מייל אחר – הטקסט לא עובר אליו
   await page.evaluate((id) => { window.__sec.ml.cur = id; window.__sec.ml.card = null; document.activeElement.blur(); rerender(); }, M2); await H.settle(page, 700);
   check('מייל אחר: השדות ריקים', await v('#secThRef') === '' && await v('#secMlClsT') === '', [await v('#secThRef'), await v('#secMlClsT')]);
+  // 28.12.2026 (צילום מסך של בעל העסק): מסך ששומר בעצמו כל אות ומציג אותה בציור החדש, ושדה שרק נכנסו אליו – המקלדת, הסמן והגלילה נשארים
+  await page.evaluate(() => { const D = window.__dr = { a: '', b: '' }; let k = 0; V.tss = () => ({ t: 'טיוטה', h: `<div class="card" id="ssC"><p>${++k}</p><div style="height:900px"></div><textarea data-ss="a">${esc(D.a)}</textarea><input data-ss="b" value="${esc(D.b)}"><div style="height:900px"></div></div>` });
+    document.addEventListener('input', (e) => { const q = e.target.dataset && e.target.dataset.ss; if (q) D[q] = e.target.value; }); go('tss'); });
+  for (const q of ['a', 'b']) {
+    const S = `[data-ss=${q}]`; await page.click(S);
+    const st = () => page.evaluate((x) => { const e = document.querySelector(x); return [window.__ss === e, document.activeElement === e, e.selectionStart, e.value, Math.round(window.scrollY), window.__bl]; }, S);
+    await page.evaluate((x) => { const e = window.__ss = document.querySelector(x); window.__bl = 0; e.addEventListener('blur', () => { window.__bl++; }); window.__y = Math.round(window.scrollY); rerender(); }, S);
+    let r = await st(); check(q + ': נכנסו לשדה ועוד לא כתבו – נשאר אותו שדה בפוקוס', r[0] && r[1] && r[5] === 0, r);
+    await page.keyboard.type('מבחר ענק'); await page.evaluate(() => { document.activeElement.setSelectionRange(4, 4); window.__y = Math.round(window.scrollY); rerender(); rerender(); });
+    r = await st(); check(q + ': באמצע כתיבה – אותו שדה, סמן וגלילה במקום, המקלדת לא נסגרה', r[0] && r[1] && r[2] === 4 && r[3] === 'מבחר ענק' && r[4] === await page.evaluate(() => window.__y) && r[5] === 0, r);
+    await page.keyboard.type('X'); await page.evaluate(() => rerender()); await page.keyboard.type('Y'); r = await st(); check(q + ': ממשיכים לכתוב אחרי הרענון', r[3] === 'מבחרXY ענק' && await page.evaluate((x) => window.__dr[x], q) === r[3] && r[5] === 0, r);
+  }
+  await page.evaluate(() => { document.activeElement.blur(); window.__dr.a = 'מהשרת'; rerender(); }); check('ערך חדש מהקוד כשלא כותבים – מוצג', await v('[data-ss=a]') === 'מהשרת', await v('[data-ss=a]'));
   // מסך כללי, חלון, שליחה
   await page.evaluate(() => { let n = 0; V.tst = () => ({ t: 'בדיקה', h: (window.__load ? '<p>טוען</p>' : `${window.__pre || ''}<form class="card" data-f="tstf"><input name="name"><select name="k"><option value="a">a<option value="b">b</select><textarea name="note"></textarea><button data-a="tstSend">שלח</button></form><div class="card"><button data-a="tstOther" id="oth">אחר ${n++}</button></div><input id="srch" data-i="tstQ" value="${window.__s || ''}">`) });
     ACT.tstOther = () => rerender(); ACT.tstSend = () => setTimeout(() => rerender(), 200); INP.tstQ = (el) => { window.__s = el.value; rerender(); }; document.addEventListener('submit', (e) => e.preventDefault()); go('tst'); });

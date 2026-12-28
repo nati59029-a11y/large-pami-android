@@ -21,7 +21,7 @@ const isWa = (a) => typeof a === 'string' && a.endsWith(DOM);
 const addr = (wa) => wa + DOM;
 const FILE_RE = /^(image\/(jpeg|png|webp)|application\/pdf)/;
 const fileOf = (x) => (x && x.type === 'other' && x.media && x.media.id && FILE_RE.test(String(x.media.mime || '')) ? { id: x.media.id, mime: String(x.media.mime).split(';')[0], fn: x.media.fn || '' } : null);
-const AG = 'eb:ag', T_AG = '👤 נציג';
+const AG = 'eb:ag', T_AG = '👤 למעבר לנציג אנושי';
 const HOW = 'איך להדפיס? אפשר לכתוב צורה, מידה וכמות. למשל: "2 עיגולים 18 ס"מ".\nאפשר גם לשלוח עוד תמונות לפני שכותבים.';
 const bareOf = (t) => String(t || '').replace(/(?:^|(?<=[^א-ת]))[ולבמשכה]{0,3}(?:דף|דפי|דפים|תמונ(?:ה|ות)|הדפס(?:ה|ות))[\s\-–־]*ה?(?:אכיל(?:ה|ים|ות)?|סוכר)/g, ' ').replace(/(^|\s)(שלום|היי|בבקשה|תודה|אפשר|אני|רוצה|צריך|צריכה|להזמין|להדפיס|זה|זאת|הנה|את|על|עם|של|לי|מצורף|מצורפת|תמונה|התמונה)(?=\s|[.,!]|$)/g, ' ').replace(/[\s.,!:\-–"']+/g, ' ').trim();
 const ASKQ = (t) => (EM.priceQ(t) || EM.timeQ(t) || /\?/.test(t)) && !/\d|עיגול|ריבוע|מלבן|לב(?![א-ת])|A4/i.test(t);
@@ -55,7 +55,7 @@ async function send(db, m, text, att, sig, ref) {
     if (att && att.length) {
       const ims = [];
       for (const a of att) ims.push(await H.upload(tok, pnid, a.buf, a.mime, a.fn));
-      if (id) wi = { btn: [{ id: 'eb:ok:' + id + ':' + n, t: '✅ מאשר, להדפיס' }, { id: 'eb:ch:' + id + ':' + n, t: '✏️ לשנות' }, { id: AG + ':' + id, t: T_AG }], ask: 'להדפיס לפי הטיוטה?' };
+      if (id) wi = { btn: [{ id: 'eb:ok:' + id + ':' + n, t: '✅ אישור והדפסה' }, { id: 'eb:ch:' + id + ':' + n, t: '✏️ בקשת שינוי' }, { id: AG + ':' + id, t: T_AG }], ask: 'להדפיס לפי הטיוטה?' };
       if (ims.length === 1 && wi && body.length <= 1000) wi.img = ims[0];
       else for (let i = 0; i < ims.length; i++) await H.send(tok, pnid, wa, { img: { id: ims[i], caption: 'טיוטה' + (ims.length > 1 ? ' – דף ' + (i + 1) + ' מתוך ' + ims.length : '') } });
     }
@@ -88,7 +88,7 @@ async function want(db, d, x, text, ref) {
   if (f && !d.cart) await ref.set({ im: FieldValue.arrayUnion(Object.assign({ t: x.t }, f)) }, { merge: true });
   return false;
 }
-const agent = (S) => { S.d.need = 'agent'; S.d.needAt = S.now; S.d.man = true; S.d.eb = null; S.reply = { eb: true, text: 'מעבירה לנציג. נחזור אליכם בהקדם.' }; };
+const agent = (S) => { S.d.need = 'agent'; S.d.needAt = S.now; S.d.man = true; S.d.eb = null; S.reply = { eb: true, text: 'פנייתכם הועברה לנציג אנושי. נחזור אליכם בהקדם.' }; };
 const say = (S, text, btn) => { S.reply = { eb: true, text, btn: (btn || []).concat([{ id: AG, t: T_AG }]).slice(0, 3) }; };
 const askHow = (S, pre) => { S.d.eb.asked = true; say(S, (pre ? pre + '\n\n' : '') + HOW, [{ id: 'eb:a4', t: 'דף A4 מלא' }]); };
 const route = (S, it, q, text, file, irt) => { const r = S.er && S.er.it.id === it.id ? S.er : (S.er = { it, txt: [], files: [], irt: '', id: q.id }); if (text) r.txt.push(text); if (file) r.files.push(file); if (irt) r.irt = irt; S.reply = null; };

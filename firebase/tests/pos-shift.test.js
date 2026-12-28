@@ -89,7 +89,10 @@ describe('ש5 – עובדים ו-PIN', () => {
     assert.equal(R(await auth(CASH, { op: 'set', pin: '12' })), 'bad-pin');
     assert.equal(R(await auth(CASH, { op: 'set', pin: '2580' })), 'ok');
     const p = await get(`b/${A}/pospin/${CASH}`);
-    assert.ok(p.h && p.s && !JSON.stringify(p).includes('2580'));
+    assert.ok(p.h && p.s);
+    // 28.12.2026: בגיבוב, במלח ובחותמות הזמן הספרות 2580 מופיעות לפעמים במקרה – בודקים שהקוד עצמו לא נשמר באף שדה, ושהגיבוב לא מכיל את הקוד כטקסט
+    assert.deepEqual(Object.keys(p).sort(), ['fails', 'h', 'lockUntil', 's', 'setAt', 'setBy', 'upd']);
+    assert.ok(Object.values(p).every((v) => String(v) !== '2580') && p.h.length >= 32 && p.setBy === CASH);
     assert.equal(R(await auth(CASH, { op: 'set', pin: '9753' })), 'bad-input');
     assert.equal(R(await auth(CASH, { op: 'set', pin: '9753', old: '0001' })), 'bad-pin');
     assert.equal(R(await auth(CASH, { op: 'set', pin: '9753', old: '2580' })), 'ok');

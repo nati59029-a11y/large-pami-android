@@ -1535,7 +1535,7 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
   const it0 = (xid, o) => Object.assign({ xid, act: true, nm: 'מבצע ' + xid, dt: 'Fix', tiers: 1, grp: false, cust: false, tm: false, sel: false, wt: false, pad: false, hbc: false, aw: true, mba: 1, unk: 0, bm: 'mul', qty: 2, val: 12, from: '', to: '', it: [{ c: '201' }] }, o);
   const ITEMS = () => [
     it0('701'),
-    it0('702', { it: [{ c: '201' }, { c: '203' }] }), // 203 – שני מוצרים עם אותו קוד → לא מותאם → לצפייה
+    it0('702', { it: [{ c: '201' }, { c: '203' }] }), // 203 – שני מוצרים עם אותו קוד → לא מותאם; המבצע חל על 201 (28.12.2026)
     it0('703', { qty: 1, val: 5.9, it: [{ c: '202', b: '7290000002020' }, { b: '7290000004040' }] }), // 202 לא חי (nw) → ברקוד; bcx
     it0('704', { nm: 'מבצע מהאפליקציה' }), // הועבר מהאפליקציה – קישור בשם
     it0('705', { nm: 'שם' }), // שני cxPromo d בשם הזה (מהבדיקות הקודמות) → ספק
@@ -1567,11 +1567,21 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     assert.equal(r.code, 200, JSON.stringify(r.body));
     assert.equal(r.body.dry, true);
     const n = r.body.n;
-    assert.deepEqual([n.new, n.link, n.amb, n.off, n.conf, n.ro, n.miss, n.upd, n.same], [5, 1, 1, 1, 1, 2, 1, 0, 0], JSON.stringify(n));
+    assert.deepEqual([n.new, n.link, n.amb, n.off, n.conf, n.ro, n.miss, n.upd, n.same], [5, 1, 1, 1, 1, 1, 1, 0, 0], JSON.stringify(n));
     assert.equal((await D('promo/cx_701').get()).exists, false);
     assert.equal((await adm().collection(`b/${B}/cxPromoX`).get()).size, 0);
     assert.equal((await D('cxPromo/ap1').get()).get('xid'), undefined);
     assert.equal((await ok('cxBotTok', MB, { op: 'info' })).piDry, true);
+  });
+
+  it('promoRaw: מבנה מבצע מורכב נשמר ב-cxPromoRaw (גם בריצה יבשה), סגור לאפליקציה; קלט לא תקין נדחה; promoIn מודיע raw:1', async () => {
+    assert.equal((await pin({ run: R1, items: ITEMS(), snap: snapAll })).body.raw, 1);
+    const go = (raw) => bot(TI, { ver: '0.1.60', op: 'promoRaw', run: R1, raw });
+    const r = await go([{ xid: '703', s: '{"nt":2}' }]);
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal((await D('cxPromoRaw/703').get()).get('s'), '{"nt":2}');
+    for (const bad of [[], [{ xid: 'x', s: '{}' }], [{ xid: '1', s: 'לא' }], [{ xid: '1', s: '[]' }], [{ xid: '1', s: '{}', z: 1 }], [{ xid: '1', s: '{"a":"' + 'x'.repeat(8000) + '"}' }]]) assert.equal((await go(bad)).code, 400);
+    assert.equal((await D('promo/cx_703').get()).exists, false);
   });
 
   it('כתיבה: סוג 1 מותאם → חל בקופה; התאמה חלקית / מדרגות → לצפייה; עתידי → כבוי; קישור בשם; ספק / לא פעיל / רשומה לא מיובאת – לא נוגעים', async () => {
@@ -1580,13 +1590,13 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     const r = await pin({ run: R1, items: ITEMS(), snap: snapAll });
     assert.equal(r.code, 200, JSON.stringify(r.body));
     assert.equal(r.body.dry, false);
-    assert.deepEqual([r.body.n.new, r.body.n.link, r.body.n.amb, r.body.n.off, r.body.n.conf, r.body.n.ro, r.body.n.miss], [5, 1, 1, 1, 1, 2, 1]);
+    assert.deepEqual([r.body.n.new, r.body.n.link, r.body.n.amb, r.body.n.off, r.body.n.conf, r.body.n.ro, r.body.n.miss], [5, 1, 1, 1, 1, 1, 1]);
     const p = async (id) => (await D('promo/' + id).get()).data();
     const a = await p('cx_701');
     assert.deepEqual([a.src, a.xid, a.type, a.cnt, a.price, a.on, a.ro, a.pids.join(), a.n], ['cx', '701', 'nForX', 2, 1200, true, false, 'x1', 'מבצע 701']);
     assert.ok(!('crAt' in a) && !('cx' in a), 'בלי crAt ובלי cx:q');
     const b2 = await p('cx_702');
-    assert.deepEqual([b2.type, b2.ro, b2.miss, b2.why, b2.price], ['cxFix', true, ['203'], ['miss'], undefined]);
+    assert.deepEqual([b2.type, b2.ro, b2.miss, b2.why, b2.pids.join()], ['nForX', false, ['203'], undefined, 'x1']);
     const c = await p('cx_703');
     assert.deepEqual([c.type, c.price, c.pids.join(), c.ro], ['fixed', 590, 'x2,x4', false]);
     assert.deepEqual([(await p('cx_707')).type, (await p('cx_707')).ro], ['cxTier', true]);
@@ -1604,7 +1614,7 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     // מבצע מכספית במנוע הקופה: 2 יחידות ב-12 ₪
     const PP = require('../functions/lib/pos-promo.js');
     assert.equal(PP.apply([{ pid: 'x1', qty: 2, unit: 900 }], [Object.assign({ id: 'cx_701' }, a)], { at: Date.now() }).lines[0].pdisc, 600);
-    assert.equal(PP.apply([{ pid: 'x1', qty: 2, unit: 900 }], [Object.assign({ id: 'cx_702' }, b2)], { at: Date.now() }).lines[0].pdisc, 0, 'לצפייה – לא חל');
+    assert.equal(PP.apply([{ pid: 'x1', qty: 2, unit: 900 }], [Object.assign({ id: 'cx_702' }, b2)], { at: Date.now() }).lines[0].pdisc > 0, true, 'התאמה חלקית – חל על המוצר שהותאם');
   });
 
   it('לא חוזר לכספית: promoQ לא מחזיר מבצע מיובא (גם עם cx:q), promoMark p → promo-ro; pqPlan → cx', async () => {
@@ -1669,7 +1679,7 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     const g = await pr({ op: 'get', pids: ['x1'] });
     assert.equal(g.status, 'OK', g.text);
     const v = g.result.pr.find((x) => x.id === 'cx_701'), w = g.result.pr.find((x) => x.id === 'cx_702'), a = g.result.pr.find((x) => x.id === 'ap1');
-    assert.deepEqual([v.ed, v.xs, v.ro, w.ed, w.xs, w.ro], [false, 'cx', false, false, 'cx', true]);
+    assert.deepEqual([v.ed, v.xs, v.ro, w.ed, w.xs, w.ro], [false, 'cx', false, false, 'cx', false]); // התאמה חלקית – חל (28.12.2026)
     assert.deepEqual([a.ed, a.xs, a.ro], [true, undefined, undefined], 'מבצע רגיל – כמו קודם');
     assert.ok(!g.result.all.some((x) => ['cx_701', 'cx_702', 'cx_703', 'other'].includes(x.id)), 'לא מוצעים לצירוף: ' + JSON.stringify(g.result.all.map((x) => [x.id, x.xs])));
     assert.ok(g.result.all.some((x) => x.id === 'ap1'), 'מבצע רגיל – מוצע לצירוף כמו קודם');

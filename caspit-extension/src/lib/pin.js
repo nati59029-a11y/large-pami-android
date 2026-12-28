@@ -81,12 +81,42 @@ function item(j, listAct, bc) {
   };
   return Object.fromEntries(KEYS.map((k) => [k, out[k]]));
 }
+// 0.1.60 (28.12.2026): מבנה של מבצע מורכב פעיל – כדי לבנות את החישוב שלו לפי הנתונים האמיתיים ולא לפי ניחוש. מחרוזת JSON קצרה, או null (מבצע פשוט / כבוי).
+// ערכים רק ממפתחות של כללי המבצע (RAW_OK), ורק מספר / כן-לא / קוד קצר באותיות לועזיות; מכל מפתח אחר – השם והסוג בלבד. בלי שמות פריטים, לקוחות או משתמשים
+const RAW_OK = /^(discount|quantity|minimum|maximum|min|max|is|allow|has|happy_hour|start|end|promotion|club|club_memeber|each|every|last|first|selected|select|priority|buy|get|cheap|cheapest|bill|weight|multiple|apply|limit|type|from|to|group|sal|by)(_|\d|$)|^customer_group_id$|^selectAllMode$/;
+const RAW_NO = /name|phone|mail|user|token|address|created|updated|message|description|supplier/i;
+const RAW_MAX = 7000;
+const rawV = (k, v) => {
+  if (v === null) return null;
+  if (Array.isArray(v)) return RAW_OK.test(k) && !RAW_NO.test(k) && v.length <= 30 && v.every((x) => typeof x === 'number' || typeof x === 'boolean') ? v : '#arr' + v.length;
+  if (typeof v === 'object') return '#obj';
+  if (!RAW_OK.test(k) || RAW_NO.test(k)) return '#' + (typeof v).slice(0, 3);
+  return typeof v !== 'string' ? v : /^[A-Za-z0-9_:. -]{0,24}$/.test(v) && !/\d{7}/.test(v) ? v : '#str';
+};
+const rawO = (o, skip) => { const r = {}; for (const k of Object.keys(o).slice(0, 90)) if (/^[A-Za-z0-9_]{1,40}$/.test(k) && !skip.includes(k)) r[k] = rawV(k, o[k]); return r; };
+const simple = (x) => x.dt.toLowerCase() === 'fix' && x.tiers === 1 && !x.grp && !x.cust && !x.tm && !x.sel && !x.wt && !x.pad && !x.hbc && x.aw && (x.mba === null || x.mba === 1) && !x.unk && x.bm !== '' && Number.isInteger(x.qty) && x.qty > 0;
+function rawOf(j, x) {
+  if (!x || !x.act || simple(x)) return null;
+  const P = isObj(j) && isObj(j.promotion) ? j.promotion : isObj(j) ? j : {}, D = isObj(P.data) ? P.data : {};
+  const S = Array.isArray(P.salim) ? P.salim : Array.isArray(D.salim) ? D.salim : [];
+  for (const m of [60, 15, 0]) { // ארוך מדי → פחות קודי פריט
+    const sal = S.slice(0, 8).map((t) => (Array.isArray(t) ? t : [t]).slice(0, 12).map((g) => {
+      if (!isObj(g)) return '#' + typeof g;
+      const R = Array.isArray(g.manualySelectedRows) ? g.manualySelectedRows : [];
+      return Object.assign(rawO(g, ['manualySelectedRows', 'filter']), { n: R.length, w: R.filter((r) => isObj(r) && r.has_weight === true).length, c: R.slice(0, m).map((r) => (isObj(r) && (typeof r.code === 'string' || typeof r.code === 'number') && /^[0-9A-Za-z._-]{1,30}$/.test(String(r.code)) ? String(r.code) : '#')) },
+        isObj(g.filter) ? { filter: Object.fromEntries(Object.keys(g.filter).filter((k) => /^[A-Za-z0-9_]{1,40}$/.test(k)).slice(0, 30).map((k) => { const v = g.filter[k]; return [k, v === null || v === '' || v === false ? v : typeof v === 'number' || typeof v === 'boolean' ? v : Array.isArray(v) && v.length <= 30 && v.every((q) => typeof q === 'number') ? v : '#' + typeof v]; })) } : {});
+    }));
+    const s = JSON.stringify({ p: rawO(P, ['data', 'salim']), d: rawO(D, ['salim']), nt: S.length, salim: sal });
+    if (s.length <= RAW_MAX) return s;
+  }
+  return null;
+}
 // מנות של עד BATCH מבצעים
 function batches(items, n) {
   const k = n || BATCH, out = [];
   for (let i = 0; i < items.length; i += k) out.push(items.slice(i, i + k));
   return out;
 }
-const api = { KEYS, XID_RE, BATCH, IDS_MAX, ITEMS_MAX, fromCaspit, item, bcHas, batches };
+const api = { KEYS, XID_RE, BATCH, IDS_MAX, ITEMS_MAX, fromCaspit, item, bcHas, batches, rawOf };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxPin = api;
 })(typeof self !== 'undefined' ? self : this);

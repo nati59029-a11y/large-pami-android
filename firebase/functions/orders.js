@@ -1436,7 +1436,7 @@ async function createCore(db, w, p) {
     const fixed = p.fixed === true;
     if (fixed) items.forEach((it, i) => { if (raw[i].n) it.n = raw[i].n; if (raw[i].adj) it.adj = raw[i].adj; if (raw[i].sid) it.sid = raw[i].sid; }); // א7: sid = מזהה השורה באתר (site-st.js)
     freeCheck(raw, pc.vm === 'ex' ? fh : null, null);
-    const ppre = !fixed && !pc.biz && !cell ? promoPre(items, raw, pc, pd, br, await promosOf(db), Date.now(), null) : null; // 5.12.2026: מבצעים – לקוח פרטי
+    const ppre = !fixed && !pc.biz && !cell ? promoPre(items, raw, pc, pd, br, p.dry === true && p.promos ? p.promos : await promosOf(db), Date.now(), null) : null; // 5.12.2026: מבצעים – לקוח פרטי
     const pnotes = fixed ? [] : priceRun(w, items, ppre ? ppre.raw2 : raw, pc, pd, br, costs, null, p.floorOk === true);
     if (ppre) promoPost(items, ppre, null);
     snapCosts(items, costs);
@@ -2649,10 +2649,11 @@ const OP_SURE = 0.7, OP_GAP = 0.1; // "זוהה" = ציון ≥ 0.7 והבא א�
 const OP_TTL = 60000;
 const IX = new Map(); // bizId → { at, idx } – אינדקס מנורמל, נבנה פעם אחת לדקה בכל מופע
 function ixDrop(w) { IX.delete(w && w.bizId); }
-async function ixOf(w, db) {
+// ttl: בשיחת ווצאפ (secretary-wa-ord.js) 10 דקות – שם, מחיר, פעיל ומלאי של מוצר שנבחר נקראים תמיד מהמוצר עצמו
+async function ixOf(w, db, ttl) {
   const c = IX.get(w.bizId);
-  if (c && Date.now() - c.at < OP_TTL) return c.idx;
-  const q = await db.collection('prod').select('name', 'al', 'barcode', 'sku', 'on', 'ct', 'cto', 'pk').get();
+  if (c && Date.now() - c.at < (ttl || OP_TTL)) return c.idx;
+  const q = await db.collection('prod').select('name', 'al', 'barcode', 'sku', 'on', 'ct', 'cto', 'pk', 'cat').get();
   const P = q.docs.map((s) => Object.assign({ id: s.id }, s.data())).filter((p) => p.on !== false && typeof p.name === 'string');
   const idx = PM.index(P);
   IX.set(w.bizId, { at: Date.now(), idx });

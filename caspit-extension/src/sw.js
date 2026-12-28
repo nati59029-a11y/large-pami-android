@@ -3314,10 +3314,11 @@ async function promoPeek() {
 // (או ספירה שהשתנתה / יציאה שנכשלה) → אזעקה: אותו מסלול כמו בהעברת המבצעים (promoHalt + report kind:'promo' st:'alarm' עם aid) – הכול נעצר.
 // שליחה: כל המבצעים בכל ריצה (השרת משווה טביעה), במנות של עד 25 (op:'promoIn'), ו-snap { ids, tot, full } במנה האחרונה.
 // full רק כשכל העמודים נקראו (בלי pageErr / partial / more / חריגת זמן), מספר המזהים = המספר הכולל ברשימה (לפני ואחרי), וכל המבצעים נקראו והומרו.
-// תקציב זמן: PS_MIN דקות; ביום (07:00–23:00) גם לא אחרי PROMO_EDGE_MS לפני חצי השעה הבאה. חריגה → ריצה חלקית (full:false).
+// תקציב זמן: PS_NIGHT דקות בלילה, PS_MIN ביום; ביום (07:00–23:00) גם לא אחרי PROMO_EDGE_MS לפני חצי השעה הבאה. חריגה → ריצה חלקית (full:false).
 // שרת ישן (bad-op בבדיקה הראשונה, לפני שנוגעים בכספית) → נרשם פעם אחת (piOld), בלי כתיבה ובלי ניסיונות חוזרים (בלילה – פעם ביום).
 // דיווח: report kind:'promoIn' – מספרים בלבד. o.budgetMs – לבדיקות בלבד.
 const PIN = self.CxPin;
+const PS_NIGHT = 30; // 0.1.59 (28.12.2026): בלילה אין ריצה של חצי שעה – 12 דקות הספיקו רק ל-58 מתוך 76 מבצעים, והאחרונים לא הגיעו אף פעם
 const PS_MIN = 12, PS_START_MS = 3 * 60e3, PS_SEND_MS = 60e3;
 const PI_SUM = ['new', 'upd', 'same', 'link', 'chg', 'ro', 'miss', 'off', 'amb', 'conf', 'gone', 'back', 'nf', 'drop'];
 async function piAfter(o) {
@@ -3341,7 +3342,7 @@ async function promoSync(o) {
     const s = await sched(), day = D.dayStr(t0, s.tz);
     out.day = day;
     const slot = D.halfSlot(t0, s.tz, HRS_FROM, HRS_TO);
-    const dl = o.budgetMs != null ? t0 + o.budgetMs : slot ? Math.min(t0 + PS_MIN * 60e3, D.nextHalf(t0) - PROMO_EDGE_MS) : t0 + PS_MIN * 60e3;
+    const dl = o.budgetMs != null ? t0 + o.budgetMs : slot ? Math.min(t0 + PS_MIN * 60e3, D.nextHalf(t0) - PROMO_EDGE_MS) : t0 + PS_NIGHT * 60e3;
     if (o.budgetMs == null && dl - t0 < PS_START_MS) { out.st = 'late'; rep = false; return { ok: false, code: 'late' }; } // קרוב מדי לחצי השעה הבאה – בריצה הבאה
     if (await get('promoHalt')) { rep = false; throw P.err('promo-halted', 'אחרי אזעקה – עד הפעלה מחדש באפליקציה'); }
     const cl = await api();
@@ -3361,11 +3362,12 @@ async function promoSync(o) {
     if (await isLoginTab(tab)) throw P.err('needs-login');
     await guardBo(tab);
     await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true));
-    const items = [];
+    const items = [], raws = [];
     const pv = await promoVals(tab, PROMO_LIST, { sync: true, dl: dl - PS_SEND_MS, add: (id, j, bc, dom) => {
       const x = PIN.item(j, dom === true, bc);
       if (!x || x.xid !== id) return false;
       items.push(x);
+      try { const s = PIN.rawOf(j, x); if (s) raws.push({ xid: x.xid, s }); } catch (e) { /* רק לאבחון */ }
       return true;
     } });
     out.pv = { st: pv.st, pages: pv.pages, list: pv.n.list, ok: pv.n.ok, fail: pv.n.fail, cv: pv.n.cv || 0, bc: pv.n.bc, bcFail: pv.n.bcFail, tot: pv.totalBefore, tot2: pv.totalAfter, via: pv.via,
@@ -3383,7 +3385,7 @@ async function promoSync(o) {
     // שליחה: מנות של עד 25; snap במנה האחרונה (גם ריקה). חריגת זמן / תקלה – עוצרים בלי snap (השרת לא מסמן "נמחק")
     const B = PIN.batches(items, PIN.BATCH);
     if (!B.length) B.push([]);
-    let sent = 0;
+    let sent = 0, wantRaw = false;
     for (let k = 0; k < B.length; k++) {
       const last = k === B.length - 1;
       if (Date.now() > dl) { out.timeUp = 'send'; break; }
@@ -3401,7 +3403,9 @@ async function promoSync(o) {
       if (typeof r.dry === 'boolean') dry = r.dry;
       for (const key of PI_SUM) if (r.n && Number.isInteger(r.n[key]) && r.n[key] >= 0) out.n[key] = (out.n[key] || 0) + r.n[key];
       if (last) out.srvFull = r.full === true;
+      wantRaw = r.raw === 1; // שרת ישן לא מבקש – לא נשלח
     }
+    if (wantRaw && raws.length) for (const L of PIN.batches(raws, PIN.BATCH)) { if (Date.now() > dl) break; try { await cl.call('promoRaw', { run, raw: L }); out.raw = (out.raw || 0) + L.length; } catch (e) { break; } } // מבנה המבצעים המורכבים – תקלה כאן לא פוגעת בייבוא
     out.sent = sent;
     if (sent < items.length) { nL.err += items.length - sent; full = false; }
     out.full = full && out.srvFull === true;

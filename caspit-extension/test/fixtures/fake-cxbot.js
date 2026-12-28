@@ -90,8 +90,9 @@ function start(o) {
         if (items.length && S.piFail === S.piN) { S.piFail = null; S.piN--; return send(500, { ok: false, reason: 'internal' }); }
         if (items.length && S.piBad) return send(400, { ok: false, reason: 'bad-items' });
         if (b.snap && items.some((x) => !b.snap.ids.includes(x.xid))) return send(400, { ok: false, reason: 'bad-snap' });
-        return send(200, { ok: true, dry: true, n: { new: items.length, upd: 0, same: 0, ro: items.filter((x) => !x.act).length, drop: 0 }, full: !!(b.snap && b.snap.full && b.snap.ids.length === b.snap.tot) });
+        return send(200, { ok: true, dry: true, n: { new: items.length, upd: 0, same: 0, ro: items.filter((x) => !x.act).length, drop: 0 }, full: !!(b.snap && b.snap.full && b.snap.ids.length === b.snap.tot), ...(S.piRaw ? { raw: 1 } : {}) });
       }
+      if (op === 'promoRaw') { if (!S.piRaw) return send(400, { ok: false, reason: 'bad-op' }); S.raws = (S.raws || []).concat(b.raw); return S.piRaw === 'fail' ? send(500, { ok: false, reason: 'internal' }) : send(200, { ok: true, n: b.raw.length }); }
       // 0.1.58: promoMark d עם xid; S.markNoXid – שרת ישן שלא מכיר xid (bad-field)
       if (op === 'promoMark' && b.xid !== undefined && S.markNoXid) return send(400, { ok: false, reason: 'bad-field', msg: 'שדה לא מוכר' });
       if (op === 'promoMark') {

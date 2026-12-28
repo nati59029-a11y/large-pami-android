@@ -12,8 +12,9 @@ const check = (name, ok, info) => { if (!ok) fail++; console.log((ok ? 'עבר  
 const BIZ = 'biz-o';
 const FEAT = { scan: true, tasks: true, orders: true, suppliers: true, cashClose: true, secretary: true };
 const dk = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-const addD = (k) => { const d = new Date(); d.setDate(d.getDate() + k); return dk(d); };
-let SAT = 1; while (new Date(Date.now() + SAT * 864e5).getDay() !== 6) SAT++;
+// 28.12.2026: התאריכים לפי שעון הדפדפן של הבדיקה (H.T0 קבוע), לא לפי היום האמיתי – אחרת הבדיקה נשברת בסוף חודש
+const addD = (k) => { const d = new Date(H.T0); d.setDate(d.getDate() + k); return dk(d); };
+let SAT = 1; while (new Date(H.T0 + SAT * 864e5).getDay() !== 6) SAT++;
 const SATD = addD(SAT), SUND = addD(SAT + 1), TUE = addD(SAT + 3);
 
 async function open(browser, www, o) {

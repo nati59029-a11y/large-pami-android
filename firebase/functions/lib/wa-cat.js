@@ -21,7 +21,7 @@ const lab = (cat) => 'lpc_' + String(cat || '').replace(/[^A-Za-z0-9_-]/g, '').s
 function itemOf(p, x) {
   const im = PI.imgs(p), price = SO.priceOf(p, null, x.br), name = cl(p.name, 100);
   if (!im.length || !name || p.on === false || !(price > 0) || x.hide.has(p.id)) return null;
-  const cn = p.cat ? cl(x.cats.get(p.cat), 100) : '', out = x.brs.every((b) => SO.isOut(p, x.src[b] && x.src[b] !== 'stock' && x.brs.includes(x.src[b]) ? x.src[b] : b));
+  const cn = p.cat ? cl(x.cats.get(p.cat), 100) : '', out = x.stk !== false && x.brs.every((b) => SO.isOut(p, x.src[b] && x.src[b] !== 'stock' && x.brs.includes(x.src[b]) ? x.src[b] : b));
   return Object.assign({ id: idOf(p.id), title: name, description: name + (cn ? ' · ' + cn : '') + '\nלהזמנה או לשאלה – כתבו לנו כאן בווצאפ.', availability: out ? 'out of stock' : 'in stock', condition: 'new',
     price: (price / 100).toFixed(2) + ' ILS', link: 'https://wa.me/' + x.num + '?text=' + encodeURIComponent('שלום, רציתי להזמין: ' + name), image: im.map((i) => ({ url: PI.url(x.bizId, p.id, i) })), brand: cl(x.brand, 100) || 'העסק' },
   cn ? { product_type: cn, custom_label_0: lab(p.cat) } : { product_type: '', custom_label_0: '' });
