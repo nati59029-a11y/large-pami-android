@@ -442,7 +442,7 @@ async function mbxWa(request) {
     await S.putLive(db, m, t).catch(() => {});
     await log(db, x, 'mbxWSend', { tgt: n, note: content.ty });
     await require('./secretary-wa-ord')._core.human(db, n, x.uid).catch(() => {}); if (content.ty === 'text' && op === 'send') await require('./secretary-wa-ord')._core.answered(db, n, content.x).catch(() => {}); // עובד ענה בעצמו – המזכירה עוצרת בשיחת ההזמנה הזו
-    return { ok: true, m: msgOut(id, S.docOf(m, t)) };
+    return { ok: true, m: msgOut(id, S.docOf(m, t)), bot: await botOut(db, x, n).catch(() => null) };
   });
 }
 async function readMark(x, n, cref, c) {

@@ -108,6 +108,7 @@ describe('וואטסאפ', () => {
     assert.equal(await g(), null); await F.doc('b/biza').set({ features: { secretary: true, orders: true } }, { merge: true }); await F.doc(B + 'sec_cfg/wo').set({ on: true, who: 'all' });
     assert.equal(await g(), null); // אין כרטיס
     await F.doc(B + 'sec_wo/' + C1).set({ wa: C1, man: true, need: 'agent', cart: { items: [{ pid: 'x' }] } }); assert.deepEqual(await g(), { man: true, need: 'הלקוח ביקש נציג', cart: true });
+    for (const k of ['c', 'd']) { const r = await call('mbxWa', 'm1', { op: 'send', wa: C1, text: 'תשובה ' + k, sendId: 's' + k.repeat(24) }); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(r.bot, { man: true, need: '', cart: true }); assert.equal((await g()).man, true); }
     await F.doc(B + 'sec_wo/' + C1).set({ wa: C1, man: false, need: '' }); assert.deepEqual(await g(), { man: false, need: '', cart: false });
     await F.doc(B + 'sec_cfg/wo').set({ on: false }); assert.equal(await g(), null); await F.doc('b/biza').set({ features: { secretary: true, orders: false } }, { merge: true }); await F.doc(B + 'sec_cfg/wo').set({ on: true, who: 'all' }); assert.equal(await g(), null);
   });
