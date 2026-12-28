@@ -3362,11 +3362,12 @@ async function promoSync(o) {
     if (await isLoginTab(tab)) throw P.err('needs-login');
     await guardBo(tab);
     await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true));
-    const items = [];
+    const items = [], raws = [];
     const pv = await promoVals(tab, PROMO_LIST, { sync: true, dl: dl - PS_SEND_MS, add: (id, j, bc, dom) => {
       const x = PIN.item(j, dom === true, bc);
       if (!x || x.xid !== id) return false;
       items.push(x);
+      try { const s = PIN.rawOf(j, x); if (s) raws.push({ xid: x.xid, s }); } catch (e) { /* רק לאבחון */ }
       return true;
     } });
     out.pv = { st: pv.st, pages: pv.pages, list: pv.n.list, ok: pv.n.ok, fail: pv.n.fail, cv: pv.n.cv || 0, bc: pv.n.bc, bcFail: pv.n.bcFail, tot: pv.totalBefore, tot2: pv.totalAfter, via: pv.via,
@@ -3384,7 +3385,7 @@ async function promoSync(o) {
     // שליחה: מנות של עד 25; snap במנה האחרונה (גם ריקה). חריגת זמן / תקלה – עוצרים בלי snap (השרת לא מסמן "נמחק")
     const B = PIN.batches(items, PIN.BATCH);
     if (!B.length) B.push([]);
-    let sent = 0;
+    let sent = 0, wantRaw = false;
     for (let k = 0; k < B.length; k++) {
       const last = k === B.length - 1;
       if (Date.now() > dl) { out.timeUp = 'send'; break; }
@@ -3402,7 +3403,9 @@ async function promoSync(o) {
       if (typeof r.dry === 'boolean') dry = r.dry;
       for (const key of PI_SUM) if (r.n && Number.isInteger(r.n[key]) && r.n[key] >= 0) out.n[key] = (out.n[key] || 0) + r.n[key];
       if (last) out.srvFull = r.full === true;
+      wantRaw = r.raw === 1; // שרת ישן לא מבקש – לא נשלח
     }
+    if (wantRaw && raws.length) for (const L of PIN.batches(raws, PIN.BATCH)) { if (Date.now() > dl) break; try { await cl.call('promoRaw', { run, raw: L }); out.raw = (out.raw || 0) + L.length; } catch (e) { break; } } // מבנה המבצעים המורכבים – תקלה כאן לא פוגעת בייבוא
     out.sent = sent;
     if (sent < items.length) { nL.err += items.length - sent; full = false; }
     out.full = full && out.srvFull === true;

@@ -52,3 +52,14 @@ test('batches: עד 25 במנה', () => {
   assert.deepEqual(PIN.batches([]), []);
   assert.ok(PIN.BATCH <= 25);
 });
+
+test('rawOf (0.1.60): רק מבצע מורכב ופעיל; כללים וקודי פריט בלבד – בלי שמות, לקוחות, משתמש או אסימון; עד 7,000 תווים', () => {
+  const raw = (id, a) => PIN.rawOf(FX.promo(id), PIN.item(FX.promo(id), a === undefined ? true : a, FX.barcodes(id)));
+  for (const id of [502, 503, 504]) assert.equal(raw(id), null, 'פשוט ' + id);
+  assert.equal(raw(512, false), null, 'לא פעיל');
+  for (const id of [507, 510, 512, 513, 514, 515]) { const s = raw(id); assert.ok(s && s.length <= 7000, id); for (const x of FX.SECRET.concat('מבצע')) assert.ok(!s.includes(x), id + ' ' + x); assert.ok(!/[א-ת]/.test(s)); }
+  const a = JSON.parse(raw(512)); assert.equal(a.p.discount_percent2, 10); assert.equal(a.p.minimum_buy_quantity, 3); assert.equal(a.nt, 1); assert.deepEqual(a.salim[0][1].c, ['112']); assert.equal(a.p.name, '#str'); assert.equal(a.p.created_by, '#obj');
+  assert.equal(JSON.parse(raw(515)).salim[0][0].selectAllMode, true); assert.equal(JSON.parse(raw(514)).p.customer_group_id, 7);
+  const big = FX.promo(512); big.promotion.data.salim = [1, 2, 3].map(() => [1, 2, 3, 4, 5, 6].map(() => ({ selectAllMode: false, filter: {}, manualySelectedRows: Array.from({ length: 200 }, (_, i) => ({ code: 'CODE' + i })) })));
+  const s = PIN.rawOf(big, PIN.item(big, true)); assert.ok(s.length <= 7000); assert.equal(JSON.parse(s).salim[0][0].n, 200);
+});

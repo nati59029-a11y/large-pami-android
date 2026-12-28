@@ -64,7 +64,7 @@ const XM = require('./lib/cx-promo-map');
 
 const EXT_ORIGIN = 'chrome-extension://mianlmahikfdnffiipdfpojnfjhcipbp';
 const MIN_VER = '0.1.0';
-const OPS = ['hello', 'cfg', 'upload', 'preview', 'apply', 'export', 'report', 'importResult', 'poll', 'hkSnap', 'promoQ', 'promoMark', 'promoIn']; // 0.1.31: promoQ / promoMark – העברת מבצעים חדשים לכספית; שלב 3: promoIn – ייבוא מבצעים מכספית
+const OPS = ['hello', 'cfg', 'upload', 'preview', 'apply', 'export', 'report', 'importResult', 'poll', 'hkSnap', 'promoQ', 'promoMark', 'promoIn', 'promoRaw']; // 0.1.31: promoQ / promoMark – העברת מבצעים חדשים לכספית; שלב 3: promoIn – ייבוא מבצעים מכספית
 const HK_DAY = 12; // לקוחות הקפה: תמונות ביום לעסק (לילה + "סנכרן עכשיו" + ניסיונות חוזרים)
 const MAX_BODY = 10 * 1024 * 1024;
 const DISC_MAX = 1024 * 1024;
@@ -554,6 +554,7 @@ const OPF = {
   },
   promoQ: (w, b, x) => promoQ(w, b, x),
   promoMark: (w, b, x) => promoMark(w, b, x),
+  promoRaw: (w, b, x) => promoRaw(w, b, x), // 28.12.2026: מבנה המבצעים המורכבים (לאבחון)
   promoIn: (w, b, x) => promoIn(w, b, x), // שלב 3: ייבוא מבצעים מכספית
   // לקוחות הקפה (24.11): תמונת יתרות – אימות ושמירה ב-hk-import.js. קצב בטרנזקציה, לפני כל כתיבה
   async hkSnap(w, b, x) {
@@ -973,7 +974,24 @@ async function promoIn(w, b, x) {
   if (list.length) await db.runTransaction(async (tx) => { const s = await tx.get(db.doc(CX.CFG)), o = s.exists ? s.get('piWhy') : null, c = o && o.run === b.run ? Object.assign({}, o.c) : {}; for (const k of Object.keys(why)) c[k] = (c[k] || 0) + why[k]; tx.set(db.doc(CX.CFG), { piWhy: { run: b.run, at: x.now, c } }, { mergeFields: ['piWhy'] }); }).catch(() => {});
   const full = !!(snap && snap.full && snap.ids.length === snap.tot);
   if (full) await piSnap(db, snap, b.run, x.now, dry, n);
-  return { dry, n, full };
+  return { dry, n, full, raw: 1 }; // raw: השרת מקבל promoRaw (תוסף 0.1.60+)
+}
+// 28.12.2026: מבנה המבצעים המורכבים כפי שהם בכספית (lib/pin.js rawOf – כללי המבצע וקודי פריט, בלי שמות ובלי לקוחות) → cxPromoRaw/{xid} (אוסף שרת, סגור לאפליקציה).
+// נשמר גם בריצה יבשה: לא משפיע על שום מחיר. לפי זה בונים את החישוב של סוגי המבצעים האמיתיים
+const PRAW_MAX = 8000;
+async function promoRaw(w, b, x) {
+  O.onlyKeys(b, ['run', 'raw']);
+  if (typeof b.run !== 'string' || !SRUN_RE.test(b.run)) throw bad('bad-run', 'מזהה לא תקין');
+  if (!Array.isArray(b.raw) || !b.raw.length || b.raw.length > PI_MAX) throw bad('bad-raw', 'מבנה לא תקין');
+  for (const e of b.raw) {
+    let ok = !!e && typeof e === 'object' && Object.keys(e).every((k) => k === 'xid' || k === 's') && typeof e.xid === 'string' && XM.XID_RE.test(e.xid) && typeof e.s === 'string' && e.s.length <= PRAW_MAX;
+    if (ok) try { const v = JSON.parse(e.s); ok = !!v && typeof v === 'object' && !Array.isArray(v); } catch (er) { ok = false; }
+    if (!ok) throw bad('bad-raw', 'מבנה לא תקין');
+  }
+  const db = T.tdb(), B = db.batch();
+  for (const e of new Map(b.raw.map((q) => [q.xid, q])).values()) B.set(db.doc('cxPromoRaw/' + e.xid), { s: e.s, at: x.now, run: b.run });
+  await B.commit();
+  return { n: b.raw.length };
 }
 // מכירות היום (חלקי): רק היום, משעה 07:00 ולא בשבת וחג, חלק אחד. בלי cxRun, בלי מלאי, בלי sd – caspit.js cxPartial
 async function uploadToday(w, b, x) {

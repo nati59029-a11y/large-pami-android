@@ -1574,6 +1574,16 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     assert.equal((await ok('cxBotTok', MB, { op: 'info' })).piDry, true);
   });
 
+  it('promoRaw: מבנה מבצע מורכב נשמר ב-cxPromoRaw (גם בריצה יבשה), סגור לאפליקציה; קלט לא תקין נדחה; promoIn מודיע raw:1', async () => {
+    assert.equal((await pin({ run: R1, items: ITEMS(), snap: snapAll })).body.raw, 1);
+    const go = (raw) => bot(TI, { ver: '0.1.60', op: 'promoRaw', run: R1, raw });
+    const r = await go([{ xid: '703', s: '{"nt":2}' }]);
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal((await D('cxPromoRaw/703').get()).get('s'), '{"nt":2}');
+    for (const bad of [[], [{ xid: 'x', s: '{}' }], [{ xid: '1', s: 'לא' }], [{ xid: '1', s: '[]' }], [{ xid: '1', s: '{}', z: 1 }], [{ xid: '1', s: '{"a":"' + 'x'.repeat(8000) + '"}' }]]) assert.equal((await go(bad)).code, 400);
+    assert.equal((await D('promo/cx_703').get()).exists, false);
+  });
+
   it('כתיבה: סוג 1 מותאם → חל בקופה; התאמה חלקית / מדרגות → לצפייה; עתידי → כבוי; קישור בשם; ספק / לא פעיל / רשומה לא מיובאת – לא נוגעים', async () => {
     assert.equal((await call('cxBotTok', E1, { op: 'promoInDry', on: false })).status !== 'OK', true, 'לא עובד');
     assert.equal((await ok('cxBotTok', MB, { op: 'promoInDry', on: false })).piDry, false);
