@@ -668,3 +668,20 @@ test('סיכום, הצצה במבצעים, ולחיצה על "אישור ההז�
   await E.say('מבצעים', null, NOAI); r = await E.say('מתי אתם פתוחים?', null, { ai: async (b) => ({ calls: [b.tools[0].name === 'answerCustomer' ? { name: 'answerCustomer', args: { ok: true, text: 'פתוח מ-9:00 עד 19:00' } } : { name: 'orderTurn', args: { intent: 'question' } }], usage: {} }) }); assert.match(r.m.text, /19:00/);
   await E.say('מבצעים', null, NOAI); r = await E.say({ btn: ok, t: 'x' }); assert.match(r.m.text, /ההזמנה התקבלה/); assert.equal((await E.ords()).length, 1);
 }, async (put) => { await put('sec_facts/f1', { st: 'ok', pub: true, text: 'פתוח מ-9:00 עד 19:00' }); }));
+test('"כן" לא חד-משמעי לא מאשר לקוח; אותיות חוזרות לא תוקעות; לחיצה כפולה לא מוסיפה פעמיים', async () => {
+  for (const [q, ai] of [['כן אבל זה לא אני', { intent: 'other' }], ['כן, אבל ההזמנה עבור לקוח אחר', { intent: 'approve' }], ['כן? מי זה משה?', { intent: 'question' }], ['כן, אבל תבטלו את ההזמנה', { intent: 'cancel' }], ['כן ' + 'עבור'.repeat(60) + ' x', { intent: 'other' }]]) await world({}, async (E) => {
+    E.who = true; await E.say('3 צלחות', add(['צלחת גדולה לבנה', 3])); const t0 = performance.now(); await E.say(q, ai); assert.ok(performance.now() - t0 < 1500, q); assert.notEqual((await E.card()).cfm, 'c1', q);
+  }, SHOP);
+  await world({}, async (E) => { await E.say('אני צריך צלחות, יש מבצע?', add(['צלחת גדולה לבנה', null])); assert.equal((await C1(E)).items.length, 1); });
+  await world({}, async (E) => { await E.say('רשימת מוצרים', null, NOAI); const r = await E.tap('מפות'), id = r.m.wi.list.rows[0].id; await E.say({ btn: id, t: 'x' }); await E.say({ btn: id, t: 'x' }); assert.equal((await C1(E)).items.length, 1); }, LIST);
+});
+test('שתי תשובות מאוחרות לפי הרשימה הקודמת – שתיהן לא מיושמות; תשובה חדשה כן', () => world({}, async (E) => {
+  await E.say('x', add(['כוסות', 10], ['גלימה סגולה', 1], ['מפות', 5], ['כוסות', 7])); await E.say('להסיר את 2', null, NOAI);
+  const n0 = E.now; for (let i = 0; i < 2; i++) { E.now = n0 - 9e6; const r = await E.say('2א', null, NOAI); assert.match(r.m.text, /המספרים ברשימה השתנו/); assert.ok((await C1(E)).items.every((l) => !l.pid)); }
+  E.now = n0 + 9000; await E.say('2א', null, NOAI); assert.ok((await C1(E)).items[1].pid);
+}, LIST));
+test('מצב "מציעה": רשימה חדשה שמחכה לעובד – תשובה לפי הישנה לא מיושמת; אחרי השליחה כן', () => world({ mode: 'sug' }, async (E) => {
+  const send = async () => { const q = await E.db.collection('sec_draft').where('st', '==', 'pend').get(), d = q.docs[0]; await F('secretary-wa-ord')._core.sentDraft(E.db, d.data()); await d.ref.update({ st: 'done' }); };
+  await E.say('x', add(['כוסות', 10], ['גלימה סגולה', 1], ['מפות', 5])); await send(); await E.say('להסיר את 2', null, NOAI); assert.equal((await C1(E)).items.length, 2);
+  await E.say('2א', null, NOAI); assert.ok((await C1(E)).items.every((l) => !l.pid)); await send(); E.now = Date.now() + 5000; await E.say('2א', null, NOAI); assert.ok((await C1(E)).items[1].pid);
+}, LIST));

@@ -281,7 +281,7 @@ async function onBtn(S, b) {
   if (b.act === 'whoY' || b.act === 'whoN') return S.ctx.cust && a.k === 'who' ? (b.act === 'whoY' ? whoYes(S) : whoNo(S)) : show(S);
   if (b.act === 'cg' || b.act === 'cl') return catPick(S, { id: b.s, leaf: b.act === 'cl' });
   if (b.act === 'pm') return promoPick(S, b.s);
-  if (b.act === 'pp') { const P = await S.db.doc('prod/' + b.s).get(), n = P.exists && P.get('on') !== false ? pName(P.data()) : ''; if (!n) { S.pre.push('המוצר הזה כבר לא זמין.'); return show(S); } if (c.items.length >= WO.LINES_MAX) return toAgent(S, 'big'); c.items.push({ txt: n, qty: null, unit: '', pid: P.id, n }); c.miss = 0; bump(c); return show(S); }
+  if (b.act === 'pp') { const P = await S.db.doc('prod/' + b.s).get(), n = P.exists && P.get('on') !== false ? pName(P.data()) : ''; if (!n) { S.pre.push('המוצר הזה כבר לא זמין.'); return show(S); } if (c.items.some((l) => l.pid === P.id && l.qty == null)) return show(S); if (c.items.length >= WO.LINES_MAX) return toAgent(S, 'big'); c.items.push({ txt: n, qty: null, unit: '', pid: P.id, n }); c.miss = 0; bump(c); return show(S); }
   if (stale) return old(); // מכאן – פעולות לפי מספר שורה / אפשרות: רק על הגרסה שהלקוח ראה
   if (b.act === 'pick' && ['pick', 'out'].includes(a.k) && a.i === b.a && l && a.opts && a.opts[b.b]) { const o = a.opts[b.b]; c.items[b.a] = Object.assign({ txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }, l.incC ? { incC: l.incC } : {}); bump(c); return show(S); }
   if (b.act === 'pick' && a.k === 'multi' && l) { const x = (a.m || []).find((y) => y.i === b.a), o = x && x.opts && x.opts[b.b]; if (o) { setOpt(c, b.a, o); bump(c); } return show(S); }
@@ -337,14 +337,14 @@ async function onText(S, text, o, img, at) {
     if (['sum', 'qt'].includes(k) && c.sentVer === c.ver) { if (++c.miss > WO.MISS_MAX) return toAgent(S, 'miss'); S.pre.push(k === 'sum' ? 'כדי לאשר את ההזמנה, לוחצים על "אישור ההזמנה" או כותבים: מאשר' : 'כדי להזמין לפי ההצעה, לוחצים על "אישור והזמנה" או כותבים: מאשר'); return show(S); }
   }
   if (c && c.ask && c.ask.k === 'who' && S.ctx.cust) {
-    if (YES_RE.test(t) || WO.OK_RE.test(t) || WHO_Y.test(t)) return whoYes(S);
-    if (WHO_N.test(t)) return whoNo(S);
+    if (YES_RE.test(t) || WO.OK_RE.test(t) || whoAns(t) === 'y') return whoYes(S);
+    if (whoAns(t) === 'n') return whoNo(S);
   }
   if (c && c.ask && c.ask.k === 'multi') { // "2א, 4ב, 3: 10" · "עוד 2" – כל הרשימה בהודעה אחת
     const m = /^\s*(?:עוד|כל הסוגים(?: של)?|לראות עוד)\s+(\d{1,2})\s*$/.exec(t), x = m && (c.ask.m || []).find((y) => y.i === +m[1] - 1 && y.st === 'pick');
-    if (x) { c.fo = x.i; c.miss = 0; bump(c); return show(S); }
     const P = WO.parseMulti(t, c.ask);
-    if (P && c.mAt && at + 1000 < c.mAt && c.mp && c.mp !== c.ms) { S.pre.push('המספרים ברשימה השתנו בזמן שכתבתם, ולכן לא שיניתי כלום. זו הרשימה המעודכנת:'); return show(S); } // נכתב לפי הרשימה הקודמת
+    if ((x || P) && (c.ms !== numSig(c) || at + 1000 < (c.mCh || 0))) { S.pre.push('המספרים ברשימה השתנו, ולכן לא שיניתי כלום. זו הרשימה המעודכנת:'); return show(S); } // נכתב לפי הרשימה הקודמת (או שהחדשה עוד מחכה לעובד)
+    if (x) { c.fo = x.i; c.miss = 0; bump(c); return show(S); }
     if (P) {
       const D = P.filter((y) => y.del).map((y) => y.i);
       for (const y of P) { const l = c.items[y.i]; if (!l || y.del) continue; if (y.o) setOpt(c, y.i, y.o); if (y.qty != null) { c.items[y.i].qty = y.qty; c.items[y.i].unit = CT_RE.test(y.unit) ? 'קרטון' : ''; } }
@@ -368,7 +368,7 @@ async function onText(S, text, o, img, at) {
   if (r === 'saving') { if (c) { setNeed(S, 'saving'); } S.pass = true; return; }
   if (r.intent === 'agent') return toAgent(S, 'agent');
   if (a.k === 'who' && S.ctx.cust) { // "כן, ותוסיפו גם…" / "לא, אני יוסי" – התשובה, וגם מה שנכתב אחריה
-    const y = /^\s*כן(?![א-ת])/.test(t) || (r.intent === 'approve' && !/^\s*לא(?![א-ת])/.test(t)), some = r.ops.length || r.addr || r.dlv || r.note;
+    const y = !whoMix(t) && ['order', 'approve', 'other'].includes(r.intent) && (/^\s*כן(?![א-ת])/.test(t) || r.intent === 'approve'), some = r.ops.length || r.addr || r.dlv || r.note;
     if (y) { S.d.cfm = S.ctx.cust.id; if (!some) return whoYes(S); } else if (/^\s*לא(?![א-ת])/.test(t) && !some && ['other', 'order'].includes(r.intent)) { if (r.name) c.name = r.name; return whoNo(S); }
   }
   if (!r.ops.length && !r.addr && ['question', 'price', 'other', 'status'].includes(r.intent)) {
@@ -431,9 +431,19 @@ async function answer(S, t, o) {
     return x;
   } catch (e) { logger.warn('wa-ord: answer failed', { reason: reasonOf(e) }); return null; }
 }
-const PROMO_NO = /\d|וסי[פף]|תרשמ|תזמינ|להזמין|רוצה|צריכ/; // הזמנה שיש בה המילה "מבצע" – למודל
-const WHO_W = 'זה|זו|אני|נכון|הלקוח|לקוח|אחר|עבור\\S*|בשביל\\S*|שלנו|שלי|אנחנו|תודה|ההזמנה|הוא|היא|הזה|לא|טעות|בדיוק|בטח';
-const WHO_Y = new RegExp('^\\s*כן[\\s,.!]*((?!לא|אחר|טעות)(' + WHO_W + ')[\\s,.!]*)*$'), WHO_N = new RegExp('^\\s*לא[\\s,.!]*((' + WHO_W + ')[\\s,.!]*)*$');
+const PROMO_NO = /\d|וסי[פף]|תרשמ|תזמינ|להזמין|רוצה|צרי[ךכ]|,/; // הזמנה שיש בה המילה "מבצע" – למודל
+// תשובה ל"האם ההזמנה עבור…": 'y' / 'n' / '' (לא חד-משמעי – למודל, ובלי לאשר). מילה-מילה, בלי ביטוי רגולרי שיכול להיתקע
+const WHO_OK = new Set('זה זו אני נכון הלקוח לקוח עבורי עבורנו בשבילי בשבילנו שלנו שלי אנחנו תודה ההזמנה הוא היא הזה בדיוק בטח כן'.split(' ')), WHO_NOT = new Set('לא אחר אחרת טעות'.split(' '));
+const whoW = (t) => String(t).slice(0, 400).split(/[\s,.!?;:\-–"']+/).filter(Boolean);
+const whoAns = (t) => {
+  const [a, ...R] = whoW(t);
+  if (t.length > 80 || t.includes('?') || !R.every((w) => WHO_OK.has(w) || WHO_NOT.has(w))) return '';
+  if (a === 'כן') return R.some((w) => WHO_NOT.has(w)) ? '' : 'y';
+  return a === 'לא' && (R.some((w) => WHO_NOT.has(w) && w !== 'טעות') || !R.some((w) => ['אני', 'אנחנו', 'שלי', 'שלנו', 'נכון', 'בדיוק', 'בטח', 'כן', 'טעות', 'עבורי', 'עבורנו', 'בשבילי', 'בשבילנו'].includes(w))) ? 'n' : '';
+};
+const whoMix = (t) => t.includes('?') || whoW(t).some((w) => WHO_NOT.has(w) || w === 'אבל' || w === 'רק' || ((w.startsWith('עבור') || w.startsWith('בשביל')) && !WHO_OK.has(w)));
+const numSig = (c) => require('crypto').createHash('sha256').update(JSON.stringify(c.items.map((l) => l.txt))).digest('hex').slice(0, 16); // המספור של הרשימה (multi)
+const numSent = (c, g) => (c.ms === g ? {} : Object.assign({ ms: g }, c.ms ? { mCh: Date.now() } : {})); // נשלחה רשימה: mCh – מתי המספור השתנה אצל הלקוח
 const BROWSE_RE = /^(?=[^\n\d]{1,70}$)(?!.*(שלחתי|הזמנתי|ששלחתי|ההזמנה שלי)).*(רשימ(ה|ת)|קטלוג|קטגורי(ה|ות)|סוגי).{0,15}(מוצר|פריט|מלאי|שלכם)[^:,]*$|^\s*(קטגוריות|קטלוג|מוצרים|מה יש לכם( למכור)?|מה אתם מוכרים)\s*[?.!]*\s*$/;
 const setOpt = (c, i, o) => { const l = c.items[i]; c.items[i] = Object.assign({ txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }, l.incC ? { incC: l.incC } : {}); };
 const PG = 8, ALL_MAX = 60;
@@ -752,12 +762,12 @@ async function emit(S, inId, x, o) {
   const day = require('./lib/sec-know').dayOf(S.now), out = S.d.out && S.d.out.d === day ? S.d.out.n : 0;
   if (out >= WO.OUT_MAX) { setNeed(S, 'loop', true); return { limit: true }; }
   S.d.out = { d: day, n: out + 1 };
-  const meta = S.c ? { wo: S.c.id, wv: m.sum ? S.c.ver : 0 } : { wo: '-', wv: 0 };
+  const meta = S.c ? { wo: S.c.id, wv: m.sum ? S.c.ver : 0, wm: S.c.ask && S.c.ask.k === 'multi' ? numSig(S.c) : '' } : { wo: '-', wv: 0 };
   await closeOld(db, wa);
   if (!W.inWindow(x.t || S.now, Date.now())) { setNeed(S, 'window'); return { window: true }; } // למשל הודעה שהמתינה לצאת החג
   if (S.ctx.cfg.mode === 'auto' || m.eb) {
     const r = await WA().sendAuto(db, { pnid: x.pnid, in: inId }, wa, m.text, 'wo', o, wiOf(m));
-    if (r.sent && S.c && S.c.ask && S.c.ask.k === 'multi') { S.c.mAt = Date.now(); S.c.mp = S.c.ms || ''; S.c.ms = JSON.stringify(S.c.items.map((l) => l.txt)).slice(0, 4000); }
+    if (r.sent && S.c && S.c.ask && S.c.ask.k === 'multi') Object.assign(S.c, numSent(S.c, numSig(S.c)));
     if (r.sent && m.sum && S.c) { S.c.sentVer = S.c.ver; S.c.sentAt = Date.now(); }
     if (!r.sent) setNeed(S, 'send'); // גם dup (נפילה באמצע שליחה): לא ידוע אם הלקוח קיבל
     return r;
@@ -888,8 +898,9 @@ async function answered(db, wa, text) {
   await db.runTransaction(async (tx) => { const s = await tx.get(ref), ql = s.exists ? s.get('ql') : null; if (ql && ql.t && ql.at > Date.now() - 3 * 864e5) tx.update(ref, Object.assign({ qa: { q: ql.t, a: a.slice(0, 1000), at: Date.now() }, ql: FieldValue.delete() }, s.get('need') === 'q' ? { need: '', st: WO.stateOf(Object.assign({}, s.data(), { need: '' })) } : {})); });
 }
 async function sentDraft(db, dr) {
-  if (!dr || !dr.wo || dr.wo === '-' || !dr.wv) return;
+  if (!dr || !dr.wo || dr.wo === '-' || !(dr.wv || dr.wm)) return;
   const ref = db.doc('sec_wo/' + dr.wa);
+  if (dr.wm) return db.runTransaction(async (tx) => { const s = await tx.get(ref), c = s.exists ? s.get('cart') : null, n = c && c.id === dr.wo ? numSent(c, dr.wm) : {}; if (n.ms) tx.update(ref, Object.assign({ 'cart.ms': n.ms }, n.mCh ? { 'cart.mCh': n.mCh } : {})); });
   await db.runTransaction(async (tx) => { const s = await tx.get(ref), c = s.exists ? s.get('cart') : null; if (c && c.id === dr.wo && c.ver === dr.wv) tx.update(ref, { 'cart.sentVer': dr.wv, 'cart.sentAt': Date.now(), st: WO.stateOf(Object.assign({}, s.data(), { cart: Object.assign({}, c, { sentVer: dr.wv }) })) }); });
 }
 // עובד כתב ללקוח בעצמו (מסך השיחות) – המזכירה עוצרת בשיחה הזו עד "החזר למזכירה"

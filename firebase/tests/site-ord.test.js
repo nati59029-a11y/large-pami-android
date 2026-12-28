@@ -96,7 +96,7 @@ describe('גשר הזמנות אתר – יצירה (א6)', () => {
     const pa = await get(P + 'prod/pA');
     assert.deepEqual(pa.r, { br2: 2 }); assert.deepEqual(pa.q, { br1: 5, br2: 3 }, 'q לא יורד – רק שריון');
     assert.equal((await get(P + 'orders/ordPriv0001')).appOrdId, 'osordPriv0001');
-    assert.equal(OC.rsvDue(o), o.rsv.due);
+    assert.equal(OC.rsvDue(o), Math.max(o.rsv.due, o.upd + 7 * 864e5), 'המאוחר מבין תאריך האספקה ל-7 ימים (התאריך בבדיקה קבוע, ולכן תלוי ביום ההרצה)');
   });
   it('סיטונאי (מחירים בלי מע"מ): שורות כולל מע"מ, סכום = total; מוצר כבוי באפליקציה עדיין נכנס', async () => {
     // 3×10 + 1×7 = 37 בלי מע"מ → 43.66 כולל; משלוח 0 (איסוף)

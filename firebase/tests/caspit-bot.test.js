@@ -1567,7 +1567,7 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     assert.equal(r.code, 200, JSON.stringify(r.body));
     assert.equal(r.body.dry, true);
     const n = r.body.n;
-    assert.deepEqual([n.new, n.link, n.amb, n.off, n.conf, n.ro, n.miss, n.upd, n.same], [5, 1, 1, 1, 1, 2, 1, 0, 0], JSON.stringify(n));
+    assert.deepEqual([n.new, n.link, n.amb, n.off, n.conf, n.ro, n.miss, n.upd, n.same], [5, 1, 1, 1, 1, 1, 1, 0, 0], JSON.stringify(n));
     assert.equal((await D('promo/cx_701').get()).exists, false);
     assert.equal((await adm().collection(`b/${B}/cxPromoX`).get()).size, 0);
     assert.equal((await D('cxPromo/ap1').get()).get('xid'), undefined);
@@ -1669,7 +1669,7 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     const g = await pr({ op: 'get', pids: ['x1'] });
     assert.equal(g.status, 'OK', g.text);
     const v = g.result.pr.find((x) => x.id === 'cx_701'), w = g.result.pr.find((x) => x.id === 'cx_702'), a = g.result.pr.find((x) => x.id === 'ap1');
-    assert.deepEqual([v.ed, v.xs, v.ro, w.ed, w.xs, w.ro], [false, 'cx', false, false, 'cx', true]);
+    assert.deepEqual([v.ed, v.xs, v.ro, w.ed, w.xs, w.ro], [false, 'cx', false, false, 'cx', false]); // התאמה חלקית – חל (28.12.2026)
     assert.deepEqual([a.ed, a.xs, a.ro], [true, undefined, undefined], 'מבצע רגיל – כמו קודם');
     assert.ok(!g.result.all.some((x) => ['cx_701', 'cx_702', 'cx_703', 'other'].includes(x.id)), 'לא מוצעים לצירוף: ' + JSON.stringify(g.result.all.map((x) => [x.id, x.xs])));
     assert.ok(g.result.all.some((x) => x.id === 'ap1'), 'מבצע רגיל – מוצע לצירוף כמו קודם');
