@@ -119,7 +119,7 @@ const INV = (num, total, page) => ({ type: 'invoice', docType: 'invoice', typeCo
   // פתק קופה שצולם בטופס + מסמך סרוק: שניהם נשמרים. ושמירת קובץ שנכשלה: הצילום לא נמחק
   await share(['R1', 'R2'], [INV('995', 46), INV('996', 47)]); await one('dR1');
   await page.evaluate(() => { A.codu = 'data:image/jpeg;base64,/9j/AAAA'; const e = document.querySelector('#sheet form[data-f=addsave]').elements; e.co.checked = true; e.co.dispatchEvent(new Event('change', { bubbles: true })); if (e.creg && !e.creg.value) e.creg.value = Object.keys(ZREG)[0]; if (e.cotm) e.cotm.value = '10:00'; if (e.cowhy) e.cowhy.value = 'בדיקה'; }); await saveV('done');
-  check('24 מסמך סרוק + פתק קופה: שני הצילומים נשמרים', await page.evaluate(async () => { const t = S.tx.find((x) => x.inv === '995'); return !!t && !!t.rcf && t.rcf !== t.file && !!(await fget(t.file)) && !!(await fget(t.rcf)); }), await page.evaluate(() => (document.querySelector('#toast') || {}).textContent));
+  check('24 מסמך סרוק + פתק קופה: שני הצילומים נשמרים', await page.evaluate(async () => { const t = S.tx.find((x) => x.inv === '995'); return !!t && !!t.rcf && t.rcf !== t.file && zsCoFile({ id: 'm' + t.id }) === t.rcf && !!(await fget(t.file)) && !!(await fget(t.rcf)); }), await page.evaluate(() => (document.querySelector('#toast') || {}).textContent));
   await page.evaluate(() => { closeDlg(); if (US) usReset(); sheetClose(); rerender(); }); await one('dR2'); await page.evaluate(() => { A.fid = null; US.fid = ''; }); await saveV('done');
   check('25 שמירת הקובץ נכשלה: ההוצאה נשמרה והצילום נשאר ברשימה', await list() === 'dR2' && (await last('996')).n === 1, await list());
   check('12 אין שגיאות JS', page.__errors.length === 0, page.__errors); await ctx.close();
