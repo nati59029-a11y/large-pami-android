@@ -103,6 +103,14 @@ describe('וואטסאפ', () => {
     const s = R.filter((x) => /messages$/.test(x.p) && x.j.type === 'text'); assert.equal(s.length, 1); assert.equal(s[0].j.to, C1); assert.equal(s[0].j.text.body, 'תשובה');
     assert.equal((await call('mbxWa', 'e1', { op: 'msgs', wa: C1 })).L.length, 2);
   });
+  it('מצב העוזרת בשיחה: רק בעסק עם הזמנות, רק ללקוח שהיא מנהלת, ובלי לשנות כלום', async () => {
+    await hook(inb(C1, 'w1', 'שלום')); const g = async () => { const r = await call('mbxWa', 'm1', { op: 'msgs', wa: C1 }); assert.equal(r.ok, true); return r.bot; };
+    assert.equal(await g(), null); await F.doc('b/biza').set({ features: { secretary: true, orders: true } }, { merge: true }); await F.doc(B + 'sec_cfg/wo').set({ on: true, who: 'all' });
+    assert.equal(await g(), null); // אין כרטיס
+    await F.doc(B + 'sec_wo/' + C1).set({ wa: C1, man: true, need: 'agent', cart: { items: [{ pid: 'x' }] } }); assert.deepEqual(await g(), { man: true, need: 'הלקוח ביקש נציג', cart: true });
+    await F.doc(B + 'sec_wo/' + C1).set({ wa: C1, man: false, need: '' }); assert.deepEqual(await g(), { man: false, need: '', cart: false });
+    await F.doc(B + 'sec_cfg/wo').set({ on: false }); assert.equal(await g(), null); await F.doc('b/biza').set({ features: { secretary: true, orders: false } }, { merge: true }); await F.doc(B + 'sec_cfg/wo').set({ on: true, who: 'all' }); assert.equal(await g(), null);
+  });
   it('מעל 24 שעות: טקסט נחסם, תבנית עוברת; דחייה מ-Meta מאפשרת ניסיון חוזר', async () => {
     assert.equal((await call('mbxWa', 'm1', { op: 'send', wa: C2, text: 'x', sendId: sid() })).err, 'window-closed'); assert.ok((await call('mbxWa', 'm1', { op: 'tpl', wa: C2, name: 'hello', sendId: sid() })).ok);
     await hook(inb(C1, 'w1', 'שלום')); waFail = 131000; const id = sid(); assert.equal((await call('mbxWa', 'm1', { op: 'send', wa: C1, text: 'x', sendId: id })).err, 'wa-rejected'); waFail = 0; assert.ok((await call('mbxWa', 'm1', { op: 'send', wa: C1, text: 'x', sendId: id })).ok);

@@ -41,10 +41,11 @@ function reply(who, fn, d) {
   if (fn === 'mbxWa') {
     if (d.op === 'chats') return { ok: true, L: chats().filter((c) => mgr || c.staff), next: 0, on: true, num: '03-0000000', w: wa === 'w', mgr, def: S.waDef };
     if (d.op === 'search') return { ok: true, L: [Object.assign(msgs()[0], { wa: '972501234567', name: 'שרה פרידמן', show: '050-1234567' })] };
-    if (d.op === 'msgs') { const c = Object.assign({}, chats().find((x) => x.wa === d.wa) || { wa: d.wa, show: d.wa, name: '', open: false }); const L = d.since ? S.inc.splice(0) : msgs(); return { ok: true, L, more: false, u: T, chat: c, tpls: c.open ? [] : [{ name: 'hello', label: 'פתיחת שיחה' }], w: wa === 'w', mgr }; }
+    if (d.op === 'msgs') { const c = Object.assign({}, chats().find((x) => x.wa === d.wa) || { wa: d.wa, show: d.wa, name: '', open: false }); const L = d.since ? S.inc.splice(0) : msgs(); return { ok: true, L, more: false, u: T, chat: c, tpls: c.open ? [] : [{ name: 'hello', label: 'פתיחת שיחה' }], bot: S.wo, w: wa === 'w', mgr }; }
     if (d.op === 'media') return { ok: true, b64: PNG, fn: '', mime: 'image/png' };
     if (d.op === 'send') return { ok: true, m: { id: hid(50), d: 'o', t: T, ty: 'text', x: d.text, st: 'sent', byN: 'המנהל', src: 'app' } }; return { ok: true };
   }
+  if (fn === 'secWaOrd' && d.op !== 'list') { if (d.op === 'back' || d.op === 'take') S.wo = { man: d.op === 'take', need: '', cart: true }; return { ok: true, wa: d.wa, card: { man: !!(S.wo && S.wo.man), need: '', why: '' } }; }
   if (fn === 'mbxCfg') return d.op === 'get' ? { ok: true, staff: S.staff, waDef: S.waDef, boxes: [{ id: 'gm0000000000000001', addr: 'office@example.com', st: 'ok', mod: true }], max: 3, num: '03-0000000', on: true, hs: {}, hid: chats().slice(2), hidN: 1 } : { ok: true };
   return {};
 }
@@ -53,7 +54,7 @@ function reply(who, fn, d) {
   const b = await H.launch();
   const cfg = (o) => Object.assign({ mode: 'new', users: { m: 'beta', w1: 'beta', w2: 'beta', w3: 'beta' }, biz: { beta: { dataRoot: 'b', name: 'עסק לדוגמה', features: FT } }, admins: { 'b/beta/|m': 1 }, staff: { 'b/beta/|w1': 1, 'b/beta/|w2': 1, 'b/beta/|w3': 1 } }, o || {});
   const open = async (who, ctx) => { const { ctx: c, page } = await H.newPage(b, www, cfg({ ctx: ctx || { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true } }), [], who);
-    await c.route((u) => new URL(u).port === '5001' && /mbx/.test(new URL(u).pathname), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: reply(who, r.request().url().split('/').pop(), JSON.parse(r.request().postData()).data) }) }));
+    await c.route((u) => new URL(u).port === '5001' && /mbx|secWaOrd/.test(new URL(u).pathname), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: reply(who, r.request().url().split('/').pop(), JSON.parse(r.request().postData()).data) }) }));
     await H.login(page, who + '@x.example'); await page.waitForTimeout(800); await page.evaluate(() => { if (typeof sheetClose === 'function') sheetClose(); }); return page; };
   const shot = async (p, n) => { if (shots) { await p.waitForTimeout(400); await p.screenshot({ path: path.join(shots, n + '.png') }); } };
   const go = async (p, v, a) => { await p.evaluate(([x, y]) => go(x, y), [v, a]); await p.waitForTimeout(700); };
@@ -81,6 +82,13 @@ function reply(who, fn, d) {
   check('שיחות וואטסאפ', await p.locator('#wxl .mx-row').count() === 3); await shot(p, '6-wa');
   await p.click('#wxl .mx-row >> nth=0'); await p.waitForTimeout(1200);
   check('הודעות, תמונה ושם העונה', await p.locator('.wa-b').count() === 4 && await p.locator('.wa-b img.ph').count() === 1 && /רחל כהן/.test(await p.locator('#wam').innerText())); await shot(p, '7-chat');
+  check('בלי עוזרת בשיחה – אין שורה', (await p.innerText('#waBot')) === '');
+  { const k = await p.evaluate(() => { const o = [window.woOn, window.woDo]; window.__wo = o; return typeof o[0] === 'function' && typeof o[1] === 'function'; }); check('כרטיס ההזמנות חשוף לשיחה', k); }
+  await p.evaluate(() => { window.woOn = () => true; }); S.wo = { man: true, need: 'הלקוח ביקש נציג', cart: true }; await p.fill('.wa-c textarea', 'באמצע כתיבה'); await p.waitForTimeout(6800);
+  check('העוזרת עצרה – רואים ליד הכתיבה', /לא עונה/.test(await p.innerText('#waBot')) && /ביקש נציג/.test(await p.innerText('#waBot')) && await p.inputValue('.wa-c textarea') === 'באמצע כתיבה' && await p.evaluate(() => document.activeElement.name === 'x'));
+  check('אין גלילה לצדדים', await p.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.wa-bot .btn')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height >= 44; }))); await shot(p, '7b-bot');
+  await p.click('[data-a=wtBot]'); await p.waitForTimeout(600); { const c = last('secWaOrd', 'back'); check('החזרה לעוזרת מתוך השיחה', c && c.d.wa === '972501234567' && await p.locator('[data-a=wtMan]').count() === 1 && await p.inputValue('.wa-c textarea') === 'באמצע כתיבה'); }
+  await p.click('[data-a=wtMan]'); await p.waitForTimeout(600); check('אני ממשיך', last('secWaOrd', 'take').d.wa === '972501234567' && await p.locator('[data-a=wtBot]').count() === 1);
   await p.fill('.wa-c textarea', 'נכין לך להיום'); await p.click('.wa-c .go'); await p.waitForTimeout(600);
   check('שליחה', last('mbxWa', 'send').d.text === 'נכין לך להיום' && await p.locator('.wa-b').count() === 5 && await p.inputValue('.wa-c textarea') === '');
   await p.fill('.wa-c textarea', 'טיוטה'); S.inc.push({ id: hid(60), d: 'i', t: T + 1000, ty: 'text', x: 'הודעה חדשה עכשיו', src: 'live' }); await p.waitForTimeout(7500);

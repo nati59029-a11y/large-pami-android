@@ -147,6 +147,7 @@ FRM.woCfg=async f=>{const nm=v=>{const s=String(v||'').replace(/,/g,'').trim();r
  const c=S.cfg.cfg;if(cfg.on&&cfg.who==='all'&&cfg.mode==='auto'&&!(c.on&&c.who==='all'&&c.mode==='auto'))ask('המזכירה תענה לבד לכל הלקוחות. להפעיל?',run,'כן, להפעיל');else run()};
 
 /* ---------- כניסות, התראה ורענון ---------- */
+window.woOn=on;window.woDo=async(o,wa)=>{const r=await call('secWaOrd',{op:o,wa});S.L=null;delete S.C[wa];return r&&r.card||{}};
 window.woOpen=wa=>{if(!on())return;S.L=null;if(wa){delete S.C[wa];S.cerr='';go('woC',wa)}else go('woL')};
 window.woEntry=()=>on()?'<button type="button" class="btn g s w" data-a="go" data-v="woL" style="margin-bottom:8px">הזמנות מווצאפ וכרטיסי לקוחות</button>':'';
 {const f=V.ox;if(f)V.ox=function(){const r=f.apply(this,arguments);try{if(r&&r.h&&on()&&!r.h.includes('data-v="woL"')){const k='<div class="chips scroll-x nw" role="group" aria-label="סינון לפי סטטוס"';r.h=r.h.replace(k,'<button type="button" class="btn g s w" style="margin-top:6px" data-a="go" data-v="woL">הזמנות מווצאפ</button>'+k)}}catch(e){}return r}}
