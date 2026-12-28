@@ -134,6 +134,18 @@ const blank = (p) => p.evaluate(() => { const s = document.getElementById('sheet
   // 23.12.2026: Windows נתקע על "חסר נייר" – "מילאתי נייר – המשך"
   const stuck = async () => { const n = B.printed.length; await ph.evaluate(() => { ACT.shPrint({ dataset: { k: 'p2' } }); }); await cop(ph); await until(() => B.printed.length === n + 1, 30000); const k = B.printed[n].id; B.hj[k] = { state: 'waiting', code: 'paper-out' }; await until(async () => /מילאתי נייר/.test(await txt(ph, '#a4Bn')) && /מילאתי נייר/.test(await txt(st, '#a4Ov')), 30000); return k; };
   let k6 = await stuck(); await shot(ph, 'a4-9-kick.png'); check('13 לפני הלחיצה – אין איפוס', !B.rst);
+  // 28.12.2026: גרירה ומזעור של חלון ההדפסה
+  const bx = () => ph.evaluate(() => { const e = document.getElementById('a4Bn'), r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, min: !!e.querySelector('[data-a=a4Max]') }; });
+  const inn = (r) => r.l >= 7 && r.t >= 7 && r.r <= r.w - 7 && r.b <= r.h - 7;
+  const dragTo = async (sel, x, y, hold) => { const b = await (await ph.$(sel)).boundingBox(); await ph.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await ph.mouse.down(); await ph.mouse.move(x, y, { steps: 8 }); if (hold) await H.settle(ph, hold); const r = await bx(); await ph.mouse.up(); await H.settle(ph, 400); return r; };
+  const b0 = await bx(), mid = await dragTo('#a4Bn [data-dr] .note', 400, 300, 5000), b1 = await bx();
+  check('15 גרירה: החלון זז ונשאר במקום, גם אחרי עדכון מצב באמצע הגרירה', b1.t < b0.t - 300 && Math.abs(mid.t - b1.t) < 2 && Math.abs(mid.l - b1.l) < 2 && inn(b1), [b0, mid, b1]); await shot(ph, 'a4-10-moved.png');
+  await H.settle(ph, 5000); const b2 = await bx(); check('15 המקום נשמר אחרי רענון המצב', Math.abs(b2.t - b1.t) < 2 && Math.abs(b2.l - b1.l) < 2 && /"y"/.test(await ph.evaluate(() => localStorage.getItem('lp-a4-pos'))));
+  await ph.click('#a4Bn [data-a=a4Min]'); const m1 = await bx(); check('15 מזעור: כפתור קטן עם המצב', m1.min && m1.b - m1.t < 70 && inn(m1) && /חסר נייר/.test(await txt(ph, '#a4Bn')), m1); await shot(ph, 'a4-11-min.png');
+  await dragTo('#a4Bn [data-a=a4Max]', 2, 1098); const m2 = await bx(); check('15 גרירת הכפתור הקטן לפינה: נשאר במסך ולא נפתח', m2.min && inn(m2) && m2.l < 20 && m2.b > m2.h - 20, m2);
+  await H.settle(ph, 5000); check('15 נשאר ממוזער אחרי רענון', (await bx()).min);
+  await ph.click('#a4Bn [data-a=a4Max]'); const m3 = await bx(); check('15 לחיצה פותחת, כולו במסך', !m3.min && inn(m3), m3);
+  await ph.setViewportSize({ width: 360, height: 640 }); await H.settle(ph, 400); const m4 = await bx(); check('15 מסך קטן: כולו במסך', inn(m4), m4); await shot(ph, 'a4-12-phone.png'); await ph.setViewportSize({ width: 800, height: 1100 });
   await ph.click('#a4Bn [data-a=a4Kick]'); check('13 מהטאבלט: איפוס של סמסונג, וההדפסה ממשיכה', await until(() => (B.rst || []).length === 1 && B.hj[k6].state === 'done', 40000) && /M382/.test(B.rst[0]), B.rst);
   check('13 הבקשה נסגרה בלי להדפיס', await until(() => Object.values(B.q).every((x) => x.st === 'done'), 30000), Object.values(B.q).map((x) => x.nm + ':' + x.st)); const nk = B.printed.length;
   B.rsE = 'no-task'; k6 = await stuck(); await st.click('#a4Ov [data-a=a4KickL]'); check('13 מהמחשב, בלי רכיב האיפוס – הוראה להפעיל מחדש את המחשב', await until(async () => /להפעיל מחדש את המחשב/.test(await txt(st, '#a4Ov')) && /להפעיל מחדש את המחשב/.test(await txt(ph, '#a4Bn')), 40000), await txt(ph, '#a4Bn')); check('13 בלי הדפסה כפולה', B.printed.length === nk + 1);
