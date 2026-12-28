@@ -3,7 +3,7 @@
 //   חוזה: docs/caspit-handoff.md "שלב 3 – ייבוא מבצעים"), לרשומת promo של האפליקציה. caspit-bot.js מוסיף את התאמת המוצרים (pids / miss) ושומר.
 //
 // מה חל בקופה (החלטות בעל העסק 15.12.2026): רק מבצע פשוט מסוג 1 – discount_type 'Fix', רמה אחת, בלי קבוצות / הגבלת לקוחות / שעות,
-//   כמות מינימום שלמה, מחיר באגורות שלמות, תאריכים תקינים, וכל המוצרים הותאמו. כל השאר – לצפייה בלבד (ro:true) בסוג שהמנוע לא מכיר
+//   כמות מינימום שלמה, מחיר באגורות שלמות, תאריכים תקינים, ולפחות מוצר אחד הותאם (28.12.2026). כל השאר – לצפייה בלבד (ro:true) בסוג שהמנוע לא מכיר
 //   (cxFix / cxTier / cxOther – lib/pos-promo.js active: !TYPES.includes(type) → לא חל), עם why (הסיבות) ו-miss (קודי הפריט שלא הותאמו).
 // משמעות סוג 1 (כמו pqPlan בכיוון ההפוך, caspit-bot.js): קנה qty ב-val ש"ח = qty יחידות במחיר val ביחד.
 //   qty = 1 → 'fixed' { price } (מחיר קבוע ליחידה); qty ≥ 2 → 'nForX' { cnt: qty, price } (N יחידות ב-price). שניהם רק כש-bm === 'mul'
@@ -103,7 +103,7 @@ function plan(c, today) {
   const q = c.qty;
   const qOk = Number.isInteger(q) && q >= 1 && q <= QTY_MAX; // 3.01 → לא שלם → לצפייה בלבד
   if (!qOk) why.push('qty');
-  else if (c.bm !== 'mul') why.push('mode'); // רק "בכפולות" (גם ב-qty 1: 'one' = פעם אחת בעסקה – המנוע לא תומך)
+  else if (c.bm !== 'mul' && c.bm !== 'one') why.push('mode'); // 'one' = פעם אחת בעסקה → maxPerCust = qty (28.12.2026, בעל העסק: כל המבצעים של כספית חלים)
   const ag = c.val == null ? null : Math.round(c.val * 100);
   const vOk = c.val != null && c.val > 0 && c.val <= VAL_MAX && Math.abs(c.val * 100 - ag) < 1e-6; // אגורות שלמות בלבד (12.345 → לא)
   if (!vOk) why.push('value');
@@ -113,7 +113,7 @@ function plan(c, today) {
   if (!c.it.length) why.push('no-items');
   const ended = dOk && !!to && to < today, future = dOk && !!from && from > today;
   const out = { app: !why.length, type, why, from: dOk ? from : '', to: dOk ? to : '', ag: vOk ? ag : null, on: c.act && dOk && !ended && !future };
-  if (out.app) { if (q === 1) { out.type = 'fixed'; out.price = ag; } else { out.type = 'nForX'; out.cnt = q; out.price = ag; } }
+  if (out.app) { if (q === 1) { out.type = 'fixed'; out.price = ag; } else { out.type = 'nForX'; out.cnt = q; out.price = ag; } if (c.bm === 'one') out.max = q; }
   if (!c.act || ended) out.skip = c.act ? 'ended' : 'off';
   return out;
 }
@@ -125,8 +125,11 @@ function build(c, today, m) {
   const pids = [...new Set(m && Array.isArray(m.pids) ? m.pids : [])].sort();
   const miss = [...new Set(m && Array.isArray(m.miss) ? m.miss : [])].sort().slice(0, 50);
   const why = p.why.slice();
-  if (miss.length) why.push('miss');
-  let app = p.app && !miss.length && pids.length > 0;
+  // 28.12.2026 (בעל העסק: כל המבצעים של כספית חלים): מוצר שלא הותאם לא מבטל את המבצע – הוא חל על המוצרים שהותאמו, ו-miss נשמר לבדיקה
+  if (miss.length && !pids.length) why.push('miss');
+  let app = p.app && pids.length > 0;
+  // הגנה: לא אומת שהמחיר בכספית של "קנה N" הוא לכל ה-N יחד. יוצא פחות מ-45% מהמחיר ליחידה (m.pr – הזול מהמוצרים, באגורות) → כנראה מחיר ליחידה: לצפייה, לבדיקה
+  if (app && p.type === 'nForX' && m.pr > 0 && p.price / p.cnt < m.pr * 0.45) { app = false; why.push('low'); }
   const doc = { src: 'cx', xid: c.xid, n: c.nm || 'מבצע ' + c.xid, type: p.type, on: p.on, pids, ro: true,
     xv: { dt: c.dt.slice(0, 20), q: c.qty, v: p.ag, bm: c.bm, tiers: c.tiers, ni: c.it.length + c.bad } };
   if (p.from) doc.from = p.from;
@@ -134,9 +137,10 @@ function build(c, today, m) {
   if (app) {
     doc.price = p.price;
     if (p.type === 'nForX') doc.cnt = p.cnt;
-    if (PP.check(doc)) { app = false; why.push('check'); delete doc.price; delete doc.cnt; }
+    if (p.max) doc.maxPerCust = p.max;
+    if (PP.check(doc)) { app = false; why.push('check'); delete doc.price; delete doc.cnt; delete doc.maxPerCust; }
   }
-  if (app) doc.ro = false; else {
+  if (app) { doc.ro = false; if (miss.length) doc.miss = miss; } else {
     if (doc.type === 'fixed' || doc.type === 'nForX') doc.type = 'cxFix';
     doc.why = why;
     if (miss.length) doc.miss = miss;

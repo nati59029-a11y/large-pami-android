@@ -229,6 +229,7 @@ async function cxBotTok(w, input) {
     out.pp = d.h ? d.pp || null : null;
     out.pi = d.h ? d.pi || null : null; // שלב 3: ייבוא המבצעים האחרון (מספרים בלבד)
     out.piDry = !(c.exists && c.get('promoInDry') === false); // שלב 3: ריצה יבשה (ברירת מחדל: כן)
+    out.piWhy = c.exists && c.get('piWhy') ? c.get('piWhy').c || {} : {};
     out.piAll = !(c.exists && c.get('promoInAll') === false); // מבצע מיובא גם מחוץ לקופה (ברירת מחדל: כן – החלטת בעל העסק 17.12.2026)
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
@@ -825,12 +826,14 @@ async function piMatch(db, list) {
   const bcs = [...new Set(list.flatMap((c) => c.it.map((e) => e.b).filter(Boolean)))];
   const ch = (a) => { const o = []; for (let i = 0; i < a.length; i += 30) o.push(a.slice(i, i + 30)); return o; };
   const byCode = new Map(), byBc = new Map();
+  const pr = new Map(), px = (s) => { const v = Math.round((+s.get('price') || 0) * 100); if (v > 0) pr.set(s.id, v); }; // מחיר רגיל באגורות – לבדיקת סבירות (cx-promo-map 'low')
   const add = (m, k, id) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(id); };
-  for (const part of ch(codes)) for (const s of (await db.collection('prod').where('cx', 'in', part).get()).docs) add(byCode, s.get('cx'), s.id);
+  for (const part of ch(codes)) for (const s of (await db.collection('prod').where('cx', 'in', part).get()).docs) { px(s); add(byCode, s.get('cx'), s.id); }
   const xs = codes.length ? await db.getAll(...codes.map((c) => db.doc('cxItem/' + c))) : [];
   const live = new Set(xs.filter((s) => s.exists && !s.get('nw') && !s.get('old')).map((s) => s.id));
   for (const part of ch(bcs)) {
     const [g1, g2] = await Promise.all([db.collection('prod').where('barcode', 'in', part).get(), db.collection('prod').where('bcx', 'array-contains-any', part).get()]);
+    for (const s of g1.docs.concat(g2.docs)) px(s);
     for (const s of g1.docs) add(byBc, String(s.get('barcode')), s.id);
     for (const s of g2.docs) for (const b of (Array.isArray(s.get('bcx')) ? s.get('bcx') : [])) if (part.includes(b)) add(byBc, b, s.id);
   }
@@ -842,7 +845,8 @@ async function piMatch(db, list) {
       const pid = (e.c && live.has(e.c) && one(byCode, e.c)) || (e.b && one(byBc, e.b)) || '';
       if (pid) pids.push(pid); else miss.push(e.c || e.b);
     }
-    out.set(c.xid, { pids, miss });
+    const P = pids.map((i) => pr.get(i)).filter(Boolean);
+    out.set(c.xid, Object.assign({ pids, miss }, P.length ? { pr: Math.min(...P) } : {}));
   }
   return out;
 }
@@ -892,7 +896,7 @@ async function piOne(db, c, today, m, now, dry, uid) {
       if (k !== 'same') tx.set(pref, Object.assign({}, r.doc, { at: (old && old.at) || now, xAt: now, upd: now, by: uid }));
       tx.set(xref, Object.assign({ imp: true, h: r.h, seen: now, on: r.on }, back), { merge: true });
     }
-    return { k, ro: r.ro, miss: r.miss > 0 };
+    return { k, ro: r.ro, miss: r.miss > 0, why: r.ro ? r.doc.why : [] };
   });
 }
 // snap מלא: מעבר על כל cxPromoX (בעמודים) – nf / gone / חזרה
@@ -959,12 +963,14 @@ async function promoIn(w, b, x) {
   const dry = !(cfg.exists && cfg.get('promoInDry') === false);
   const n = piZero(), mm = list.length ? await piMatch(db, list) : new Map();
   n.drop = list.reduce((t, c) => t + c.drop, 0); // ערכים פגומים בשורות פריט שנזרקו (ברקוד קצר / עם אותיות…)
+  const why = {}; // למה מבצע לצפייה בלבד – מספרים בלבד, לכרטיס של הרובוט
   for (const c of list) {
     const r = await piOne(db, c, today, mm.get(c.xid), x.now, dry, w.uid);
     n[r.k]++;
-    if (r.ro) n.ro++;
+    if (r.ro) { n.ro++; for (const q of r.why || []) why[q] = (why[q] || 0) + 1; }
     if (r.miss) n.miss++;
   }
+  if (list.length) await db.runTransaction(async (tx) => { const s = await tx.get(db.doc(CX.CFG)), o = s.exists ? s.get('piWhy') : null, c = o && o.run === b.run ? Object.assign({}, o.c) : {}; for (const k of Object.keys(why)) c[k] = (c[k] || 0) + why[k]; tx.set(db.doc(CX.CFG), { piWhy: { run: b.run, at: x.now, c } }, { merge: true }); }).catch(() => {});
   const full = !!(snap && snap.full && snap.ids.length === snap.tot);
   if (full) await piSnap(db, snap, b.run, x.now, dry, n);
   return { dry, n, full };

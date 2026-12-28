@@ -30,6 +30,7 @@ const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, LEGACY_REGION, NEW_REGION } = require('./lib/region');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { inputObject, requireStaff } = require('./lib/roles');
 const T = require('./lib/tenant');
 const AI = require('./lib/sec-ai');
@@ -176,6 +177,7 @@ async function handleHook(req, res, opts) {
   const o = opts || {};
   const send = (code, body) => { res.status(code).set('Content-Type', 'text/plain; charset=utf-8').set('Cache-Control', 'no-store').send(body); };
   if (req.method === 'GET') {
+    if (qp(req, 'warm') === '1') return send(204, ''); // secWaWarm – המופע נשאר ער, בלי לקרוא או לכתוב כלום
     // אימות הכתובת מול Meta: hub.mode=subscribe + hub.verify_token → מחזירים את hub.challenge
     const tok = o.verify !== undefined ? o.verify : sv(WA_VERIFY_TOKEN);
     const ch = qp(req, 'hub.challenge');
@@ -1247,13 +1249,20 @@ exports.secWaHook = onRequest({ region: LEGACY_REGION, secrets: [WA_APP_SECRET, 
 exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 180, memory: '512MiB', maxInstances: 3, secrets: [AI.GEMINI_API_KEY, WA_ACCESS_TOKEN, WT.WA_TOK_KEY, ...require('./lib/ar-send').MAIL_SECRETS] }, async (ev) => { // MAIL_SECRETS (16.12.2026): קבלה אוטומטית מאסמכתא נשלחת במייל (secretary-pa.js)
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
+  if (d && d.warm === true) { try { await T.loadBiz(T.BIZ0); for (const m of ['./secretary-wa-ord', './orders', './secretary-google', './secretary']) require(m); } finally { await s.ref.delete().catch(() => {}); } return; }
   if (!d || typeof d.biz !== 'string' || typeof d.id !== 'string' || !ID_RE.test(d.id)) return;
   // שלב 7: אותו תור משמש גם לזיהוי חשבוניות שהתקבלו (inv:true) – secretary-inv.js
   try { if (d.inv === true) await require('./secretary-inv')._core.work(d.biz, d.id, {}); else await work(d.biz, d.id, {}); } finally { await s.ref.delete().catch(() => {}); }
 });
+// 28.12.2026: כל 5 דקות בשעות הפעילות – שני המופעים נשארים ערים, והלקוח לא מחכה ל"התעוררות" (כ-8 שניות). בלי קריאת קטלוג ובלי AI
+async function warm(o) {
+  const x = o || {}, url = x.url || 'https://' + LEGACY_REGION + '-' + (process.env.GCLOUD_PROJECT || '') + '.cloudfunctions.net/secWaHook?warm=1';
+  await Promise.all([(x.fetch || fetch)(url, { signal: AbortSignal.timeout(20000) }).catch(() => null), getFirestore().doc('sec_waq/warm').set({ warm: true, t: Date.now() })]);
+}
+exports.secWaWarm = onSchedule({ region: LEGACY_REGION, schedule: '*/5 7-23 * * *', timeZone: 'Asia/Jerusalem', timeoutSeconds: 60, memory: '256MiB', maxInstances: 1 }, async () => { await warm(); });
 exports.secInbox = onCall(wrap('secInbox', secInbox));
 exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, wrap('secSend', (r) => secSend(r)));
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { countOut, handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost, staffWa, doMgr } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
+Object.defineProperty(exports, '_core', { enumerable: false, value: { countOut, handleHook, warm, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, sendDraft, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost, staffWa, doMgr } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)

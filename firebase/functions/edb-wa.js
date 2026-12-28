@@ -21,7 +21,7 @@ const isWa = (a) => typeof a === 'string' && a.endsWith(DOM);
 const addr = (wa) => wa + DOM;
 const FILE_RE = /^(image\/(jpeg|png|webp)|application\/pdf)/;
 const fileOf = (x) => (x && x.type === 'other' && x.media && x.media.id && FILE_RE.test(String(x.media.mime || '')) ? { id: x.media.id, mime: String(x.media.mime).split(';')[0], fn: x.media.fn || '' } : null);
-const AG = 'eb:ag', T_AG = '👤 נציג';
+const AG = 'eb:ag', T_AG = '👤 למעבר לנציג אנושי';
 const HOW = 'איך להדפיס? אפשר לכתוב צורה, מידה וכמות. למשל: "2 עיגולים 18 ס"מ".\nאפשר גם לשלוח עוד תמונות לפני שכותבים.';
 const bareOf = (t) => String(t || '').replace(/(?:^|(?<=[^א-ת]))[ולבמשכה]{0,3}(?:דף|דפי|דפים|תמונ(?:ה|ות)|הדפס(?:ה|ות))[\s\-–־]*ה?(?:אכיל(?:ה|ים|ות)?|סוכר)/g, ' ').replace(/(^|\s)(שלום|היי|בבקשה|תודה|אפשר|אני|רוצה|צריך|צריכה|להזמין|להדפיס|זה|זאת|הנה|את|על|עם|של|לי|מצורף|מצורפת|תמונה|התמונה)(?=\s|[.,!]|$)/g, ' ').replace(/[\s.,!:\-–"']+/g, ' ').trim();
 const ASKQ = (t) => (EM.priceQ(t) || EM.timeQ(t) || /\?/.test(t)) && !/\d|עיגול|ריבוע|מלבן|לב(?![א-ת])|A4/i.test(t);

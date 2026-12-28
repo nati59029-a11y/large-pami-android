@@ -67,8 +67,7 @@ describe('cx-promo-map – סוג 1 (X יחידות ב-Y ₪) מול מנוע ה
     assert.deepEqual(why({ qty: 0 }), ['qty']);
     assert.deepEqual(why({ qty: 101 }), ['qty']);
     assert.deepEqual(why({ qty: null }), ['qty']);
-    assert.deepEqual(why({ bm: 'one' }), ['mode']);
-    assert.deepEqual(why({ bm: 'one', qty: 1 }), ['mode'], 'פעם אחת בעסקה – גם בכמות 1');
+    for (const q of [1, 2]) { const r = M.build(cl({ bm: 'one', qty: q }), T, all); assert.deepEqual([r.ro, r.doc.maxPerCust], [false, q], 'פעם אחת בעסקה (28.12.2026)'); }
     assert.deepEqual(why({ bm: undefined }), ['mode']);
     assert.deepEqual(why({ sel: true }), ['sel']);
     assert.deepEqual(why({ wt: true }), ['weight']);
@@ -98,9 +97,12 @@ describe('cx-promo-map – סוג 1 (X יחידות ב-Y ₪) מול מנוע ה
     assert.deepEqual(why({ qty: 3.01, cust: true, val: -1 }), ['cust', 'qty', 'value']);
     assert.equal(M.build(cl({ dt: 'fix', qty: 1 }), T, all).ro, false, 'Fix בלי תלות באותיות גדולות');
   });
-  it('התאמה חלקית → לצפייה בלבד עם קודי הפריט החסרים; בלי אף מוצר → לצפייה', () => {
+  it('התאמה חלקית → חל על מה שהותאם, והקודים החסרים נשמרים; בלי אף מוצר → לצפייה; מחיר חריג → לצפייה', () => {
     const r = M.build(cl({}), T, { pids: ['p1'], miss: ['102'] });
-    assert.deepEqual([r.ro, r.doc.type, r.doc.why, r.doc.miss, r.doc.pids, r.miss], [true, 'cxFix', ['miss'], ['102'], ['p1'], 1]);
+    assert.deepEqual([r.ro, r.doc.type, r.doc.why, r.doc.miss, r.doc.pids, r.miss], [false, 'nForX', undefined, ['102'], ['p1'], 1]);
+    assert.deepEqual(M.build(cl({}), T, { pids: [], miss: ['102'] }).doc.why, ['miss']);
+    const v = M.build(cl({}), T, all).doc, unit = v.price / v.cnt;
+    assert.deepEqual([M.build(cl({}), T, Object.assign({ pr: Math.ceil(unit / 0.44) }, all)).doc.why, M.build(cl({}), T, Object.assign({ pr: Math.ceil(unit * 2) }, all)).ro], [['low'], false], '1+1 (50%) עובר; פחות מ-45% מהמחיר – לבדיקה');
     assert.equal(M.build(cl({}), T, { pids: [], miss: [] }).ro, true);
   });
   it('תאריכים ופעילות: עתידי → כבוי עד התאריך (ובתאריך – פעיל); הסתיים / לא פעיל → skip (on:false); בלי תאריכים – פעיל', () => {
@@ -169,7 +171,7 @@ describe('cx-promo-map – fromCaspit (המפתחות האמיתיים, fixture 
     ro((p) => { p.quantity_sal2 = 3; }, 'tier');
     ro((p) => { p.discount_percent1 = 10; }, 'tier');
     ro((p) => { p.data.salim.push([]); }, 'tier');
-    ro((p) => { p.allow_multiple_times_same_sale = false; }, 'mode');
+    ro((p) => { delete p.allow_multiple_times_same_sale; }, 'mode');
     ro((p) => { p.minimum_buy_amount = 50; }, 'amount');
     ro((p) => { p.allow_with_other_promotions = false; }, 'stack');
     ro((p) => { p.minimum_buy_quantity = 3.01; }, 'qty');

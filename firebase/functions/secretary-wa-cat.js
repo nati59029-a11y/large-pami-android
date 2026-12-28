@@ -42,7 +42,7 @@ async function conn(db, bizId, o) { // { token, pnid, waba, num }
 async function desired(db, bizId, biz, cs, num) {
   const [P, K, oc, brs] = await Promise.all([db.collection('prod').orderBy('im').limit(C.ITEMS_MAX).get(), db.collection('cat').limit(1000).get(), db.doc('ordcfg/main').get(), require('./secretary-google')._core.ordBrs(biz)]);
   const ids = brs.filter((b) => b.on !== false).map((b) => b.id), use = ids.length ? ids : ['_'], cats = new Map(K.docs.map((d) => [d.id, d.get('name')]));
-  const x = { bizId, br: use[0], brs: use, src: (oc.exists && oc.get('src')) || {}, num, brand: biz.name || (biz.brand && biz.brand.name) || '', cats, hide: new Set(cs.hide || []) };
+  const x = { bizId, br: use[0], brs: use, src: (oc.exists && oc.get('src')) || {}, num, brand: biz.name || (biz.brand && biz.brand.name) || '', cats, hide: new Set(cs.hide || []), stk: (await db.doc('sec_cfg/wo').get()).get('stock') === true };
   const items = P.docs.map((d) => C.itemOf(Object.assign({}, d.data(), { id: d.id }), x)).filter(Boolean);
   const want = new Map(); for (const it of items) if (it.custom_label_0) { const d = P.docs.find((y) => y.id === C.pidOf(it.id)); want.set(d.get('cat'), it.product_type); }
   return { items, want, pics: P.docs.filter((d) => PI.imgs(d.data()).length).length, full: P.size >= C.ITEMS_MAX };

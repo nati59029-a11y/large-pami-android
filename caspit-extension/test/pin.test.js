@@ -34,7 +34,8 @@ test('item: רק מפתחות החוזה, עובר את clean של השרת, ב�
   // השרת: פשוט ומלא → חל בקופה (אחרי התאמת מוצרים); חריג → לצפייה בלבד
   const today = '2026-12-17';
   assert.equal(XM.plan(XM.clean(P(502)).c, today).app, true);
-  for (const id of [507, 510, 511, 512, 513, 514, 515]) assert.equal(XM.plan(XM.clean(P(id)).c, today).app, false, 'id ' + id);
+  assert.deepEqual([XM.plan(XM.clean(P(511)).c, today).app, XM.plan(XM.clean(P(511)).c, today).max], [true, P(511).qty], "פעם אחת בעסקה (28.12.2026)");
+  for (const id of [507, 510, 512, 513, 514, 515]) assert.equal(XM.plan(XM.clean(P(id)).c, today).app, false, 'id ' + id);
   // ערכים חריגים
   const big = { promotion: Object.assign({}, FX.promo(520).promotion, { id: 520, name: 'x'.repeat(300), discount_type: 'F'.repeat(50), from_date: '2026-12-01 '.repeat(10), salim: undefined }) };
   const b = PIN.item(big, true);
