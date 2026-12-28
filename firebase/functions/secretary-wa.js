@@ -572,7 +572,9 @@ async function doSec(db, id, x, o) {
   const cfg = waCfgOf(cs);
   const WOC = () => require('./secretary-wa-ord')._core; // 27.12.2026: הזמנות בווצאפ (כבוי כברירת מחדל – sec_cfg/wo)
   let wog = await WOC().gate(db, x, o, cfg.stop.on);
-  if (wog === 'hold' && !(await SS().whoOf(db, { phone: x.from }).catch(() => null))) { await ref.update({ st: 'hold', flags: ['hold'] }); return { hold: true }; } // שבת/חג: נשמר, ומעובד אחרי צאתם (requeue)
+  const BOT = () => require('./secretary-wa-bot')._core, botErr = (e) => { logger.warn('secretary-wa: bot failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || (e && e.name) || 'error' }); return null; }; // 28.12.2026: הבוט לפי קטגוריות (כבוי כברירת מחדל – sec_cfg/bot)
+  const bog = wog === 'hold' ? null : await BOT().gate(db, x, o, cfg.stop.on).catch(botErr);
+  if ((wog === 'hold' || bog === 'hold') && !(await SS().whoOf(db, { phone: x.from }).catch(() => null))) { await ref.update({ st: 'hold', flags: ['hold'] }); return { hold: true }; } // שבת/חג: נשמר, ומעובד אחרי צאתם (requeue)
   const upS = {};
   if (!snd.link) { const l = await custLink(db, x.from); if (l) upS.link = l; } // קישור אוטומטי ללקוח לפי טלפון (17). ספק – קישור ידני בכרטיס
   let text = x.text || '', tr = '';
@@ -586,7 +588,12 @@ async function doSec(db, id, x, o) {
   if (Object.keys(upS).length || lang !== snd.lang) await sRef.set(Object.assign({ lang }, upS), { merge: true });
   // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה של העסק (טלפון בכרטיס) – שאלה על האפליקציה / בקשה (secretary-staff.js). אחרת – כמו היום
   if (!W.susOf(text)) { const st = await staffWa(db, id, x, o, text, lang, flags, tr).catch((e) => { logger.warn('secretary-wa: staff flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; }); if (st) return st; }
-  if (wog === 'on' && !W.susOf(text)) { const wr = await WOC().turn(db, id, x, o, text, tr, lang, flags); if (wr) return wr; text = require('./lib/wa-ord').maskCard(text).text; if (tr) tr = text; }
+  const botOn = bog === 'on' && !W.susOf(text), bot = (h) => BOT().turn(db, id, x, o, text, tr, lang, flags, h).catch(botErr);
+  let bt = null, btF = false; // btF – הבוט כבר טיפל בהודעה (לפני ההזמנות)
+  if (botOn && await BOT().first(db, x, now, text, o).catch(() => false)) { bt = await bot(); if (bt && bt.bot) return bt; btF = !(bt && bt.order); }
+  if (wog === 'on' && !(bt && bt.pass) && !W.susOf(text)) { const wr = await WOC().turn(db, id, x, o, text, tr, lang, flags); if (wr) return wr; text = require('./lib/wa-ord').maskCard(text).text; if (tr) tr = text; }
+  if (botOn && !btF && !x.woRep && !x.wAck) { const b2 = await bot({ noOrder: !!(bt && bt.order) }); if (b2 && b2.bot) return b2; }
+  if (botOn) { text = require('./lib/wa-ord').maskCard(text).text; if (tr) tr = text; } // מספר כרטיס לא מגיע לטיוטה ולא נשמר
   if (o.wo && !o.wo.ord) wog = null; // רק דף אכיל פעיל – הזמנה רגילה ממשיכה כמו קודם
   // קובץ (תמונה/מסמך) – נשמר, בלי טיוטה. שלב 7: הקובץ נקלט לתור החשבוניות (secretary-inv.js) – בדיקת הקובץ, טביעה, זיהוי דרך המכסה
   if (x.type === 'other') {

@@ -505,7 +505,7 @@ async function hook(body, now) {
     const mgr = obj(rs.get('mgr'));
     await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, async () => {
       const db = T.tdb();
-      for (const m of p.live) { const r = await S.putLive(db, m, now, mgr[m.wa]); if (m.d === 'o' && m.src === 'phone') await require('./secretary-wa-ord')._core.phoned(db, m.wa).catch(() => {}); /* עובד ענה מהטלפון – העוזרת לא מתערבת */ if (r.media) await root.collection('mbxq').doc().create({ biz: biz.bizId, k: 'med', id: r.id, t: now }); }
+      for (const m of p.live) { const r = await S.putLive(db, m, now, mgr[m.wa]); if (m.d === 'o' && m.src === 'phone') await require('./secretary-wa-ord')._core.phoned(db, m.wa, m.c && m.c.ty === 'text' ? m.c.x : '').catch(() => {}); /* עובד ענה מהטלפון – העוזרת לא מתערבת */ if (r.media) await root.collection('mbxq').doc().create({ biz: biz.bizId, k: 'med', id: r.id, t: now }); }
       for (const s of p.st) await S.putStatus(db, s, now);
       if (p.contacts.length) await S.putContacts(db, p.contacts, now);
       if (p.declined) await db.doc('sec_cfg/mbx').set({ hs: { st: 'declined' } }, { merge: true });

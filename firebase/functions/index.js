@@ -373,6 +373,8 @@ Object.assign(exports, require('./secretary-remind'));
 Object.assign(exports, require('./secretary-wa'));
 // הזמנות בווצאפ (27.12.2026): secWaOrd – מסך, כרטיס לקוח והגדרות. secretary-wa-ord.js
 Object.assign(exports, require('./secretary-wa-ord'));
+// הבוט בווצאפ (28.12.2026): secWaBot – קטגוריות מענה, אפיון, תשובות כלליות ופניות. secretary-wa-bot.js
+Object.assign(exports, require('./secretary-wa-bot'));
 // תמונות מוצר (27.12.2026): prodImg – prod-img.js
 Object.assign(exports, require('./prod-img'));
 // המזכירה שלב 6 (2026-11-12): secOAuthCb (חזרה מ-Google, us-central1 בלבד – כתובת קבועה אצל Google), secMailHook (Pub/Sub – התראות Gmail),
