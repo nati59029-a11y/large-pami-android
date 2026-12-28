@@ -955,7 +955,7 @@ function edit(S, e, w) { // שינוי של עובד בסל. כל שינוי מ�
 const asOut = (S, m) => { const v = WO.withHelp(S.c, Object.assign({ text: m.text }, m.wi || {})); return Object.assign({}, m, { text: v.text, wi: wiOf(v) }); };
 async function sendOut(db, w, wa, m, o) { // שליחה בלחיצה של עובד: דרך טיוטה רגילה + sendDraft (חלון 24 שעות, מכסה, פעם אחת)
   const ref = db.collection('sec_draft').doc('wo_' + crypto.randomBytes(10).toString('hex')), now = Date.now();
-  await ref.set(Object.assign({ in: '', wa, text: m.text.slice(0, WO.BODY), lang: 'he', cls: 'order', flags: [], why: [], src: 'wo', st: 'pend', t: now, tf: now, wo: m.wo || '-', wv: m.wv || 0 }, m.wi ? { wi: m.wi } : {}));
+  await ref.set(Object.assign({ in: '', wa, text: m.text.slice(0, WO.BODY), lang: 'he', cls: 'order', flags: [], why: [], src: 'wo', st: 'pend', t: now, tf: now, wo: m.wo || '-', wv: m.wv || 0, wm: m.wm || '' }, m.wi ? { wi: m.wi } : {}));
   try { return await WA().sendDraft(db, w.uid, { id: ref.id, sendId: ref.id }, o); } catch (e) { await ref.update({ st: 'done', doneBy: w.uid, doneAt: Date.now() }).catch(() => {}); throw e; }
 }
 async function secWaOrd(request, o0) {
@@ -1076,7 +1076,7 @@ async function secWaOrd(request, o0) {
       if (!S.c) throw pre('no-cart', 'אין הזמנה פתוחה');
       if (S.ctx.cust) S.d.cfm = S.ctx.cust.id; // עובד ששולח סיכום אישר את הלקוח
       S.d.need = ''; S.d.man = false; await show(S); if (S.d.need && S.d.man) throw pre('blocked', WO.WHY[S.d.need] || 'אי אפשר לשלוח סיכום');
-      out = { text: S.reply.text, wi: wiOf(S.reply), wo: S.c.id, wv: S.reply.sum ? S.c.ver : 0 }; await closeOld(db, wa); S.d.man = false; S.d.need = '';
+      out = { text: S.reply.text, wi: wiOf(S.reply), wo: S.c.id, wv: S.reply.sum ? S.c.ver : 0, wm: S.c.ask && S.c.ask.k === 'multi' ? numSig(S.c) : '' }; await closeOld(db, wa); S.d.man = false; S.d.need = '';
     } else if (op === 'approve') {
       if (!S.c || input.id !== S.c.id || input.ver !== S.c.ver || S.c.okVer !== S.c.ver) throw pre('not-ok', 'הלקוח עוד לא אישר את הסיכום הנוכחי');
       if (w.mine && !w.mine.includes(brOf(S.c, S.ctx)) && brOf(S.c, S.ctx) !== '_') throw err('permission-denied', 'foreign-br', 'אין לך הרשאה לסניף הזה');

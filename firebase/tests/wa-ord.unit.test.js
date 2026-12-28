@@ -685,3 +685,10 @@ test('מצב "מציעה": רשימה חדשה שמחכה לעובד – תשו�
   await E.say('x', add(['כוסות', 10], ['גלימה סגולה', 1], ['מפות', 5])); await send(); await E.say('להסיר את 2', null, NOAI); assert.equal((await C1(E)).items.length, 2);
   await E.say('2א', null, NOAI); assert.ok((await C1(E)).items.every((l) => !l.pid)); await send(); E.now = Date.now() + 5000; await E.say('2א', null, NOAI); assert.ok((await C1(E)).items[1].pid);
 }, LIST));
+test('עובד מוחק שורה ולוחץ "שליחת סיכום" – התשובה של הלקוח לפי הרשימה החדשה מתקבלת (לבד / מציעה)', async () => {
+  for (const mode of ['auto', 'sug']) await world({ mode }, async (E) => {
+    await E.say('x', add(['כוסות', 10], ['גלימה סגולה', 1], ['מפות', 5]));
+    await staff(E, async (call) => { const c = await C1(E); await call({ op: 'edit', wa: WA1, e: { k: 'del', id: c.id, ver: c.ver, i: 1 } }); assert.equal((await C1(E)).items.length, 2); await call({ op: 'summary', wa: WA1 }); });
+    E.now += 5000; await E.say('2א', null, NOAI); assert.ok((await C1(E)).items[1].pid, mode);
+  }, LIST);
+});
