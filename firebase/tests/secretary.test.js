@@ -53,7 +53,7 @@ async function seed(o) {
     const mgr = {}; for (const u of opt.consent) mgr[u] = CONSENTED(ver);
     b.set(d.doc(`b/${A}/sec_cfg/main`), Object.assign({ mode: 'all', mainUid: '', emp: false, pay: {}, mgr }, opt.cfg || {}));
     b.set(d.doc(`b/${A}/sec_cfg/cap`), { capCents: 5000 });
-    for (const p of SAMPLE.filter((x) => !x.startsWith('sec_cfg/'))) b.set(d.doc(`b/${A}/${p}`), p.startsWith('sec_cal') ? { t: 1, text: 'דוגמה', uid: '' } : { t: 1, text: 'דוגמה' });
+    for (const p of SAMPLE.filter((x) => !['sec_cfg/main', 'sec_cfg/cap'].includes(x))) b.set(d.doc(`b/${A}/${p}`), p.startsWith('sec_cal') ? { t: 1, text: 'דוגמה', uid: '' } : { t: 1, text: 'דוגמה' });
     b.set(d.doc(`b/${A}/sec_chat/${SUPADM}/m/y1`), { t: 2, role: 'u', text: 'שיחה של מנהל־על שהוא גם מנהל' });
     await b.commit();
   });
