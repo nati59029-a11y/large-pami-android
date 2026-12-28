@@ -178,7 +178,7 @@ function withHelp(c, m) {
   const id = (k) => (c ? bid(c, k) : 'wo:none:0:' + k), has = (L, k) => L.some((x) => new RegExp('^wo:[^:]+:\\d+:' + k + '$').test(x.id)), add = [['agent', AGENT], ['help', 'ℹ️ הוראות להזמנה']];
   const L = m.btn || (m.list && m.list.rows) || (m.btn = []), max = m.list ? 10 : 3;
   for (const [k, t] of add) if (!has(L, k) && L.length < max) L.push({ id: id(k), t });
-  if (!has(L, 'agent') && !/"נציג"/.test(m.text)) m.text += '\n\nלנציג – לכתוב "נציג". להוראות – "עזרה".';
+  if (!has(L, 'agent') && !/"נציג"/.test(m.text)) m.text += '\n\nלמעבר לנציג אנושי כתבו "נציג". להוראות הזמנה כתבו "עזרה".';
   return m;
 }
 function sumText(c, q, ctx) {
@@ -193,7 +193,7 @@ function sumText(c, q, ctx) {
   else if (t && q.ship > 0 && t.free > q.goods) L.push('💡 עוד ' + money(t.free - q.goods) + (ex ? ' לפני מע"מ' : '') + ' והמשלוח חינם');
   if (c.name) L.push('👤 ' + c.name);
   if (c.note) L.push('📝 ' + c.note);
-  L.push('', STOCK_T, 'לאשר? אפשר גם לכתוב מה לשנות.');
+  L.push('', STOCK_T, 'האם לאשר את ההזמנה? אפשר גם לכתוב מה לשנות.');
   return L.join('\n');
 }
 const prT = (o, ctx) => (o.pr ? money(o.pr) + (ctx && ctx.ws ? ' לפני מע"מ' : '') : o.vb ? 'המחיר לפי הסניף' : '');
@@ -266,7 +266,7 @@ function render(c, ask, ctx, q) {
     case 'addr': return ask.sug ? Object.assign({ text: 'לשלוח לכתובת: ' + ask.sug + '?\nלכתובת אחרת – פשוט לכתוב אותה.' }, btns([[bid(c, 'addr'), '✅ אישור הכתובת']])) : { text: 'לאיזו כתובת לשלוח? (רחוב, מספר, קומה)' + (ctx.cfg.zones.length === 1 ? '\nהמשלוחים רק ב' + c.zone + '.' : '') };
     case 'far': return Object.assign({ text: 'המשלוחים שלנו רק ב' + ctx.cfg.zones.map((z) => z.name).join(', ') + ', ולא ב' + ask.city + '. אפשר לכתוב כתובת אחרת' + (ctx.cfg.pick ? ', או לבחור איסוף עצמי' : '') + '.' }, btns([].concat(ctx.cfg.pick ? [[bid(c, 'dpick'), '🏬 איסוף עצמי']] : [], [[bid(c, 'agent'), AGENT]])));
     case 'name': return ask.sug ? Object.assign({ text: 'על איזה שם לרשום את ההזמנה?' }, btns([[bid(c, 'name'), ask.sug]])) : { text: 'על איזה שם לרשום את ההזמנה?' };
-    case 'empty': return { text: c.qt ? 'מה לכלול בהצעת המחיר? אפשר לכתוב רשימה, עם הכמויות.' : 'ההזמנה ריקה כרגע. מה להזמין?' };
+    case 'empty': return { text: c.qt ? 'מה לכלול בהצעת המחיר? אפשר לכתוב רשימה, עם הכמויות.' : 'עדיין אין מוצרים בהזמנה. מה תרצו להזמין?' };
     case 'qt': return Object.assign({ text: (ask.pre ? ask.pre + '\n\n' : '') + quoteText(c, q, ctx), sum: true }, btns([[bid(c, 'qok'), '✅ אישור והזמנה'], [bid(c, 'edit'), '✏️ עריכת ההזמנה'], [bid(c, 'agent'), AGENT]]));
     case 'min': return Object.assign({ text: 'משלוח ל' + c.zone + ' הוא מהזמנה של ' + money(ask.min) + '. כרגע ההזמנה על ' + money(ask.have) + '. אפשר להוסיף מוצרים או לאסוף.' }, btns([].concat(ctx.cfg.pick ? [[bid(c, 'dpick'), '🏬 איסוף עצמי']] : [], [[bid(c, 'add'), '➕ הוספת מוצר'], [bid(c, 'agent'), AGENT]])));
     case 'sum': return Object.assign({ text: (ask.pre ? ask.pre + '\n\n' : '') + sumText(c, q, ctx), sum: true }, btns([[bid(c, 'ok'), '✅ אישור ההזמנה'], [bid(c, 'edit'), '✏️ עריכת ההזמנה'], [bid(c, 'agent'), AGENT]]));

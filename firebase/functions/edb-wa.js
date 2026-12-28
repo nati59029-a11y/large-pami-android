@@ -88,7 +88,7 @@ async function want(db, d, x, text, ref) {
   if (f && !d.cart) await ref.set({ im: FieldValue.arrayUnion(Object.assign({ t: x.t }, f)) }, { merge: true });
   return false;
 }
-const agent = (S) => { S.d.need = 'agent'; S.d.needAt = S.now; S.d.man = true; S.d.eb = null; S.reply = { eb: true, text: 'מעבירה לנציג. נחזור אליכם בהקדם.' }; };
+const agent = (S) => { S.d.need = 'agent'; S.d.needAt = S.now; S.d.man = true; S.d.eb = null; S.reply = { eb: true, text: 'פנייתכם הועברה לנציג אנושי. נחזור אליכם בהקדם.' }; };
 const say = (S, text, btn) => { S.reply = { eb: true, text, btn: (btn || []).concat([{ id: AG, t: T_AG }]).slice(0, 3) }; };
 const askHow = (S, pre) => { S.d.eb.asked = true; say(S, (pre ? pre + '\n\n' : '') + HOW, [{ id: 'eb:a4', t: 'דף A4 מלא' }]); };
 const route = (S, it, q, text, file, irt) => { const r = S.er && S.er.it.id === it.id ? S.er : (S.er = { it, txt: [], files: [], irt: '', id: q.id }); if (text) r.txt.push(text); if (file) r.files.push(file); if (irt) r.irt = irt; S.reply = null; };

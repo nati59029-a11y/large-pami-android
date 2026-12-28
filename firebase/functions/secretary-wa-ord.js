@@ -165,7 +165,7 @@ const whoYes = (S) => { S.d.cfm = S.ctx.cust.id; S.c.miss = 0; bump(S.c); return
 const whoNo = (S) => { S.c.cno = S.ctx.cust.id; S.d.custId = null; dropCust(S.ctx, S.c.cno); S.bought = new Set(); S.c.items = S.c.items.filter((l) => !l.ag); S.c.miss = 0; bump(S.c); return show(S); };
 const setNeed = (S, why, man) => { S.d.need = why; S.d.needAt = S.now; if (man) S.d.man = true; };
 const bump = (c) => { c.ver++; delete c.okVer; };
-const toAgent = (S, why, text) => { setNeed(S, why, true); S.reply = { text: text || 'מעביר לנציג. נחזור אליכם בהקדם.' }; };
+const toAgent = (S, why, text) => { setNeed(S, why, true); S.reply = { text: text || 'פנייתכם הועברה לנציג אנושי. נחזור אליכם בהקדם.' }; };
 async function compute(S) { // מחזיר את השאלה הבאה, ומעדכן מחיר כשהכול ברור
   const { db, c, ctx } = S;
   if (ctx.cands) return { k: 'human', why: 'many' };
@@ -320,7 +320,7 @@ async function onCart(S, L, ox, note) {
   if (note) c.note = WO.str([c.note, note].filter(Boolean).join(' · '), 200);
   c.miss = 0; bump(c); return show(S);
 }
-const missed = (S) => { S.c.miss++; if (S.c.miss >= WO.MISS_MAX) return toAgent(S, 'miss', 'אני מעדיפה שנציג ימשיך מכאן, כדי לא לטעות. נחזור אליכם בהקדם.'); S.pre.push('לא הבנתי בוודאות.'); return show(S); };
+const missed = (S) => { S.c.miss++; if (S.c.miss >= WO.MISS_MAX) return toAgent(S, 'miss', 'אני מעדיפה שנציג ימשיך מכאן, כדי לא לטעות. נחזור אליכם בהקדם.'); S.pre.push('לא הצלחתי להבין את הבקשה. אפשר לנסח אותה שוב?'); return show(S); };
 async function onText(S, text, o, img, at) {
   const c = S.c, t = String(text || '').trim();
   if (WO.AGENT_RE.test(t)) return toAgent(S, 'agent');
