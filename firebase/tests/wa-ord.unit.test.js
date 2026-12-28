@@ -130,7 +130,7 @@ test('בטיחות: הוראות ומחיר בהודעה לא משנים כלו�
   r = await E.say('4580 4580 4580 4580', { intent: 'other' });
   const inn = (await E.db.doc('sec_in/' + r.id).get()).data(); assert.doesNotMatch(JSON.stringify(inn) + JSON.stringify(await E.card()), /4580 4580/); assert.match(r.m.text, /לא שולחים מספר כרטיס/);
   r = await E.say('בלה', { intent: 'other' }); assert.match(r.m.text, /נציג/); let c = await E.card(); assert.equal(c.need, 'miss'); assert.equal(c.man, true);
-  const n = E.sent.length; r = await E.say('עוד משהו', null); assert.equal(r.r, null); assert.equal(E.sent.length, n); // עובד ממשיך – המזכירה שותקת
+  const n = E.sent.length; r = await E.say('עוד משהו', null); assert.equal(r.r, null); assert.equal(E.sent.length, n + 1); assert.match(r.m.text, /הועברה לנציג אנושי/); await E.say('ועוד', null); assert.equal(E.sent.length, n + 1); // אישור אחד בלבד, ואז שקט
 }));
 test('שבת וחג – לא עונים; שולח שאינו ברשימת הניסיון – הזרימה הרגילה', () => world({ who: 'test', nums: [WA1] }, async (E) => {
   E.now = Date.parse('2027-01-02T09:00:00Z'); assert.equal((await E.say('היי', null)).g, 'hold');
@@ -262,6 +262,29 @@ test('בדיקה 2: "נציג" ונפילה לפני השליחה – התשוב
     const r = await again(E, 'm2abcdefgh'); assert.equal(r.wo, 'resent'); assert.equal(E.sent.length, n + 1); assert.match(E.sent.at(-1).text, /נציג/); assert.equal(P.length, 1); assert.equal((await E.card()).owe, undefined);
   } finally { D.pushTo = p0; }
 }));
+test('מעבר לנציג: אישור אחד עם "המשך עם העוזרת", וחזרה מאותו מקום', () => world({}, async (E) => {
+  await E.say('צלחת', P1(2)); await E.say('נציג'); let n = E.sent.length;
+  let r = await E.say('יש מישהו?'); assert.equal(r.r, null); assert.equal(E.sent.length, n + 1); assert.deepEqual(r.m.wi.btn.map((b) => b.t), ['המשך עם העוזרת']);
+  assert.equal((await E.db.doc('sec_in/' + r.id).get()).get('autoAt'), undefined); assert.equal((await E.card()).need, 'agent');
+  await E.say('הלו'); assert.equal(E.sent.length, n + 1); const old = E.sent[n].wi.btn[0].id;
+  r = await E.tap('המשך עם העוזרת'); let c = await E.card(); assert.match(r.m.text, /ממשיכים מאותו מקום/); assert.match(r.m.text, /צלחת/); assert.equal(c.man, false); assert.equal(c.need, ''); assert.equal(c.cart.items.length, 1);
+  r = await E.say({ btn: old, t: 'x' }); assert.match(r.m.text, /ממשיכים מאותו מקום/); // לחיצה שנייה לא מזיקה
+  n = E.sent.length; await E.say('נציג'); await E.say('הלו'); assert.equal(E.sent.length, n + 2); // מעבר חדש – אישור חדש
+  r = await E.say('להמשיך עם העוזרת'); assert.match(r.m.text, /ממשיכים/); assert.equal((await E.card()).man, false);
+}));
+test('מעבר לנציג: עובד ענה או לקח את השיחה – המזכירה שקטה, גם בלחיצה על כפתור ישן ובמקביל', () => world({}, async (E) => {
+  const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'המשך עם העוזרת' };
+  for (const by of [() => C.human(E.db, WA1, 'u9'), () => C.answered(E.db, WA1, 'שלום, כאן דוד'), () => staff(E, (call) => call({ op: 'take', wa: WA1 }))]) {
+    await staff(E, (call) => call({ op: 'back', wa: WA1 })).catch(() => {}); await E.say('נציג'); await by(); const n = E.sent.length;
+    await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n); assert.equal((await E.card()).man, true);
+  }
+  await staff(E, (call) => call({ op: 'back', wa: WA1 })); await E.say('צלחת', P1(1)); await E.say('נציג'); // עובד עונה בין הלחיצה לשמירה
+  const n = E.sent.length, g = E.db.runTransaction.bind(E.db); let k = 0;
+  E.db.runTransaction = async (f) => { if (++k === 2) await g(async (tx) => { const ref = E.db.doc('sec_wo/' + WA1); await tx.get(ref); tx.update(ref, { man: true, manBy: 'u9', need: '' }); }); return g(f); };
+  try { await E.say(bot); } finally { E.db.runTransaction = g; }
+  assert.equal(E.sent.length, n); const c = await E.card(); assert.equal(c.man, true); assert.equal(c.manBy, 'u9');
+}));
+test('מעבר לנציג: במצב "מציעה" לא נשלח אישור לבד', () => world({ mode: 'draft' }, async (E) => { await E.say('נציג'); await E.say('הלו'); assert.equal(E.sent.length, 0); }));
 test('בדיקה 2: עובד עונה בזמן עיבוד הודעה ראשונה – המזכירה שותקת; "החזר" מנקה הודעות ישנות מהתור', () => world({}, async (E) => {
   await E.say('צלחת', null, { ai: async () => { await F('secretary-wa-ord')._core.human(E.db, WA1, 'u9'); return { calls: [{ name: 'orderTurn', args: P1(1) }], usage: {} }; } });
   assert.equal(E.sent.length, 0); assert.equal((await E.card()).man, true);
