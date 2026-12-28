@@ -667,7 +667,7 @@ async function doSec(db, id, x, o) {
   const parts = [], kinds = [];
   if (cfg.open.on && !snd.openAt) { parts.push(cfg.open.text); kinds.push('open'); }
   const oh = W.outsideHours(now, cfg.ackH, K.bizDay, K.dayOf);
-  if (cfg.ack.on && oh.ok && !(snd.ackAt > now - 12 * 3600e3) && !(mra && mra.sent)) { parts.push(cfg.ack.text); kinds.push('ack'); }
+  if (cfg.ack.on && !x.wAck && oh.ok && !(snd.ackAt > now - 12 * 3600e3) && !(mra && mra.sent)) { parts.push(cfg.ack.text); kinds.push('ack'); }
   let auto = null;
   if (parts.length) {
     auto = await sendAuto(db, { pnid: x.pnid, in: id }, x.from, parts.join('\n\n'), kinds.join('+'), o);

@@ -284,6 +284,24 @@ test('מעבר לנציג: עובד ענה או לקח את השיחה – המ�
   try { await E.say(bot); } finally { E.db.runTransaction = g; }
   assert.equal(E.sent.length, n); const c = await E.card(); assert.equal(c.man, true); assert.equal(c.manBy, 'u9');
 }));
+test('מעבר לנציג: עובד עונה בזמן שהודעת המעבר נשלחת, או מהטלפון – המזכירה שקטה', () => world({}, async (E) => {
+  const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'x' }; await E.say('צלחת', P1(2));
+  const quiet = async (k) => { const n = E.sent.length; await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n, k); const c = await E.card(); assert.equal(c.man, true, k); assert.notEqual(c.need, 'agent', k); await staff(E, (call) => call({ op: 'back', wa: WA1 })); };
+  await E.say('נציג', null, { send: async (t, p, to, pl) => { E.sent.push(pl); await C.human(E.db, WA1, 'u9'); return { wamid: 'z' }; } }); assert.equal((await E.card()).manBy, 'u9'); await quiet('בשליחה');
+  const g = E.db.runTransaction.bind(E.db); let k = 0; E.db.runTransaction = async (f) => { const r = await g(f); if (++k === 1) await C.human(E.db, WA1, 'u9'); return r; };
+  try { await E.say('נציג'); } finally { E.db.runTransaction = g; } await quiet('לפני השמירה');
+  await E.say('נציג'); await C.phoned(E.db, WA1); await quiet('טלפון');
+}));
+test('מעבר לנציג: הזמנה מיד אחרי "המשך עם העוזרת" נכנסת; כשל בשליחת האישור – ננסה שוב; שאלה פתוחה לא נעלמת; תמונה וביטול – אישור', () => world({}, async (E) => {
+  const bot = { btn: 'wo:none:0:bot', t: 'x' }, W8 = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const typed of [false, true]) {
+    await E.say('צלחת', P1(1)); await E.say('נציג'); const p = E.say(typed ? 'המשך עם העוזרת' : bot, add(['מפית כחולה', 2]), { waitMs: typed ? 150 : 0 }); await W8(typed ? 40 : 0);
+    await E.say('2 מפיות', add(['מפית כחולה', 2])); await p; const c = await E.card(); assert.equal(c.man, false); assert.ok(c.cart.items.some((l) => l.pid === 'p5'), 'typed=' + typed); await staff(E, (call) => call({ op: 'close', wa: WA1, id: c.cart.id }));
+  }
+  await E.say('נציג'); let n = E.sent.length; await E.say('הלו', null, { send: async () => { throw new Error('net'); } }); await E.say('הלו'); await E.say('הלו'); assert.equal(E.sent.length, n + 1); await E.say(bot);
+  await E.say('צלחת', P1(1)); await E.db.doc('sec_wo/' + WA1).update({ ql: { t: 'יש חניה?', at: E.now } }); await E.say('נציג'); n = E.sent.length; await E.say({ img: 1 }); assert.equal(E.sent.length, n + 1); await E.say(bot); assert.equal((await E.card()).need, 'q');
+  await E.db.doc('sec_wo/' + WA1).update({ man: true, manBy: '', need: 'cancel', needAt: 5 }); n = E.sent.length; await E.say('הלו'); await E.say('הלו'); assert.equal(E.sent.length, n + 1); assert.equal(E.sent[n].wi, undefined); await E.say(bot); assert.equal((await E.card()).need, 'cancel');
+}));
 test('מעבר לנציג: במצב "מציעה" לא נשלח אישור לבד', () => world({ mode: 'draft' }, async (E) => { await E.say('נציג'); await E.say('הלו'); assert.equal(E.sent.length, 0); }));
 test('בדיקה 2: עובד עונה בזמן עיבוד הודעה ראשונה – המזכירה שותקת; "החזר" מנקה הודעות ישנות מהתור', () => world({}, async (E) => {
   await E.say('צלחת', null, { ai: async () => { await F('secretary-wa-ord')._core.human(E.db, WA1, 'u9'); return { calls: [{ name: 'orderTurn', args: P1(1) }], usage: {} }; } });
