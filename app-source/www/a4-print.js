@@ -161,10 +161,29 @@ ACT.a4Kick=async el=>{if(Date.now()-KT<15000)return toast('כבר נשלח למ�
 function view(x){const c=String(x.code||'');if(x.st==='done')return['#2fae5b','הודפס בהצלחה',''];if(x.st==='err')return['#e0483e',c==='canceled'?'ההדפסה בוטלה':'ההדפסה נכשלה',c==='canceled'?'':x.msg||''];
  if(x.st==='taken'&&TT[c])return['#e6a21a',TT[c],x.msg&&x.msg!==TT[c]?x.msg:HOW[c]];return['var(--acc)',x.st==='up'?'שולח למדפסת…':x.st==='new'?'ממתין למחשב של המדפסת':'מדפיס…',x.st==='taken'?x.msg||'':'']}
 let ARM='';
-function bn(){const L=mine().sort((a,b)=>b.t-a.t),x=L.find(y=>!fin(y.st))||L[0],B=E()&&E().box;if(!B)return;if(!x||!inBiz()){B('a4Bn','');return}
- const [c,t,d]=view(x),n=L.length-1;
- B('a4Bn',`<div style="border-inline-start:6px solid ${c};padding-inline-start:12px"><div class="note" style="overflow-wrap:anywhere">הדפסה · <bdi>${esc(x.nm||'')}</bdi></div><div style="font-size:1.2rem;font-weight:800;color:${c}">${esc(t)}</div>${d?`<div>${esc(d)}</div>`:''}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${x.st==='taken'?kickB(String(x.code||''),'a4Kick'):''}${fin(x.st)?`<button class="btn grow" data-a="a4Ack" data-v="${esc(x.id)}">אישור</button>`:`<button class="btn r grow" data-a="a4Cx" data-v="${esc(x.id)}">${ARM===x.id?'לחצו שוב לביטול':'ביטול הדפסה'}</button>`}${OTH.has(x.id)&&x.st!=='done'&&x.st!=='taken'?`<button class="btn g" data-a="a4Oth" data-v="${esc(x.id)}">הדפסה דרך המכשיר הזה</button>`:''}${n>0?`<span class="note" style="align-self:center">ועוד ${n}</span>`:''}</div></div>`,
-  'top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:min(520px,94vw);')}
+/* 28.12.2026 (בקשת בעל העסק): מזעור וגרירה של חלון ההדפסה. MIN – ממוזער לכפתור קטן, עד שאין עוד הדפסות ברשימה.
+   POS – המקום במסך כחלק (0–1) מהשטח הפנוי, נשמר במכשיר: כך החלון תמיד כולו בתוך המסך, גם בסיבוב וגם כשהגודל משתנה. null – המקום הרגיל */
+let MIN=0,DR=null;const PK='lp-a4-pos',c01=v=>Math.max(0,Math.min(1,v));
+let POS=(()=>{try{const p=JSON.parse(localStorage.getItem(PK));return p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:c01(p.x),y:c01(p.y)}:null}catch(e){return null}})();
+const sT='env(safe-area-inset-top,0px)',sB='env(safe-area-inset-bottom,0px)';
+const posCss=p=>`left:calc(8px + ${p.x}*(100% - 16px));top:calc(${sT} + 8px + ${p.y}*(100% - 16px - ${sT} - ${sB}));bottom:auto;transform:translate(${-p.x*100}%,${-p.y*100}%);`;
+function drag(e){if(!e||e._dr)return;e._dr=1;let sup=0;
+ e.addEventListener('pointerdown',v=>{sup=0;if(DR||v.button||!v.target.closest('[data-dr]'))return;const r=e.getBoundingClientRect(),c=getComputedStyle(e),t=parseFloat(c.scrollMarginTop)||0,b=parseFloat(c.scrollMarginBottom)||0;
+  DR={id:v.pointerId,x:v.clientX,y:v.clientY,l:r.left-8,t:r.top-8-t,w:innerWidth-16-r.width,h:innerHeight-16-t-b-r.height,on:0}});
+ // מאזינים ל-window: גם אם האצבע יוצאת מהחלון לפני שהגרירה התחילה
+ const mv=v=>{const d=DR;if(!d||v.pointerId!==d.id)return;const dx=v.clientX-d.x,dy=v.clientY-d.y;if(!d.on){if(Math.hypot(dx,dy)<8)return;d.on=1;try{e.setPointerCapture(d.id)}catch(x){}}
+  POS={x:d.w>1?c01((d.l+dx)/d.w):.5,y:d.h>1?c01((d.t+dy)/d.h):0};e.style.cssText+=posCss(POS)};
+ const up=v=>{const d=DR;if(!d||v.pointerId!==d.id)return;DR=null;if(d.on){sup=1;setTimeout(()=>{sup=0},300);try{localStorage.setItem(PK,JSON.stringify(POS))}catch(x){}}setTimeout(bn,0)};
+ const off=v=>{if(!e.isConnected){for(const [k,f] of L)removeEventListener(k,f);return true}return false},L=[['pointermove',v=>off(v)||mv(v)],['pointerup',v=>off(v)||up(v)],['pointercancel',v=>off(v)||up(v)]];for(const [k,f] of L)addEventListener(k,f);
+ e.addEventListener('click',v=>{if(sup){sup=0;v.preventDefault();v.stopPropagation()}},true)} // סוף גרירה אינו לחיצה
+ACT.a4Min=()=>{MIN=1;bn()};ACT.a4Max=()=>{MIN=0;bn()};
+function bn(){if(DR){if(document.getElementById('a4Bn'))return;DR=null} // באמצע גרירה לא מציירים מחדש; מציירים כשמרימים את האצבע
+ const L=mine().sort((a,b)=>b.t-a.t),x=L.find(y=>!fin(y.st))||L[0],B=E()&&E().box;if(!B)return;if(!x||!inBiz()){MIN=0;B('a4Bn','');return}
+ const [c,t,d]=view(x),n=L.length-1,sm=`scroll-margin:${sT} 0 ${sB};`;
+ if(MIN){drag(B('a4Bn',`<button class="btn g" data-dr data-a="a4Max" aria-label="${esc(t)} – הגדלת חלון ההדפסה" style="touch-action:none;user-select:none;-webkit-user-select:none;min-height:44px;margin:0;padding:0 14px;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;border-color:${c};color:${c}">🖨 ${esc(t)}${n>0?` (+${n})`:''}</button>`,
+  `top:auto;bottom:calc(${sB} + 84px);width:max-content;max-width:80vw;padding:3px;border-radius:999px;box-shadow:0 4px 14px #0006;`+sm+(POS?posCss(POS):'')));return}
+ drag(B('a4Bn',`<div style="border-inline-start:6px solid ${c};padding-inline-start:12px"><div data-dr style="touch-action:none;user-select:none;-webkit-user-select:none;cursor:move"><div style="display:flex;gap:8px;align-items:center"><span aria-hidden="true" title="גוררים כדי להזיז" style="opacity:.55;font-size:1.3rem;line-height:1">⠿</span><div class="note" style="flex:1;min-width:0;margin:0;overflow-wrap:anywhere">הדפסה · <bdi>${esc(x.nm||'')}</bdi></div><button class="btn g" data-a="a4Min" aria-label="מזעור חלון ההדפסה" style="flex:none;width:auto;min-height:44px;margin:0;padding:0 14px">מזעור</button></div><div style="font-size:1.2rem;font-weight:800;color:${c}">${esc(t)}</div>${d?`<div>${esc(d)}</div>`:''}</div><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${x.st==='taken'?kickB(String(x.code||''),'a4Kick'):''}${fin(x.st)?`<button class="btn grow" data-a="a4Ack" data-v="${esc(x.id)}">אישור</button>`:`<button class="btn r grow" data-a="a4Cx" data-v="${esc(x.id)}">${ARM===x.id?'לחצו שוב לביטול':'ביטול הדפסה'}</button>`}${OTH.has(x.id)&&x.st!=='done'&&x.st!=='taken'?`<button class="btn g" data-a="a4Oth" data-v="${esc(x.id)}">הדפסה דרך המכשיר הזה</button>`:''}${n>0?`<span class="note" style="align-self:center">ועוד ${n}</span>`:''}</div></div>`,
+  'top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:min(520px,94vw);'+sm+(POS?posCss(POS):'')))}
 const drop=id=>{OTH.delete(id);mineW(mine().filter(y=>y.id!==id));bn()};
 ACT.a4Ack=async el=>{const id=el.dataset.v,x=mine().find(y=>y.id===id);drop(id);try{if(x&&x.up1)await patch(id,{st:'err',msg:'השליחה נקטעה'});await fsx('/a4q/'+id,{method:'DELETE'})}catch(e){}};
 async function cancel(id){const x=mine().find(y=>y.id===id);if(!x||fin(x.st))return;mineUp(id,{st:'err',code:'canceled',msg:''});try{await patch(id,{st:'err',code:'canceled',msg:'ההדפסה בוטלה',ts:Date.now()});if(x.st!=='taken')stDel(id)}catch(e){mineUp(id,{st:x.st==='up'?'err':x.st,code:x.code||''});toast(e&&e.offline?'אין חיבור לאינטרנט – הביטול לא נשלח':'לא בוטל – ייתכן שהדף כבר הודפס')}}
