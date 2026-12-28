@@ -954,9 +954,9 @@ FRM.addsave=(form,ev)=>{const f=fd(form),go=ev.submitter&&ev.submitter.value;con
  if(r.errs){toast(r.errs[0]);return}
  /* 12.11: בעריכה – מזהירים רק אם השתנה שדה שקובע כפילות (סכום/תאריך/חודש/ספק/קטגוריה/חשבונית/קופה) */const t0=A.edit?S.tx.find(t=>t.id===A.edit):null,dk=t=>{const o=dupT(t);return JSON.stringify([o.cat,o.sub,o.amt,o.date,o.plan,o.inv||'',o.reg])};
  if(c.kind==='exp'&&!form.dataset.dupok&&!(t0&&dk(t0)===dk(r.t))){const dd=dupOf(dupT(r.t)),mm=dupMsg(dd);if(mm.length){askDup('נראה שההוצאה כבר קיימת: '+mm.join('; ')+'.',()=>{form.dataset.dupok='1';FRM.addsave(form,ev)},t0?()=>{sheetClose();rerender()}:dupDropForm,undefined,t0?'בטל את השינוי':'');return}}
- if(!A.edit&&!form.dataset.awok&&(c.beh==='sup'||c.beh==='fixed')&&r.t.kind==='inv'&&!r.t.dn&&!(r.t.pays||[]).length&&r.t.sub&&awFor(r.t.sub).length)return awOffer(r.t,c.beh==='sup'?A.fid:null,()=>{form.dataset.awok='1';FRM.addsave(form,ev)},()=>{const U=A&&A.us&&US;sheetClose();if(U)usSaved(U)});
+ if(!A.edit&&!form.dataset.awok&&(c.beh==='sup'||c.beh==='fixed')&&r.t.kind==='inv'&&!r.t.dn&&!(r.t.pays||[]).length&&r.t.sub&&awFor(r.t.sub).length)return awOffer(r.t,A.fid||null,()=>{form.dataset.awok='1';FRM.addsave(form,ev)},()=>{const U=A&&A.us&&US;sheetClose();if(U)usSaved(U)});
  /* 12.11: סריקה מאוחדת – בחשבונית כתוב ששולמה באשראי (A.ccp). אחרי כפילות ו-awOffer; לא כש"שולם עכשיו" */if(!A.edit&&!f.paynow&&A.ccp&&A.ccp.ccp){if(!form.dataset.cp&&ccpNeed(r.t,A.ccp))return ccpAsk(r.t,A.ccp,x=>{form.dataset.cp=JSON.stringify(x);FRM.addsave(form,ev)},()=>{form.dataset.cp='0';FRM.addsave(form,ev)});if(form.dataset.cp&&form.dataset.cp!=='0'&&ccpNeed(r.t,A.ccp))ccpApply(r.t,JSON.parse(form.dataset.cp))}
- if(!A.edit&&A.fid&&c.beh==='sup')r.t.file=A.fid;if(!A.edit&&A.codu&&f.co&&!r.t.file){const fid='f'+uid(),du=A.codu;r.t.file=fid;fput(fid,du).catch(()=>toast('שמירת צילום הפתק נכשלה'));A.codu=null}
+ /* 28.12.2026 (בעל העסק): מסמך סרוק נשאר מצורף בכל קטגוריה, לא רק בספק. אם צולם גם פתק קופה – הוא נשמר לידו (rcf) */if(!A.edit&&A.fid)r.t.file=A.fid;if(!A.edit&&A.codu&&f.co){const fid='f'+uid(),du=A.codu;if(r.t.file){r.t.rcf=fid;r.t.cof=fid/* הכפתור "פתק" בהוצאות מקופה (zsCoFile) */}else r.t.file=fid;fput(fid,du).catch(()=>toast('שמירת צילום הפתק נכשלה'));A.codu=null}
  if(!A.edit&&r.ccl)r.ccl.cc=r.t.id;
  if(!A.edit)S.tx.push(r.t);else{const i=S.tx.findIndex(t=>t.id===A.edit);S.tx[i]=r.t}
  save();const subn=A.sub?subById(A.sub).name:r.t.desc;toast('נשמר: '+ils(r.t.amt)+' · '+(subn||c.name));
@@ -4314,10 +4314,13 @@ const fileActs=t=>t.file?`<span class="fa"><button class="ib" data-a="fileView" 
 /* ---- ייצוא מרוכז ---- */
 const ymdL=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
 const entDay=t=>t.ts?ymdL(new Date(t.ts)):t.date;
-let INVX={basis:'inv',mode:'range',from:'',to:'',fmt:'zip',per:10},IPREP=null;
-const invxList=()=>{const a=INVX.from,b=INVX.mode==='day'?INVX.from:INVX.to;if(!a||!b)return[];
+let INVX={basis:'inv',mode:'range',from:'',to:'',fmt:'zip',per:10,sal:0},IPREP=null;
+/* 28.12.2026 (בעל העסק): צילומי משכורות (עובדים, משכורת בעלים) לא נכללים בייצוא, אלא אם מסמנים. הסימון מתאפס בכל פתיחה של החלון */
+const invxSal=t=>t.cat==='e_own'||(cat(t.cat)||{}).beh==='emp';
+const invxAll=()=>{const a=INVX.from,b=INVX.mode==='day'?INVX.from:INVX.to;if(!a||!b)return[];
  return S.tx.filter(t=>{if(!t.file)return false;const d=INVX.basis==='ent'?entDay(t):t.date;return d>=a&&d<=b}).sort((x,y)=>(x.date||'').localeCompare(y.date||''))};
-function invxDraw(){const L=invxList(),X=INVX,noTs=X.basis==='ent'&&S.tx.some(t=>t.file&&!t.ts);
+const invxList=()=>invxAll().filter(t=>INVX.sal||!invxSal(t));
+function invxDraw(){const L=invxList(),X=INVX,sl=invxAll().filter(invxSal).length,noTs=X.basis==='ent'&&S.tx.some(t=>t.file&&!t.ts);
  const ch=(k,v,l)=>`<button type="button" class="chip ${X[k]==v?'on':''}" data-a="invxSet" data-k="${k}" data-v="${v}" aria-pressed="${X[k]==v}">${l}</button>`;
  const dt=(k,l)=>`<label class="f"><span>${l}</span><input type="date" value="${X[k]}" data-c="invxD" data-k="${k}"><div class="hd">${X[k]?heb(X[k]):''}</div></label>`;
  const html=`<h3>ייצוא חשבוניות</h3>
@@ -4325,11 +4328,13 @@ function invxDraw(){const L=invxList(),X=INVX,noTs=X.basis==='ent'&&S.tx.some(t=
  <div class="chips" style="margin-bottom:10px">${ch('mode','day','יום מסוים')}${ch('mode','range','מתאריך עד תאריך')}</div>
  ${dt('from',X.mode==='day'?'תאריך':'מתאריך')}${X.mode==='range'?dt('to','עד תאריך'):''}
  <div class="card" style="margin:8px 0"><b>${L.length} חשבוניות סרוקות</b>${noTs?'<p class="note">חשבוניות שנכנסו לפני העדכון הזה אין להן תאריך הכנסה, ולכן נבחרות לפי תאריך החשבונית.</p>':''}</div>
+ ${sl?`<label class="f" style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-c="invxSal"${X.sal?' checked':''} style="width:22px;height:22px"><span>לכלול גם צילומי משכורות (${sl})</span></label>`:''}
  <p class="note" style="margin:6px 0">שיתוף כ:</p><div class="chips" style="margin-bottom:6px">${ch('fmt','zip','קובץ ZIP אחד')}${ch('fmt','sep','קבצים נפרדים')}</div>
  ${X.fmt==='sep'?`<p class="note" style="margin:6px 0">כמה קבצים בכל שיתוף:</p><div class="chips" style="margin-bottom:6px">${[5,10,20,50].map(n=>ch('per',n,String(n))).join('')}</div><p class="note">אפליקציות כמו וואטסאפ מגבילות כמות קבצים בהודעה, לכן השיתוף מתחלק לחלקים.</p>`:''}
  <div class="row" style="margin-top:10px"><button class="btn grow" data-a="invxGo" data-m="share" ${L.length?'':'disabled'}>שיתוף</button><button class="btn g grow" data-a="invxGo" data-m="print" ${L.length?'':'disabled'}>הדפסה</button><button class="btn g grow" data-a="invxGo" data-m="dl" ${L.length?'':'disabled'}>הורדה (ZIP)</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">סגור</button>`;
  dlg(html)}
-ACT.invExp=()=>{if(!INVX.from){const t=today();INVX.from=t;INVX.to=t}IPREP=null;invxDraw()};
+ACT.invExp=()=>{if(!INVX.from){const t=today();INVX.from=t;INVX.to=t}INVX.sal=0;IPREP=null;invxDraw()};
+CHG.invxSal=el=>{INVX.sal=el.checked?1:0;IPREP=null;invxDraw()};
 ACT.invxSet=el=>{let v=el.dataset.v;if(el.dataset.k==='per')v=+v;INVX[el.dataset.k]=v;IPREP=null;invxDraw()};
 CHG.invxD=el=>{INVX[el.dataset.k]=el.value;if(INVX.mode==='range'&&INVX.from&&INVX.to&&INVX.to<INVX.from){const x=INVX.from;INVX.from=INVX.to;INVX.to=x}if(INVX.mode==='day')INVX.to=INVX.from;IPREP=null;invxDraw()};
 const invxName=()=>{const b=INVX.mode==='day'?INVX.from:INVX.from+'_עד_'+INVX.to;return 'חשבוניות_'+b};
@@ -5807,7 +5812,7 @@ function zsDetH(z,D,o){const sub=t=>`<h4 style="margin:12px 0 4px">${t}</h4>`,nt
  ${sub('הפרשים שאישרת')}${o.A.filter(a=>!a.w).length?o.A.filter(a=>!a.w).map(a=>`<div class="note" style="margin:3px 0;overflow-wrap:anywhere">✓ <b>${esc(a.k)}:</b> ${esc(a.t)}<br><small>${esc(a.by||'—')}${a.at?' · '+esc(zsAt(a.at)):''}</small></div>`).join(''):'<p class="note" style="margin:0">אין.</p>'}
  ${o.A.some(a=>a.w)?`<p class="note" style="margin:6px 0 0">${o.A.filter(a=>a.w).map(a=>'אושר על ידי העובד ('+esc(a.by||'—')+'): '+esc(a.k)+' – '+esc(a.t)).join('<br>')}</p>`:''}</div>`}
 /* צילום הפתק של הוצאה מקופה – רק מהמכשיר של המנהל (ההוצאה שהתקבלה או שלו) */
-function zsCoFile(x){let fid='';if(x.id[0]==='m'){const t=S.tx.find(t=>'m'+t.id===x.id);fid=t&&t.file;if(!t&&/^mcp/.test(x.id))fid=(coPay(String(x.src||x.id))||{}).file}else{const i=(S.inbox||[]).find(i=>i.id===x.src);if(i)fid=i.file;else{const t=S.tx.find(t=>t.src===x.src&&t.t==='exp');fid=t?(t.cof||t.file):(coPay(x.src)||{}).file}}return fid||''}
+function zsCoFile(x){let fid='';if(x.id[0]==='m'){const t=S.tx.find(t=>'m'+t.id===x.id);fid=t&&(t.cof||t.file);if(!t&&/^mcp/.test(x.id))fid=(coPay(String(x.src||x.id))||{}).file}else{const i=(S.inbox||[]).find(i=>i.id===x.src);if(i)fid=i.file;else{const t=S.tx.find(t=>t.src===x.src&&t.t==='exp');fid=t?(t.cof||t.file):(coPay(x.src)||{}).file}}return fid||''}
 /* בדיקה 4 (17.11): תמיד שתי הקופות יחד – סכום פתקי ההוצאה מקופה של סגירות החודש (בלי שנדחו) מול ההפקדות בפועל ששויכו אליהם.
  d: מינוס = הופקד פחות מהפתקים. w = פתקים שממתינים להפקדה. הפקדה שכוללת פתקים מחודש אחר נספרת במלואה */
 function zsDep4(D){const P={};let e=0,w=0;((D&&D.L)||[]).filter(z=>z.st!=='rej').forEach(z=>{const o=zsOf(z,D);e+=o.coS;w+=sum(o.wait,x=>x.a);o.P.forEach(p=>{if(!p.miss&&p.st!=='rej')P[p.id]=p})});
@@ -6405,8 +6410,8 @@ document.addEventListener('input',usUnmark);document.addEventListener('change',u
 function usDone(){if(!US)return;const U=US;usPane(0);U.pg=[];U.fid='';U.type='';U.unsure=[];U.view='';U.step='done';usSheet('נשמר',`<div class="card" style="border-color:var(--inc)"><b>✓ המסמך נשמר</b><div class="note">הוכנס על ידי: ${esc(usWho()||'לא ידוע')}</div></div><button class="btn w" style="margin-bottom:10px" data-a="usAgain">${sci('cam')}סרוק עוד</button><button class="btn g w" data-a="usExit">חזרה</button>`)}
 ACT.usAgain=()=>{usOpen()};
 ACT.usExit=()=>{if(!US)return;if(US.step==='form'){ask('לסגור את מסך הסריקה? מה שלא נשמר יימחק.',()=>{usReset();rerender()},'סגור');return}usReset();rerender()};
-{const o=FRM.addsave;FRM.addsave=(form,ev)=>{const U=US,n=S.tx.length,us=!!(U&&A&&A.us);const r=o(form,ev);if(us&&US===U&&S.tx.length>n){if(!A)usDone();else if(!A.us)usMore(U)}return r}}
-/* 28.12.2026 (בעל העסק): גם "לחבר לתשלום שממתין" וגם "שמור והוסף עוד" מסיימים את המסמך הסרוק – הוא יורד מ"מסמכים שהתקבלו". אם הקובץ לא צורף לשום רשומה (קטגוריה בלי קובץ) – הוא נשאר ברשימה */
+{const o=FRM.addsave;FRM.addsave=(form,ev)=>{const U=US,n=S.tx.length,us=!!(U&&A&&A.us);const r=o(form,ev);if(us&&US===U&&S.tx.length>n){if(!A)usSaved(U);else if(!A.us)usMore(U)}return r}}
+/* 28.12.2026 (בעל העסק): גם "לחבר לתשלום שממתין" וגם "שמור והוסף עוד" מסיימים את המסמך הסרוק – הוא יורד מ"מסמכים שהתקבלו". אם הקובץ לא צורף לשום רשומה (למשל שמירת הקובץ נכשלה) – הוא נשאר ברשימה */
 function usSaved(U){if(US!==U)return;if(U.si&&!(U.fid&&siUsed(U.fid))){const x=(SI.L||[]).find(y=>y.id===U.si);if(x&&x.st==='us'){x.st=x.pre==='ok'?'ok':'q';siSave()}U.si='';toast('הצילום נשאר ב"מסמכים שהתקבלו"')}usDone()}
 /* "שמור והוסף עוד": הטופס הריק של אותו ספק נשאר פתוח, בלי הצילום. אם מחכים עוד מסמכים בסריקה – ממשיכים אליהם */
 function usMore(U){const k=A,nx=SIUQ.length;usSaved(U);if(US!==U||U.step!=='done'||nx){rerender();return}U.sh=0;usReset();A=k;sheetDraw();rerender()}

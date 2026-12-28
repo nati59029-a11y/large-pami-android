@@ -305,6 +305,11 @@ async function work(bizId, id, opts) {
   if (!biz || biz.status !== 'active' || !biz.features || biz.features.secretary !== true) return { skip: 'biz' };
   return T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, () => workIn(id, opts || {}));
 }
+async function remWork(bizId, wa, o) { // תזכורת להזמנה שלא אושרה (secretary-wa-ord.js remind)
+  const biz = await T.loadBiz(bizId);
+  if (!biz || biz.status !== 'active' || !biz.features || biz.features.secretary !== true) return { skip: 'biz' };
+  return T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, async () => { const db = T.tdb(); return require('./secretary-wa-ord')._core.remind(db, wa, Object.assign({ token: o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)) }, o)); });
+}
 async function workIn(id, o) {
   const db = T.tdb();
   const now = o.now || Date.now();
@@ -1220,6 +1225,7 @@ async function requeue(db, bizId, now) {
       if (go) { await getFirestore().doc('sec_waq/' + bizId + '__' + d.id + '__h').create({ biz: bizId, id: d.id, t: now }).catch(() => {}); out.requeued++; }
     }
   }
+  try { out.rem = await require('./secretary-wa-ord')._core.remTick(db, bizId, now); } catch (e) { logger.warn('secretary-wa: order reminders failed', { name: e && e.name, code: e && e.code }); } // 28.12.2026: הזמנה שהלקוח לא אישר
   const s = await db.collection('sec_in').where('st', 'in', ['new', 'work', 'err']).limit(100).get();
   for (const d of s.docs) {
     const r = await db.runTransaction(async (tx) => {
@@ -1257,6 +1263,7 @@ exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_R
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   if (d && d.warm === true) { try { await T.loadBiz(T.BIZ0); for (const m of ['./secretary-wa-ord', './orders', './secretary-google', './secretary']) require(m); } finally { await s.ref.delete().catch(() => {}); } return; }
+  if (d && typeof d.biz === 'string' && /^\d{8,15}$/.test(String(d.rem || ''))) { try { await remWork(d.biz, d.rem, {}); } finally { await s.ref.delete().catch(() => {}); } return; }
   if (!d || typeof d.biz !== 'string' || typeof d.id !== 'string' || !ID_RE.test(d.id)) return;
   // שלב 7: אותו תור משמש גם לזיהוי חשבוניות שהתקבלו (inv:true) – secretary-inv.js
   try { if (d.inv === true) await require('./secretary-inv')._core.work(d.biz, d.id, {}); else await work(d.biz, d.id, {}); } finally { await s.ref.delete().catch(() => {}); }

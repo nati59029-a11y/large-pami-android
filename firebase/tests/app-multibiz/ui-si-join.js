@@ -98,6 +98,41 @@ const INV = (num, total, page) => ({ type: 'invoice', docType: 'invoice', typeCo
   // קטגוריה שלא שומרת קובץ: הצילום לא נמחק
   await share(['M1'], [INV('961', 14)]); await one('dM1'); await page.evaluate(() => { US.fid = 'fNone'; usSaved(US); }); await H.settle(page, 300);
   check('20 הקובץ לא צורף לרשומה: הצילום נשאר ברשימה', await list() === 'dM1', await list());
+  await clean();
+  // כל סוגי הקטגוריות: "שמור" ו"שמור והוסף עוד" – הצילום מצורף לרשומה, ורק אז יורד מהרשימה
+  const kinds = await page.evaluate(() => { const out = []; for (const beh of ['free', 'simple', 'fixed', 'emp']) { const c = S.cats.find((x) => x.kind === 'exp' && x.beh === beh && !x.hid && !x.off); if (!c) continue; if (beh !== 'free') S.subs.push({ id: 's_' + beh, cat: c.id, name: 'כרטיס ' + beh }); out.push({ beh, cat: c.id, name: c.name }); } save(); return out; });
+  check('21 יש קטגוריות מכל הסוגים לבדיקה', kinds.length === 4, kinds.map((k) => k.beh));
+  let i = 0; for (const k of kinds) for (const v of ['done', 'more']) {
+    const id = 'N' + (++i); await share([id], [INV('97' + i, 1000 + i)]); await one('d' + id); const n1 = await page.evaluate(() => S.tx.length);
+    // בחירת קטגוריה אחרת דרך הכפתורים של הטופס
+    await page.evaluate((k) => { ACT.pick({ dataset: { k: 'cat', v: k.cat } }); if (k.beh !== 'free') ACT.pick({ dataset: { k: 'sub', v: 's_' + k.beh } }); }, k); await H.settle(page, 300);
+    await page.evaluate(([n, beh]) => { const e = document.querySelector('#sheet form[data-f=addsave]').elements; e.amt.value = n; if (e.desc) e.desc.value = 'בדיקה ' + n; if (e.date) e.date.value = '2026-12-01'; if (e.plan && !e.plan.value) e.plan.value = '2026-12'; if (beh === 'emp') { const m = e.m; if (m && m.length && !m.tagName) m[0].checked = true; else if (m && !m.value) m.value = 'העברה'; } }, [String(1000 + i), k.beh]);
+    await saveV(v); const t = await page.evaluate(async (n1) => { const t = S.tx[S.tx.length - 1]; return { d: S.tx.length - n1, cat: t && t.cat, img: !!(t && t.file && await fget(t.file)) }; }, n1);
+    check('22 ' + k.beh + ' / ' + v + ': רשומה אחת עם הצילום, והכרטיס ירד', t.d === 1 && t.cat === k.cat && t.img && await list() === '', { t, li: await list(), toast: await page.evaluate(() => (document.querySelector('#toast') || {}).textContent) });
+    await page.evaluate(() => { closeDlg(); sheetClose(); }); await clean(); }
+  // הוצאה קבועה: חיבור לתשלום שממתין מצרף גם את הצילום
+  await share(['Q1'], [INV('991', 45)]); await one('dQ1');
+  await page.evaluate(() => { const c = S.subs.find((x) => x.id === 's_fixed').cat; S.tx.push({ id: 'w3', t: 'exp', kind: 'inv', await: 1, cat: c, sub: 's_fixed', amt: 45, date: '2026-12-02', plan: '2026-12', pays: [{ id: 'pw3', a: 45, d: '2026-12-02', m: 'העברה' }] }); save(); ACT.pick({ dataset: { k: 'cat', v: c } }); ACT.pick({ dataset: { k: 'sub', v: 's_fixed' } }); }); await H.settle(page, 300);
+  await page.evaluate(() => { const e = document.querySelector('#sheet form[data-f=addsave]').elements; e.amt.value = '45'; if (!e.plan.value) e.plan.value = '2026-12'; }); await saveV('done');
+  const jb = await page.$('#dlg [data-a=awJoin]'); if (jb) await jb.click(); await H.settle(page, 700);
+  check('23 הוצאה קבועה שחוברה לתשלום שממתין: הצילום מצורף וירד מהרשימה', !!jb && await list() === '' && await page.evaluate(() => { const t = S.tx.find((x) => x.id === 'w3'); return !!t.file && !t.await; }), await list()); await clean();
+  // פתק קופה שצולם בטופס + מסמך סרוק: שניהם נשמרים. ושמירת קובץ שנכשלה: הצילום לא נמחק
+  await share(['R1', 'R2'], [INV('995', 46), INV('996', 47)]); await one('dR1');
+  await page.evaluate(() => { A.codu = 'data:image/jpeg;base64,/9j/AAAA'; const e = document.querySelector('#sheet form[data-f=addsave]').elements; e.co.checked = true; e.co.dispatchEvent(new Event('change', { bubbles: true })); if (e.creg && !e.creg.value) e.creg.value = Object.keys(ZREG)[0]; if (e.cotm) e.cotm.value = '10:00'; if (e.cowhy) e.cowhy.value = 'בדיקה'; }); await saveV('done');
+  check('24 מסמך סרוק + פתק קופה: שני הצילומים נשמרים', await page.evaluate(async () => { const t = S.tx.find((x) => x.inv === '995'); return !!t && !!t.rcf && t.rcf !== t.file && zsCoFile({ id: 'm' + t.id }) === t.rcf && !!(await fget(t.file)) && !!(await fget(t.rcf)); }), await page.evaluate(() => (document.querySelector('#toast') || {}).textContent));
+  await page.evaluate(() => { closeDlg(); if (US) usReset(); sheetClose(); rerender(); }); await one('dR2'); await page.evaluate(() => { A.fid = null; US.fid = ''; }); await saveV('done');
+  check('25 שמירת הקובץ נכשלה: ההוצאה נשמרה והצילום נשאר ברשימה', await list() === 'dR2' && (await last('996')).n === 1, await list());
+  // ייצוא חשבוניות: משכורות (עובדים ומשכורת בעלים) בחוץ כברירת מחדל, ונכנסות רק בסימון
+  await page.evaluate(async () => { closeDlg(); if (US) usReset(); sheetClose(); await fput('fX', 'data:image/jpeg;base64,/9j/AAAA'); const c = (b) => S.cats.find((x) => x.kind === 'exp' && x.beh === b && !x.hid).id; const add = (id, cat, sub) => S.tx.push({ id, t: 'exp', kind: 'inv', cat, sub, amt: 5, date: '2025-01-05', plan: '2025-01', desc: id, pays: [], file: 'fX' }); add('xSup', c('sup'), 'sA'); add('xFree', c('free'), null); add('xEmp', c('emp'), 's_emp'); add('xOwn', 'e_own', null); save(); INVX.from = INVX.to = '2025-01-05'; INVX.mode = 'range'; ACT.invExp(); }); await H.settle(page, 300);
+  const ex = () => page.evaluate(() => ({ L: invxList().map((t) => t.id).sort().join(), txt: document.querySelector('#dlg').innerText, on: (document.querySelector('#dlg [data-c=invxSal]') || {}).checked }));
+  let e = await ex(); if (shots) await page.screenshot({ path: shots + '/invx.png' });
+  check('26 ייצוא: משכורות לא נכללות כברירת מחדל', e.L === 'xFree,xSup' && e.on === false && /2 חשבוניות סרוקות/.test(e.txt) && /צילומי משכורות \(2\)/.test(e.txt), e);
+  await page.click('#dlg [data-c=invxSal]'); await H.settle(page, 200); e = await ex();
+  check('27 סימון: המשכורות נכללות', e.L === 'xEmp,xFree,xOwn,xSup' && e.on === true && /4 חשבוניות סרוקות/.test(e.txt), e);
+  await page.evaluate(() => { closeDlg(); ACT.invExp(); }); await H.settle(page, 200); e = await ex();
+  check('28 פתיחה מחדש: הסימון מתאפס', e.L === 'xFree,xSup' && e.on === false, e.L);
+  await page.evaluate(() => { S.tx = S.tx.filter((t) => t.id !== 'xEmp' && t.id !== 'xOwn'); ACT.invExp(); }); await H.settle(page, 200); e = await ex();
+  check('29 אין משכורות בתקופה: הסימון לא מוצג', e.L === 'xFree,xSup' && e.on === undefined, e.L);
   check('12 אין שגיאות JS', page.__errors.length === 0, page.__errors); await ctx.close();
   await browser.close(); console.log(fail ? 'נכשלו ' + fail : 'כל הבדיקות עברו'); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
