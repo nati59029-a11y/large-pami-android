@@ -261,11 +261,11 @@ function openCart(S) {
 // c.gq = { items, dlv, addr, name, note, qt, last, n }: מה שהלקוח ביקש אחרי ההפסקה, ומחכה לתשובה "להמשיך או חדשה". show לא מציג סיכום לאישור עד שעונים.
 // שאלות בנושא אחר (מחיר, מבצעים, שעות…) נענות כרגיל, בלי קשר להפסקה.
 const GAP = 12 * 36e5;
-const gapMark = (S) => { const c = S.c, at = S.qt || S.now; if (c && c.items.length && !c.gp && !c.gq && c.okVer !== c.ver && at - (c.t || at) > GAP) c.gp = c.t; };
+const gapMark = (S) => { const c = S.c, at = S.qt || S.now; if (c && c.items.length && !c.gp && !c.gq && c.okVer !== c.ver && at - (c.tc || c.t || at) > GAP) c.gp = c.tc || c.t; }; // tc – הפעילות האחרונה של הלקוח או של העוזרת בהזמנה (t, לתוקף 3 הימים, מתעדכן גם בפעולה של עובד)
 const dayGap = (t, now) => { const f = (x) => { const o = TKT.ymdOf(x); return Date.UTC(o.y, o.m, o.d); }; return Math.round((f(now) - f(t)) / 864e5); };
 function gapAsk(S) {
   const c = S.c, g = c.gq, n = dayGap(c.gp || S.now, S.now), cnt = (x) => (x === 1 ? 'פריט אחד' : x + ' פריטים'), pre = S.pre.splice(0);
-  c.ask = { k: 'gap' };
+  c.ask = { k: 'gap' }; delete c.cq; // "כן" עונה מעכשיו על השאלה הזו, ולא על "לבטל?"
   S.reply = Object.assign({ text: lead(S, pre.concat(['יש לכם ' + (c.qt ? 'הצעת מחיר פתוחה' : 'הזמנה פתוחה') + (n < 1 ? ' מהיום' : n === 1 ? ' מאתמול' : ' מלפני ' + n + ' ימים') + ' (' + cnt(c.items.length) + '):\n' + c.items.slice(0, 5).map((l) => '• ' + WO.cut(WO.lineT(l), 80)).join('\n') + (c.items.length > 5 ? '\n• ועוד ' + (c.items.length - 5) : '')
     + '\n\nלהמשיך אותה, או להתחיל הזמנה חדשה?' + (g.items.length ? '\n' + (g.items.length === 1 ? 'המוצר שביקשתם עכשיו יירשם' : 'המוצרים שביקשתם עכשיו (' + g.items.length + ') יירשמו') + ' לפי הבחירה.' : '') + '\nאם מתחילים חדשה, ההזמנה הפתוחה תיסגר בלי להישלח.']).join('\n\n')) },
     WO.btns([[WO.bid(c, 'gapC'), 'המשך ההזמנה'], [WO.bid(c, 'gapN'), 'הזמנה חדשה'], [WO.bid(c, 'agent'), WO.AGENT]]));
@@ -278,16 +278,19 @@ function gapHold(S, x) { // מה שהתבקש נשמר בצד עד לבחירה.
   if (!some && !first && ++g.n >= WO.MISS_MAX) return toAgent(S, 'miss');
   return gapAsk(S);
 }
+function gapFill(S, g) {
+  const c = S.c; c.items = c.items.concat(g.items);
+  if (g.dlv && S.ctx.cfg[g.dlv]) { c.dlv = g.dlv; if (g.dlv === 'pick') c.zone = ''; }
+  if (g.addr) c.addr = g.addr; if (g.note) c.note = g.note; if (g.name && !S.ctx.cust) c.name = g.name; if (g.qt) c.qt = true;
+  c.miss = 0; bump(c);
+}
 async function gapEnd(S, fresh) { // הלקוח בחר: ההזמנה הפתוחה או חדשה. המוצרים שחיכו נכנסים לזו שנבחרה
   const g = (S.c && S.c.gq) || { items: [] };
   if (!fresh && S.c.items.length + g.items.length > WO.LINES_MAX) return toAgent(S, 'big'); // מה שמחכה נשאר שמור בכרטיס
   if (S.c) { delete S.c.gq; delete S.c.gp; delete S.c.cq; }
   if (fresh && !newOrder(S)) return;
   const c = S.c;
-  c.items = c.items.concat(g.items);
-  if (g.dlv && S.ctx.cfg[g.dlv]) { c.dlv = g.dlv; if (g.dlv === 'pick') c.zone = ''; }
-  if (g.addr) c.addr = g.addr; if (g.note) c.note = g.note; if (g.name && !S.ctx.cust) c.name = g.name; if (g.qt) c.qt = true;
-  c.miss = 0; bump(c);
+  gapFill(S, g);
   if (!fresh) S.pre.push(g.items.length ? 'הוספתי להזמנה הפתוחה.' : 'ממשיכים מאותו מקום.');
   if (fresh && g.last && !c.items.length) return again(S);
   if (c.items.length) return show(S);
@@ -304,16 +307,17 @@ function newOrder(S) { // מתחילים הזמנה חדשה. false = ההזמנ
 const heldOf = (r) => ({ items: r.ops.filter((x) => x.op === 'add').map((x) => ({ txt: x.txt, qty: x.qty, unit: x.unit })), dlv: r.dlv, addr: r.addr, name: r.name, note: r.note, last: r.intent === 'last' });
 // "הזמנה חדשה" בתוך הודעה (לפני התשובות לשאלות). true = טופל כאן
 async function freshTurn(S, r, t) {
-  const c = S.c, two = WO.MORE_ORD.test(t) && !WO.NEW_W.test(t);
+  const c = S.c, two = WO.MORE_ORD.test(t);
   if (!r.fresh || !(two || WO.NEW_W.test(t)) || ['cancel', 'agent', 'status'].includes(r.intent) || /^\s*(איך|מה זה|למה)(\s|$)/.test(t) || !c || !(c.items.length || c.gq)) return false;
   const x = Object.assign(heldOf(r), { qt: QT_RE.test(t) }), look = ['price', 'promo', 'browse'].includes(r.intent) && !x.qt;
   if (look) x.items = [];
+  if (c.okVer === c.ver) { newOrder(S); return true; } // כבר אושרה – לנציג
   if (two) { if (look) return false; gapHold(S, x); return true; }
   if (!look) { gapPut(c, x); await gapEnd(S, true); return true; }
   const g = c.gq; if (!newOrder(S)) return true;
-  if (g) { S.c.items = g.items; bump(S.c); }
+  if (g) gapFill(S, g);
   S.hello = [S.hello].concat(S.pre.splice(0)).filter(Boolean).join('\n\n');
-  if (r.intent === 'promo') await promos(S, 0); else if (r.intent === 'price' && r.ops.length) { S.pre.push(S.hello); S.hello = ''; await price(S, r); } else await browse(S);
+  if (r.intent === 'promo') await promos(S, 0); else if (r.intent === 'price' && r.ops.length) { const n = S.hello; S.hello = ''; await price(S, r); if (S.reply && S.reply.text && !S.d.man) S.reply.text = n + '\n\n' + S.reply.text; } else await browse(S);
   return true;
 }
 // אחרי הבנת ההודעה: true = טופל כאן
@@ -323,7 +327,7 @@ async function gapTurn(S, r, t, a) {
   if (!qt && !['order', 'last', 'other', 'approve'].includes(r.intent)) return false; // נושא אחר: מחיר, מבצעים, רשימה, שאלה, ביטול
   const two = WO.MORE_ORD.test(t), old = r.ops.some((x) => x.op !== 'add') || (!two && r.ops.length > 0 && WO.MORE_W.test(t)), info = r.dlv || r.addr || r.name || r.note; // "תוסיפו", "להוריד" – הלקוח ממשיך את ההזמנה הפתוחה
   if (c.gq) {
-    if (old || r.intent === 'approve') { await gapEnd(S, false); if (S.d.man || !(r.ops.length || info)) return true; S.pre = []; return false; }
+    if (old || (r.intent === 'approve' && a.k === 'gap')) { await gapEnd(S, false); if (S.d.man || !(r.ops.length || info)) return true; S.pre = []; return false; }
     gapHold(S, Object.assign(heldOf(r), { qt })); return true;
   }
   if (r.intent === 'approve' || old) return false;
@@ -564,11 +568,12 @@ async function onText1(S, text, o, img, at) {
   if (WO.BOT_RE.test(t)) return resume(S);
   if (WO.HELP_RE.test(t)) { if (c) delete c.cq; return help(S); }
   if (!img && c && c.gq && !c.cq) {
-    if (YES_RE.test(t) || WO.OK_RE.test(t) || WO.CONT_RE.test(t)) return gapEnd(S, false);
+    if (WO.CONT_RE.test(t) || (c.ask && c.ask.k === 'gap' && (YES_RE.test(t) || WO.OK_RE.test(t)))) return gapEnd(S, false);
+    if (WO.OK_RE.test(t)) return gapAsk(S);
     if (/^\s*(ה?חדשה|חדש)\s*[.!]*\s*$/.test(t)) return gapEnd(S, true);
   }
   if (!img && WO.NEW_RE.test(t)) return gapEnd(S, true);
-  if (!img && WO.TWO_RE.test(t)) { if (c && c.items.length) return gapHold(S, {}); return gapEnd(S, true); }
+  if (!img && WO.TWO_RE.test(t)) { if (c && c.items.length && c.okVer !== c.ver) return gapHold(S, {}); return gapEnd(S, true); }
   if (c && c.cq) { // שאלנו "לבטל את כל ההזמנה?" – כל עוד לא נענה, "מאשר" לא פותח הזמנה
     const first = c.cq === 1; delete c.cq;
     if (YES_RE.test(t) || /^\s*(כן\s*,?\s*)?(לבטל|בטל|בטלי|תבטל|תבטלי|ביטול)\s*[.!]*\s*$/.test(t)) return cancelAll(S);
@@ -968,7 +973,7 @@ async function save(db, wa, me, S, done, passed) { // כותב רק אם הנע�
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists || !s.get('lk') || s.get('lk').id !== me) throw pre('busy', 'השיחה התעדכנה במקביל. נסו שוב.');
-    if (S.c && !S.keepT) S.c.t = S.now;
+    if (S.c) { S.c.t = S.now; if (!S.keepT) S.c.tc = S.now; }
     if (s.get('man') === true && (S.back ? !WO.waiting(s.data()) : !S.man0) && !S.created) { S.d.man = true; S.d.manBy = s.get('manBy') || ''; S.taken = true; }
     if (!S.staff && !S.created && s.get('man') === true && S.d.man && !s.get('need') && S.d.need) { S.d.need = ''; S.d.manBy = s.get('manBy') || ''; S.taken = true; } // עובד ענה בזמן העיבוד – הוא ממשיך
     if (!S.staff && S.ql0 && S.d.ql && S.d.ql.at === S.ql0 && !s.get('ql')) S.d.ql = null; // עובד ענה על השאלה בזמן העיבוד – לא נפתחת שוב
@@ -1363,8 +1368,8 @@ async function secWaOrd(request, o0) {
       out = { text: S.reply.text, wi: wiOf(S.reply), wo: S.c ? S.c.id : '-', wv: S.reply.sum && S.c ? S.c.ver : 0 };
     }
     if (S.c && !S.c.gq && op === 'summary') delete S.c.gp;
-    if (S.c && op === 'edit' && !S.c.gp && now - (S.c.t || now) > GAP) S.c.gp = S.c.t; // הלקוח עוד לא יודע על השינוי
-    S.keepT = ['memo', 'qaNo', 'pic', 'take', 'ordUpd', 'say', 'cust'].includes(op); // לא נגעו בהזמנה – מד ההפסקה לא מתאפס
+    if (S.c && !S.c.tc) S.c.tc = S.c.t;
+    S.keepT = ['edit', 'memo', 'qaNo', 'pic', 'take', 'ordUpd', 'say', 'cust'].includes(op); // לא נגעו בהזמנה – מד ההפסקה לא מתאפס
     if (op !== 'back') await save(db, wa, me, S);
     let warn = '';
     if (out) try { const tok = o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)); await sendOut(db, w, wa, ['summary', 'approve', 'back'].includes(op) ? asOut(S, out) : out, Object.assign({}, o, { token: tok })); } catch (e) { if (op === 'back') { back.fail = true; warn = 'השיחה חזרה לעוזרת וההזמנה עודכנה, אבל ההודעה ללקוח לא נשלחה: ' + ((e && e.message) || ''); } else if (op !== 'approve') throw e; else warn = 'ההזמנה נפתחה, אבל ההודעה ללקוח לא נשלחה: ' + ((e && e.message) || ''); }

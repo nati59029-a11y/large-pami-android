@@ -925,3 +925,25 @@ test('תזכורת: הביטול שבה שואל קודם ולא מוחק הזמ
   await world({ limP: 10 }, async (E) => { await E.say('צלחות', GPLT); E.now += 4 * H; await rem(E); const b = E.sent[E.sent.length - 1].wi.btn; await E.say({ btn: b[0].id, t: 'אישור' }); await E.say({ btn: b[2].id, t: 'ביטול' }); const c = await E.card(); assert.equal(c.cart.okVer, c.cart.ver); assert.equal(c.need, 'cancel'); });
   await world({}, async (E) => { await E.say('צלחות', GPLT); E.now += 4 * H; await E.db.doc('wam/n1').set({ wa: WA1, d: 'i', t: E.now - 3000, x: 'רגע', src: 'live' }); assert.equal((await rem(E)).skip, 'state'); });
 });
+
+test('ביטויי "הזמנה חדשה / להמשיך": הודעה עם אלפי רווחים לא תוקעת את השרת', () => {
+  const t0 = process.hrtime.bigint();
+  for (const p of ['הזמנה חדשה', 'הזמנה נוספת', 'להמשיך', 'היי', 'תוסיפו']) for (const f of [' '.repeat(8000) + 'x', ' ,'.repeat(4000) + 'x', '\n'.repeat(8000) + 'x', 'היי '.repeat(2000), 'א '.repeat(4000)]) for (const re of [WO.NEW_RE, WO.TWO_RE, WO.CONT_RE, WO.MORE_W, WO.MORE_ORD, WO.NEW_W]) re.test(p + f);
+  assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 2000);
+});
+test('הזמנה שאושרה ומחכה לעובד: "הזמנה נוספת" (גם עם מוצרים) עוברת לנציג, והאישור נשמר', async () => {
+  for (const [t, ai] of [['הזמנה נוספת', null], ['עוד הזמנה: 5 כוסות', Object.assign({}, GCUP, { fresh: true })]]) await world({ limP: 10 }, async (E) => { await E.say('צלחות', GPLT); await E.say('מאשר'); const r = await E.say(t, ai); assert.match(r.m.text, /נציג/); const c = await E.card(); assert.equal(c.cart.okVer, c.cart.ver); assert.equal(c.cart.items.length, 1); assert.ok(!c.cart.gq); assert.equal(c.man, true); });
+});
+test('"כן" עונה רק על השאלה האחרונה: אחרי "לבטל?" ואז "הזמנה נוספת" – ממשיך; אחרי מחיר – לא ממזג הזמנות', async () => {
+  await world({}, async (E) => { await E.say('צלחות', GPLT); await E.say('בטלו', { intent: 'cancel' }); await E.say('הזמנה נוספת'); const r = await E.say('כן'); assert.doesNotMatch(r.m.text, /בוטלה/); assert.equal((await its(E)).length, 1); });
+  await world({}, async (E) => {
+    await AFTER(E); await E.say('5 כוסות', GCUP); await E.say('כמה עולה מפית כחולה?', { intent: 'price', ops: [{ op: 'add', txt: 'מפית כחולה' }] }); assert.notEqual((await E.card()).cart.ask.k, 'gap');
+    let r = await E.say('כן', { intent: 'approve' }); assert.match(r.m.text, /להמשיך אותה/); assert.equal((await its(E)).length, 1); await E.say('כן'); assert.equal((await its(E)).length, 2);
+  });
+});
+test('"עוד הזמנה חדשה: …" שואלת; "תוסיפו להזמנה עוד" לא; "הזמנה חדשה, כמה עולה…" אומרת שהקודמת נסגרה; תשובת עובד מאריכה את 3 הימים', async () => {
+  await world({}, async (E) => { await E.say('צלחות', GPLT); const r = await E.say('עוד הזמנה חדשה: 5 כוסות', Object.assign({}, GCUP, { fresh: true })); assert.match(r.m.text, /להמשיך אותה/); });
+  await world({}, async (E) => { await AFTER(E); await E.say('תוסיפו להזמנה עוד 5 כוסות', GCUP); assert.equal((await its(E)).length, 2); });
+  await world({}, async (E) => { await E.say('צלחות', GPLT); const r = await E.say('הזמנה חדשה, כמה עולה מפית כחולה?', { intent: 'price', fresh: true, ops: [{ op: 'add', txt: 'מפית כחולה' }] }); assert.match(r.m.text, /נסגרה/); assert.match(r.m.text, /5\.00/); assert.deepEqual(await its(E), []); });
+  await world({}, async (E) => { await E.say('צלחות', GPLT); E.now += 40 * H; await staff(E, (call) => call({ op: 'memo', wa: WA1, text: 'א' })); E.now += 40 * H; const r = await E.say('5 כוסות', GCUP); assert.match(r.m.text, /מלפני 3 ימים/); });
+});
