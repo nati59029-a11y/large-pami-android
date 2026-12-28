@@ -954,7 +954,7 @@ FRM.addsave=(form,ev)=>{const f=fd(form),go=ev.submitter&&ev.submitter.value;con
  if(r.errs){toast(r.errs[0]);return}
  /* 12.11: בעריכה – מזהירים רק אם השתנה שדה שקובע כפילות (סכום/תאריך/חודש/ספק/קטגוריה/חשבונית/קופה) */const t0=A.edit?S.tx.find(t=>t.id===A.edit):null,dk=t=>{const o=dupT(t);return JSON.stringify([o.cat,o.sub,o.amt,o.date,o.plan,o.inv||'',o.reg])};
  if(c.kind==='exp'&&!form.dataset.dupok&&!(t0&&dk(t0)===dk(r.t))){const dd=dupOf(dupT(r.t)),mm=dupMsg(dd);if(mm.length){askDup('נראה שההוצאה כבר קיימת: '+mm.join('; ')+'.',()=>{form.dataset.dupok='1';FRM.addsave(form,ev)},t0?()=>{sheetClose();rerender()}:dupDropForm,undefined,t0?'בטל את השינוי':'');return}}
- if(!A.edit&&!form.dataset.awok&&(c.beh==='sup'||c.beh==='fixed')&&r.t.kind==='inv'&&!r.t.dn&&!(r.t.pays||[]).length&&r.t.sub&&awFor(r.t.sub).length)return awOffer(r.t,c.beh==='sup'?A.fid:null,()=>{form.dataset.awok='1';FRM.addsave(form,ev)},()=>sheetClose());
+ if(!A.edit&&!form.dataset.awok&&(c.beh==='sup'||c.beh==='fixed')&&r.t.kind==='inv'&&!r.t.dn&&!(r.t.pays||[]).length&&r.t.sub&&awFor(r.t.sub).length)return awOffer(r.t,c.beh==='sup'?A.fid:null,()=>{form.dataset.awok='1';FRM.addsave(form,ev)},()=>{const U=A&&A.us&&US;sheetClose();if(U)usSaved(U)});
  /* 12.11: סריקה מאוחדת – בחשבונית כתוב ששולמה באשראי (A.ccp). אחרי כפילות ו-awOffer; לא כש"שולם עכשיו" */if(!A.edit&&!f.paynow&&A.ccp&&A.ccp.ccp){if(!form.dataset.cp&&ccpNeed(r.t,A.ccp))return ccpAsk(r.t,A.ccp,x=>{form.dataset.cp=JSON.stringify(x);FRM.addsave(form,ev)},()=>{form.dataset.cp='0';FRM.addsave(form,ev)});if(form.dataset.cp&&form.dataset.cp!=='0'&&ccpNeed(r.t,A.ccp))ccpApply(r.t,JSON.parse(form.dataset.cp))}
  if(!A.edit&&A.fid&&c.beh==='sup')r.t.file=A.fid;if(!A.edit&&A.codu&&f.co&&!r.t.file){const fid='f'+uid(),du=A.codu;r.t.file=fid;fput(fid,du).catch(()=>toast('שמירת צילום הפתק נכשלה'));A.codu=null}
  if(!A.edit&&r.ccl)r.ccl.cc=r.t.id;
@@ -6405,7 +6405,11 @@ document.addEventListener('input',usUnmark);document.addEventListener('change',u
 function usDone(){if(!US)return;const U=US;usPane(0);U.pg=[];U.fid='';U.type='';U.unsure=[];U.view='';U.step='done';usSheet('נשמר',`<div class="card" style="border-color:var(--inc)"><b>✓ המסמך נשמר</b><div class="note">הוכנס על ידי: ${esc(usWho()||'לא ידוע')}</div></div><button class="btn w" style="margin-bottom:10px" data-a="usAgain">${sci('cam')}סרוק עוד</button><button class="btn g w" data-a="usExit">חזרה</button>`)}
 ACT.usAgain=()=>{usOpen()};
 ACT.usExit=()=>{if(!US)return;if(US.step==='form'){ask('לסגור את מסך הסריקה? מה שלא נשמר יימחק.',()=>{usReset();rerender()},'סגור');return}usReset();rerender()};
-{const o=FRM.addsave;FRM.addsave=(form,ev)=>{const U=US,n=S.tx.length,us=!!(U&&A&&A.us);const r=o(form,ev);if(us&&US===U&&!A&&S.tx.length>n)usDone();return r}}
+{const o=FRM.addsave;FRM.addsave=(form,ev)=>{const U=US,n=S.tx.length,us=!!(U&&A&&A.us);const r=o(form,ev);if(us&&US===U&&S.tx.length>n){if(!A)usDone();else if(!A.us)usMore(U)}return r}}
+/* 28.12.2026 (בעל העסק): גם "לחבר לתשלום שממתין" וגם "שמור והוסף עוד" מסיימים את המסמך הסרוק – הוא יורד מ"מסמכים שהתקבלו". אם הקובץ לא צורף לשום רשומה (קטגוריה בלי קובץ) – הוא נשאר ברשימה */
+function usSaved(U){if(US!==U)return;if(U.si&&!(U.fid&&siUsed(U.fid))){const x=(SI.L||[]).find(y=>y.id===U.si);if(x&&x.st==='us'){x.st=x.pre==='ok'?'ok':'q';siSave()}U.si='';toast('הצילום נשאר ב"מסמכים שהתקבלו"')}usDone()}
+/* "שמור והוסף עוד": הטופס הריק של אותו ספק נשאר פתוח, בלי הצילום. אם מחכים עוד מסמכים בסריקה – ממשיכים אליהם */
+function usMore(U){const k=A,nx=SIUQ.length;usSaved(U);if(US!==U||U.step!=='done'||nx){rerender();return}U.sh=0;usReset();A=k;sheetDraw();rerender()}
 {const o=ACT.pick;ACT.pick=el=>{o(el);if(A&&A.us){if(US&&US.fid)A.fid=US.fid;if(A.step==='scan'){A.step='sub';sheetDraw()}}}}
 {const o=ACT.sheetBack;ACT.sheetBack=()=>{if(US&&A&&A.us){if(A.step==='sub'&&cat(A.cat).beh==='sup'){A.step='cat';sheetDraw();return}if(A.step==='cat'){const U=US;sheetClose();U.sh=0;usChooser('',U.pg.length?'':'usBackStart');return}}o()}}
 {const o=ACT.sheetClose;ACT.sheetClose=()=>{if(US&&A&&A.us){ACT.usExit();return}o()}}
