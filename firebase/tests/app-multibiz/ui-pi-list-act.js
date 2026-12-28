@@ -123,11 +123,11 @@ const addSubs = (page) => page.evaluate(() => { S.cats.push({ id: 'cS9', name: '
   check('2א הספק נשמר (piDraft עם sup + supId, אותן שורות), הנעילה שוחררה, והרשימה מציגה את הספק החדש', S.inv.i3.sup === 'תנובה בדיקה' && S.inv.i3.supId === 's3' && JSON.stringify(S.inv.i3.lines) === l0 && !S.inv.i3.lk && calls('piRelease').length >= 1 && dr && dr.b.rev === 0, { sup: S.inv.i3.sup, lk: S.inv.i3.lk, dr: dr && dr.b });
   // מחק – ביטול ואז אישור
   const n0 = calls('piVoid').length;
-  await A.page.click('.pi-it:nth-child(3) [data-a="piDel"]'); await sleep(200);
+  await A.page.click('[data-a="piDel"][data-id="i1"]'); await sleep(200);
   const q = await A.page.evaluate(() => document.querySelector('#dlg h3').innerText);
   await A.page.click('#dlg [data-a="closeDlg"]'); await sleep(200);
   check('3 "מחק" שואל לפני מחיקה, וביטול לא מוחק', /למחוק את החשבונית של אסם/.test(q) && calls('piVoid').length === n0 && S.inv.i1.st === 'new', q);
-  await A.page.click('.pi-it:nth-child(3) [data-a="piDel"]'); await sleep(200);
+  await A.page.click('[data-a="piDel"][data-id="i1"]'); await sleep(200);
   await A.page.click('#dlg [data-a="yes"]'); await waitFor(A.page, () => document.querySelectorAll('.pi-it').length === 2); await sleep(400);
   const r3 = await rows(A.page);
   check('3א אישור – piVoid, והחשבונית יוצאת מהרשימה', S.inv.i1.st === 'void' && r3.length === 2 && !r3.some((r) => /אסם/.test(r.t)), r3);

@@ -27,3 +27,11 @@ test('עד 5 תמונות, קובץ שאינו תמונה ומוצר שלא קי
   await assert.rejects(async () => call({ op: 'add', pid: 'zz', b64: await jpg('red') }), /לא נמצא/);
   await assert.rejects(() => call({ op: 'del', pid: 'p1', id: '../x' }), /לא מוכרת/);
 }));
+
+// 28.12.2026: "מחק" ברשימת התמחור הפעיל את "הסרה" של תמונת מוצר ("מוצר לא תקין"), כי לשני הכפתורים היה אותו שם (piDel, piSkip)
+test('שמות הפעולות של תמונות המוצרים לא דורסים פעולה של מסך אחר', () => {
+  const fs = require('fs'), www = path.join(__dirname, '..', '..', 'app-source', 'www');
+  const names = (f) => [...fs.readFileSync(path.join(www, f), 'utf8').matchAll(/\bACT\.(\w+)\s*=(?!=)/g)].map((m) => m[1]);
+  const mine = new Set(names('prod-img.js')); assert.ok(mine.size > 3);
+  for (const f of fs.readdirSync(www).filter((x) => /\.(js|html)$/.test(x) && x !== 'prod-img.js')) assert.deepStrictEqual(names(f).filter((n) => mine.has(n)), [], f);
+});
