@@ -61,12 +61,13 @@ let foc=null;document.addEventListener('focusin',e=>{foc=e.target},true);
 document.addEventListener('focusout',e=>{if(e.target.isConnected&&e.relatedTarget!==e.target)setTimeout(()=>{if(e.target.isConnected&&foc===e.target&&document.activeElement!==e.target)foc=null},0)},true);
 function back(f,o){const r=document.getElementById(o.r);if(!r||ctx(r)!==o.c)return 0;
  const L=same(r,o.k);if(!L.length)return 0;const n=L[o.i];
- if(L.length!==o.n||!n||n.defaultValue!==o.d||val(n)!==n.defaultValue||D.has(n))return -1;
+ const sv=!!n&&n.defaultValue===o.t;/* המסך שמר בעצמו – הטקסט כבר שם, מחזירים רק את הסמן */
+ if(L.length!==o.n||!n||!sv&&n.defaultValue!==o.d||val(n)!==n.defaultValue||D.has(n))return -1;
  if(o.n>1&&scope(n)!==o.sc)return -1;
  if(!f.dataset.keep&&o.clk&&!(o.far&&scope(n)===o.fs&&ttl()===o.tt&&dates(r)===o.dt)&&(!o.html||scope(n)!==o.html||dates(r)!==o.dt||!n.closest(SCOPE).querySelector('[data-id]')&&ids(r)!==o.ids))return -1;
  if(f.dataset.keep&&!K.has(who()+f.dataset.keep))return -1;/* נשלח בהצלחה */
  nat(n).set.call(n,o.t);if(f.style.height)n.style.height=f.style.height;
- const x=Object.assign({},o,{t:undefined,at:0});D.set(n,x);watch(n);
+ const x=Object.assign({},o,{t:undefined,at:0},sv?{d:n.defaultValue}:{});D.set(n,x);watch(n);
  const a=document.activeElement;
  if(foc===f&&(!a||a===document.body||a===n||!a.isConnected||a.id==='dlg')){try{n.focus({preventScroll:true});if(f.selectionStart!=null)n.setSelectionRange(f.selectionStart,f.selectionEnd)}catch(e){}}
  return 1}
@@ -87,12 +88,13 @@ function runP(){const now=Date.now();for(const [f,o] of [...P]){if(f.isConnected
   P.set(n,Object.assign({},o,{at:0}))}}
 /* 24.12.2026: בזמן כתיבה – השדה עצמו נשאר ורק מה שמסביבו מוחלף, כדי שהמקלדת, הסמן וההשלמה האוטומטית לא ייקטעו (נקרא מ-mainPut ב-index.html).
    false – אין שדה כזה, הייתה לחיצה, הערך מהשרת השתנה או שמבנה המסך שונה: מציירים כרגיל, ומה שהוקלד חוזר ב-run */
-let last=null;document.addEventListener('input',e=>{const t=e.target,r=txt(t)&&t.closest('#main');last=r?{el:t,c:ctx(r)}:null},true);
+/* 28.12.2026: גם שדה שהמסך שומר בעצמו בכל אות (הציור החדש כבר מכיל בדיוק את מה שהוקלד), וגם שדה שרק נכנסו אליו ועוד לא כתבו בו – נשארים במקומם */
+let last=null;document.addEventListener('focusin',e=>{const t=e.target,r=txt(t)&&t.closest('#main');if(r&&!(last&&last.el===t))last={el:t,c:ctx(r),f:1}},true);document.addEventListener('input',e=>{const t=e.target,r=txt(t)&&t.closest('#main');last=r?{el:t,c:ctx(r)}:null},true);
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest(BTN);if(b&&!pick(b))last=null},true);document.addEventListener('submit',()=>{last=null},true);
 window.__keepPut=h=>{const m=document.getElementById('main'),t=document.activeElement;if(!m||!last||last.el!==t||!m.contains(t)||ctx(m)!==last.c)return false;
- const o=D.get(t),w0=own(t);if(!w0&&(!o||o.clk||o.used))return false;
- const tp=document.createElement('template');tp.innerHTML=h;const k=key(t),A0=same(m,k),L=same(tp.content,k),n=L[A0.indexOf(t)];
- if(!n||L.length!==A0.length||!w0&&n.defaultValue!==o.d||!w0&&o.n>1&&scope(n)!==o.sc)return false;
+ const o=D.get(t),w0=own(t),f0=!w0&&!o&&!!last.f&&val(t)===t.defaultValue;if(!w0&&!f0&&(!o||o.clk||o.used))return false;
+ const tp=document.createElement('template');tp.innerHTML=h;const k=key(t),A0=same(m,k),L=same(tp.content,k),n=L[A0.indexOf(t)],sv=!!o&&!!n&&n.defaultValue===val(t);
+ if(!n||L.length!==A0.length||!w0&&!f0&&!sv&&n.defaultValue!==o.d||!w0&&!f0&&!sv&&o.n>1&&scope(n)!==o.sc)return false;
  const path=(e,top)=>{const a=[];for(;e&&e!==top;e=e.parentNode)a.push(e);return a},A=path(t,m),B=path(n,tp.content),nv=val(n);
  if(A.length!==B.length||A.some((e,i)=>e.tagName!==B[i].tagName))return false;
  A.forEach((x,i)=>{const w=B[i];
@@ -100,7 +102,8 @@ window.__keepPut=h=>{const m=document.getElementById('main'),t=document.activeEl
   else{[...x.attributes].forEach(a=>{if(!w.hasAttribute(a.name))x.removeAttribute(a.name)});[...w.attributes].forEach(a=>{if(x.getAttribute(a.name)!==a.value)x.setAttribute(a.name,a.value)})}
   while(x.previousSibling)x.previousSibling.remove();while(x.nextSibling)x.nextSibling.remove();
   while(w.parentNode.firstChild!==w)x.before(w.parentNode.firstChild);while(w.nextSibling)x.parentNode.appendChild(w.nextSibling)});
- if(w0&&nv!==val(t))nat(t).set.call(t,nv);
+ if((w0||f0)&&nv!==val(t))nat(t).set.call(t,nv);
+ if(sv||f0){const a=t.selectionStart,b=t.selectionEnd;if(t.defaultValue!==n.defaultValue){t.defaultValue=n.defaultValue;if(a!=null&&t.selectionStart!==a)try{t.setSelectionRange(a,b)}catch(e){}}if(o)o.d=n.defaultValue}
  return true};
 function start(){const M=new MutationObserver(()=>{runP();run();fill()});M.observe(document.body,{childList:true});/* מסך הכניסה נוסף לדף מחדש */document.querySelectorAll(ROOTS).forEach(r=>M.observe(r,{childList:true,subtree:true}))}
 if(document.body&&document.getElementById('main'))start();else document.addEventListener('DOMContentLoaded',start);
