@@ -744,6 +744,7 @@ async function save(db, wa, me, S, done, passed) { // כותב רק אם הנע�
     if (S.c) S.c.t = S.now;
     if (s.get('man') === true && (S.back ? !WO.waiting(s.data()) : !S.man0) && !S.created) { S.d.man = true; S.d.manBy = s.get('manBy') || ''; S.taken = true; }
     if (!S.staff && !S.created && s.get('man') === true && S.d.man && !s.get('need') && S.d.need) { S.d.need = ''; S.d.manBy = s.get('manBy') || ''; S.taken = true; } // עובד ענה בזמן העיבוד – הוא ממשיך
+    if (!S.staff && S.ql0 && S.d.ql && S.d.ql.at === S.ql0 && !s.get('ql')) S.d.ql = null; // עובד ענה על השאלה בזמן העיבוד – לא נפתחת שוב
     const up = { upd: Date.now(), cart: S.c ? JSON.parse(JSON.stringify(S.c)) : null, st: '' };
     for (const k of F) if (S.d[k] !== undefined) up[k] = S.d[k] === null ? FieldValue.delete() : S.d[k];
     up.st = WO.stateOf(Object.assign({}, S.d, { cart: S.c }));
@@ -764,7 +765,7 @@ async function sess(db, wa, d, now) {
   const bought = new Set();
   if (ctx.cust) (await db.collection('ord').where('custId', '==', ctx.cust.id).limit(60).get()).forEach((s) => (s.get('items') || []).forEach((i) => { if (i && i.pid) bought.add(i.pid); }));
   const fq = await db.doc('sec_cfg/wofaq').get();
-  return { db, wa, d, c, ctx, now, bought, faq: fq.exists && Array.isArray(fq.get('L')) ? fq.get('L') : [], reply: null, pre: [], im: (d.im || []).slice(), im0: (d.im || []).length, pass: false, man0: d.man === true };
+  return { db, wa, d, c, ctx, now, bought, faq: fq.exists && Array.isArray(fq.get('L')) ? fq.get('L') : [], reply: null, pre: [], im: (d.im || []).slice(), im0: (d.im || []).length, pass: false, man0: d.man === true, ql0: d.ql ? d.ql.at : 0 };
 }
 
 // ---------- שליחה ----------
@@ -832,7 +833,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
   const ackQ = () => waitAck(db, wa, x, o).catch((e) => logger.warn('wa-ord: ack failed', { reason: reasonOf(e) }));
   const ed = !!(o.wo && o.wo.edb) && !d0.man && !(d0.seen || []).includes(id) && await EW.want(db, d0, Object.assign({}, x, { t: x.t || now }), text, ref);
   if (o.wo && !o.wo.ord && !ed && !(d0.seen || []).includes(id)) return null;
-  if ((img || pdf) && !ed && (pdf || !d0.cart || d0.man)) { if (WO.waitAny(d0) && !(d0.seen || []).includes(id)) await ackQ(); return null; } // תמונה בלי הזמנה פתוחה – תור החשבוניות, כמו קודם
+  if ((img || pdf) && !ed && (pdf || !d0.cart || (d0.man && !WO.waiting(d0)))) { if (WO.waitAny(d0) && !(d0.seen || []).includes(id)) await ackQ(); return null; } // תמונה בלי הזמנה פתוחה – תור החשבוניות, כמו קודם
   // הודעה שכבר עובדה: שאלה רגילה ממשיכה לזרימה הקיימת; תשובה שלא יצאה (נפילה לפני השליחה) – נשלחת עכשיו
   const again0 = async () => {
     const s0 = (await ref.get()).data() || {};

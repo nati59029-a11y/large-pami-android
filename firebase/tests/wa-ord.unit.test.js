@@ -302,6 +302,14 @@ test('מעבר לנציג: הזמנה מיד אחרי "המשך עם העוזר�
   await E.say('צלחת', P1(1)); await E.db.doc('sec_wo/' + WA1).update({ ql: { t: 'יש חניה?', at: E.now } }); await E.say('נציג'); n = E.sent.length; await E.say({ img: 1 }); assert.equal(E.sent.length, n + 1); await E.say(bot); assert.equal((await E.card()).need, 'q');
   await E.db.doc('sec_wo/' + WA1).update({ man: true, manBy: '', need: 'cancel', needAt: 5 }); n = E.sent.length; await E.say('הלו'); await E.say('הלו'); assert.equal(E.sent.length, n + 1); assert.equal(E.sent[n].wi, undefined); await E.say(bot); assert.equal((await E.card()).need, 'cancel');
 }));
+test('מעבר לנציג: תמונה מיד אחרי החזרה נכנסת; שאלה שעובד ענה עליה בזמן העיבוד לא נפתחת שוב; תקלה במחיר – אישור', () => world({}, async (E) => {
+  const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'x' };
+  await E.say('צלחת', P1(1)); await E.say('נציג'); const p = E.say(bot, add(['מפית כחולה', 2])); await E.say({ img: 1 }, add(['מפית כחולה', 2])); await p; let c = await E.card(); assert.ok(c.cart.items.some((l) => l.pid === 'p5'));
+  await E.say('נציג'); await E.db.doc('sec_wo/' + WA1).update({ ql: { t: 'יש חניה?', at: E.now } });
+  const g = E.db.runTransaction.bind(E.db); let k = 0; E.db.runTransaction = async (f) => { const r = await g(f); if (++k === 1) await C.answered(E.db, WA1, 'כן, יש'); return r; };
+  try { await E.say('הלו'); } finally { E.db.runTransaction = g; } c = await E.card(); assert.equal(c.ql, undefined); assert.equal(c.qa.a, 'כן, יש');
+  await E.db.doc('sec_wo/' + WA1).update({ man: true, manBy: '', need: 'ord', needAt: 7 }); const n = E.sent.length; await E.say('הלו'); assert.equal(E.sent.length, n + 1); assert.equal(E.sent[n].wi, undefined);
+}));
 test('מעבר לנציג: במצב "מציעה" לא נשלח אישור לבד', () => world({ mode: 'draft' }, async (E) => { await E.say('נציג'); await E.say('הלו'); assert.equal(E.sent.length, 0); }));
 test('בדיקה 2: עובד עונה בזמן עיבוד הודעה ראשונה – המזכירה שותקת; "החזר" מנקה הודעות ישנות מהתור', () => world({}, async (E) => {
   await E.say('צלחת', null, { ai: async () => { await F('secretary-wa-ord')._core.human(E.db, WA1, 'u9'); return { calls: [{ name: 'orderTurn', args: P1(1) }], usage: {} }; } });

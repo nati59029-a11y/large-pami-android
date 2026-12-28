@@ -294,7 +294,7 @@ const AGENT_RE = /^\s*(נציג|נציג אנושי|אני רוצה נציג|ל�
 const WAITING = ['agent', 'miss', 'err'];
 const waiting = (d) => !!d && d.man === true && WAITING.includes(d.need);
 // מעבר לנציג מסיבה אחרת (ביטול/שינוי הזמנה מאושרת, לקוח חסום…): אישור בלי כפתור, כדי שהבקשה לא תתפספס. manBy = עובד כבר ענה
-const waitAny = (d) => waiting(d) || (!!d && d.man === true && !d.manBy && ['after', 'cancel', 'big', 'many', 'br', 'blk', 'price'].includes(d.need));
+const waitAny = (d) => waiting(d) || (!!d && d.man === true && !d.manBy && ['after', 'cancel', 'big', 'many', 'br', 'blk', 'price', 'ord'].includes(d.need));
 const BOT_T = 'המשך עם העוזרת', BOT_RE = /^\s*(להמשיך|המשך|תמשיכו?) עם (ה)?(עוזרת|בוט|מזכירה)( האוטומטית?)?\s*[.!]*\s*$/;
 const WAIT_M = 'הודעתכם הועברה לנציג אנושי. נחזור אליכם בהקדם.';
 // 13–19 ספרות שעוברות בדיקת כרטיס (Luhn) → מוסתר

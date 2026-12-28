@@ -665,7 +665,7 @@ async function doSec(db, id, x, o) {
   if (mrAsk && draft && !dEx && !(mra && mra.sent)) await MLC().askNote(db, pm.rule, now);
   // אוטומטי – רק תבניות קבועות שהמנהל אישר: הודעת פתיחה (97) בפעם הראשונה, "קיבלנו" מחוץ לשעות ביום חול (22)
   const parts = [], kinds = [];
-  if (cfg.open.on && !snd.openAt) { parts.push(cfg.open.text); kinds.push('open'); }
+  if (cfg.open.on && !x.wAck && !snd.openAt) { parts.push(cfg.open.text); kinds.push('open'); }
   const oh = W.outsideHours(now, cfg.ackH, K.bizDay, K.dayOf);
   if (cfg.ack.on && !x.wAck && oh.ok && !(snd.ackAt > now - 12 * 3600e3) && !(mra && mra.sent)) { parts.push(cfg.ack.text); kinds.push('ack'); }
   let auto = null;
