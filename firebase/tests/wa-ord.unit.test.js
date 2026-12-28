@@ -627,3 +627,44 @@ test('שאלה שיש לה תשובה במידע העסק – נענית לבד;
   await E.db.doc('sec_wo/' + WA1).update({ need: '' }); r = await E.say('המוצר הגיע שבור מה עושים?', null, A({ ok: true, text: 'הכול בסדר' })); assert.doesNotMatch(r.m.text, /הכול בסדר/);
 }, async (put) => { await put('sec_facts/f1', { st: 'ok', pub: true, text: 'אפשר לשלם במזומן או באשראי' }); }));
 
+
+// ---------- 28.12.2026: תיקוני הבודק העצמאי ----------
+const btnOf = (m, t) => (m.wi.btn || m.wi.list.rows).find((b) => b.t.includes(t)).id;
+test('רשימה ישנה: הלחיצה נותנת את מה שכתוב בשורה, ו"הבא" ישן לא מדפדף ברשימה אחרת', () => world({}, async (E) => {
+  let r = await E.say('רשימת מוצרים', null, NOAI); const root = r.m, cat = btnOf(root, 'מפות');
+  r = await E.tap('כוסות חגיגיות'); const p1 = r.m, first = p1.wi.list.rows[0], nx = btnOf(p1, 'נוספים'); r = await E.tap('למוצרים נוספים'); assert.notEqual(r.m.wi.list.rows[0].t, first.t);
+  r = await E.say({ btn: nx, t: 'x' }); assert.match(r.m.text, /רשימה קודמת/);
+  r = await E.say({ btn: cat, t: 'x' }); assert.match(r.m.text, /מפות שולחן/);
+  r = await E.say({ btn: first.id, t: 'x' }); assert.ok(r.m.text.includes('כמה ' + first.t)); assert.deepEqual((await C1(E)).items.map((l) => l.n), [first.t]);
+}, async (put) => { await LIST(put); for (let i = 0; i < 9; i++) await put('prod/e' + i, { name: 'גביע דגם ' + i, price: 20 + i, on: true, cat: 'k1' }); }));
+test('הזמנה עם המילה "מבצע" ורשימה עם "רשימת מוצרים:" – מגיעות למודל ולא הולכות לאיבוד', () => world({}, async (E) => {
+  for (const [t, L] of [['תשלח לי 20 צלחות מהמבצע', [['צלחת גדולה לבנה', 20]]], ['תוסיפו גם צלחת אם יש מבצע', [['צלחת גדולה לבנה', 1]]], ['רשימת מוצרים: צלחות, מפיות', [['צלחת גדולה לבנה', 1]]]]) { await E.say(t, add(...L)); assert.ok((await C1(E)).items[0].pid === 'p1', t); }
+  assert.equal((await C1(E)).items[0].qty, 22);
+}));
+test('תשובות טבעיות ל"האם ההזמנה עבור": כן / לא עם המשך', async () => {
+  for (const [t, ai, y] of [['כן, זה הלקוח', null, 1], ['כן זה אני', null, 1], ['כן נכון', null, 1], ['כן ותוסיפו גם מפית כחולה', add(['מפית כחולה', 2]), 1], ['לא, זה לא נכון', null, 0], ['לא, אני משה', { intent: 'other', name: 'משה' }, 0]]) await world({}, async (E) => {
+    E.who = true; await E.say('3 צלחות', add(['צלחת גדולה לבנה', 3])); await E.say(t, ai); const d = await E.card(); assert.equal(d.cfm === 'c1', !!y, t); assert.equal(!!d.cart.cno, !y, t); assert.equal(d.cart.items.length, ai && ai.ops ? 2 : 1, t);
+  }, SHOP);
+  await world({}, async (E) => { E.who = true; await E.say('3 צלחות', add(['צלחת גדולה לבנה', 3])); const r = await E.say('לא, רגע, תוסיפו גם מפית כחולה', add(['מפית כחולה', 2])); assert.match(r.m.text, /האם ההזמנה עבור/); const c = await C1(E); assert.equal(c.items.length, 2); assert.equal(c.cno, undefined); }, SHOP);
+});
+test('לפני אישור הלקוח – מחיר רגיל ברשימות; אחרי "לא" – בלי ההזמנות והפריטים של הלקוח הרשום', () => world({}, async (E) => {
+  E.who = true; let r = await E.say('כמה עולה צלחת', { intent: 'price', ops: [{ op: 'add', txt: 'צלחת גדולה לבנה' }] }); assert.match(r.m.text, /₪15\.00/); assert.doesNotMatch(r.m.text, /₪10|לפני מע"מ/);
+  await E.db.doc('ord/x1').set({ no: 77, at: E.now - 1e6, status: 'new', custId: 'c1', cust: { phone: '0501234567' }, items: [{ pid: 'p1', n: 'צלחת גדולה לבנה', qty: 9, price: 10 }], total: 90, gross: 106 });
+  r = await E.say('כמו פעם קודמת', { intent: 'last' }); assert.match(r.m.text, /האם ההזמנה עבור/); await E.tap('לקוח אחר'); assert.equal((await C1(E)).items.length, 0);
+  r = await E.say('איפה ההזמנה שלי', { intent: 'status' }); assert.doesNotMatch(r.m.text, /77/);
+}, SHOP));
+test('תשובה שנכתבה לפי הרשימה הקודמת, אחרי שהמספרים השתנו – לא מיושמת', () => world({}, async (E) => {
+  await E.say('x', Object.assign(add(['כוסות', 10], ['גלימה סגולה', 1], ['מפות', 5], ['כוסות', 7]), { name: 'דוד' })); await E.say('להסיר את 2', null, NOAI);
+  const n0 = E.now; E.now -= 9000; const r = await E.say('2א', null, NOAI); E.now = n0; assert.match(r.m.text, /המספרים ברשימה השתנו/); assert.ok((await C1(E)).items.every((l) => !l.pid));
+}, LIST));
+test('מבצע על קטגוריה ועל כל המוצרים מופיע ברשימה; הודעה ארוכה לא נחתכת', () => world({}, async (E) => {
+  let r = await E.say('מבצעים', null, NOAI); assert.match(r.m.text, /20% הנחה/); assert.match(r.m.text, /כל המוצרים\* – 5% הנחה/); r = await E.tap('מפות'); assert.match(r.m.text, /מפה לבנה – ₪12\.00/);
+  const L = 'שם ארוך מאוד '.repeat(9), c = { id: 'wo12345', ver: 1, items: Array.from({ length: 33 }, (_, i) => (i < 8 ? { txt: L, qty: 1 } : { txt: L, n: L, pid: 'p' + i, qty: 1 })) }, a = { k: 'multi', n: 8, m: c.items.slice(0, 8).map((_, i) => ({ i, st: 'pick', more: true, opts: 'אבגד'.split('').map((x) => ({ id: x, name: L + x, pr: 5 })) })) };
+  const t = WO.multiText(c, a, { ws: true }); assert.ok(t.length <= 3500); assert.match(t, /לדוגמה: 1א/); assert.match(t, /₪5\.00 לפני מע"מ/); if (a.m.length < 8) assert.match(t, /אחריהם נעבור/);
+  assert.match(WO.multiText({ items: [{ txt: 'א', qty: 1 }, { txt: 'ב', qty: 1 }] }, { n: 2, m: [{ i: 0, st: 'out' }, { i: 1, st: 'out' }] }, {}), /להסיר את 1/);
+}, async (put) => { await LIST(put); await put('promo/q', { n: 'מפות במבצע', type: 'pct', pct: 20, on: true, cats: ['k2'], at: 5 }); await put('promo/w', { n: 'הכול', type: 'pct', pct: 5, on: true, at: 1 }); }));
+test('סיכום, הצצה במבצעים, ולחיצה על "אישור ההזמנה" שבסיכום – ההזמנה נפתחת; "מתי פתוחים" נענה לבד', () => world({}, async (E) => {
+  let r = await E.say('3 צלחות', Object.assign(add(['צלחת גדולה לבנה', 3]), { name: 'דוד' })); const ok = r.m.wi.btn[0].id;
+  await E.say('מבצעים', null, NOAI); r = await E.say('מתי אתם פתוחים?', null, { ai: async (b) => ({ calls: [b.tools[0].name === 'answerCustomer' ? { name: 'answerCustomer', args: { ok: true, text: 'פתוח מ-9:00 עד 19:00' } } : { name: 'orderTurn', args: { intent: 'question' } }], usage: {} }) }); assert.match(r.m.text, /19:00/);
+  await E.say('מבצעים', null, NOAI); r = await E.say({ btn: ok, t: 'x' }); assert.match(r.m.text, /ההזמנה התקבלה/); assert.equal((await E.ords()).length, 1);
+}, async (put) => { await put('sec_facts/f1', { st: 'ok', pub: true, text: 'פתוח מ-9:00 עד 19:00' }); }));

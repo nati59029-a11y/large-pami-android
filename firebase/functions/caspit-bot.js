@@ -970,7 +970,7 @@ async function promoIn(w, b, x) {
     if (r.ro) { n.ro++; for (const q of r.why || []) why[q] = (why[q] || 0) + 1; }
     if (r.miss) n.miss++;
   }
-  if (list.length) await db.runTransaction(async (tx) => { const s = await tx.get(db.doc(CX.CFG)), o = s.exists ? s.get('piWhy') : null, c = o && o.run === b.run ? Object.assign({}, o.c) : {}; for (const k of Object.keys(why)) c[k] = (c[k] || 0) + why[k]; tx.set(db.doc(CX.CFG), { piWhy: { run: b.run, at: x.now, c } }, { merge: true }); }).catch(() => {});
+  if (list.length) await db.runTransaction(async (tx) => { const s = await tx.get(db.doc(CX.CFG)), o = s.exists ? s.get('piWhy') : null, c = o && o.run === b.run ? Object.assign({}, o.c) : {}; for (const k of Object.keys(why)) c[k] = (c[k] || 0) + why[k]; tx.set(db.doc(CX.CFG), { piWhy: { run: b.run, at: x.now, c } }, { mergeFields: ['piWhy'] }); }).catch(() => {});
   const full = !!(snap && snap.full && snap.ids.length === snap.tot);
   if (full) await piSnap(db, snap, b.run, x.now, dry, n);
   return { dry, n, full };

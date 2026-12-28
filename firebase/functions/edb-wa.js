@@ -55,7 +55,7 @@ async function send(db, m, text, att, sig, ref) {
     if (att && att.length) {
       const ims = [];
       for (const a of att) ims.push(await H.upload(tok, pnid, a.buf, a.mime, a.fn));
-      if (id) wi = { btn: [{ id: 'eb:ok:' + id + ':' + n, t: '✅ מאשר, להדפיס' }, { id: 'eb:ch:' + id + ':' + n, t: '✏️ לשנות' }, { id: AG + ':' + id, t: T_AG }], ask: 'להדפיס לפי הטיוטה?' };
+      if (id) wi = { btn: [{ id: 'eb:ok:' + id + ':' + n, t: '✅ אישור והדפסה' }, { id: 'eb:ch:' + id + ':' + n, t: '✏️ בקשת שינוי' }, { id: AG + ':' + id, t: T_AG }], ask: 'להדפיס לפי הטיוטה?' };
       if (ims.length === 1 && wi && body.length <= 1000) wi.img = ims[0];
       else for (let i = 0; i < ims.length; i++) await H.send(tok, pnid, wa, { img: { id: ims[i], caption: 'טיוטה' + (ims.length > 1 ? ' – דף ' + (i + 1) + ' מתוך ' + ims.length : '') } });
     }

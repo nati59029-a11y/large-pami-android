@@ -144,7 +144,10 @@ function nextAsk(c, calc, ctx) {
 
 // ---------- ניסוח ----------
 const bid = (c, act, a, b) => ['wo', c.id, c.ver, act].concat(a == null ? [] : [a]).concat(b == null ? [] : [b]).join(':');
+// pp מוצר · cg קטגוריה · cl קטגוריה בלי המשניות · pm מבצע: המזהה עצמו בכפתור – לחיצה על רשימה ישנה תמיד נותנת את מה שכתוב בשורה
 function parseBtn(s) {
+  const e = /^wo:([A-Za-z0-9_-]{4,40}):(\d{1,6}):(pp|cg|cl|pm):([A-Za-z0-9_-]{1,96})$/.exec(String(s || ''));
+  if (e) return { id: e[1], ver: +e[2], act: e[3], s: e[4], a: -1, b: -1 };
   const m = /^wo:([A-Za-z0-9_-]{4,40}):(\d{1,6}):([a-zA-Z0-9]{1,12})(?::(\d{1,4}))?(?::(\d{1,4}))?$/.exec(String(s || ''));
   return m ? { id: m[1], ver: +m[2], act: m[3], a: m[4] == null ? -1 : +m[4], b: m[5] == null ? -1 : +m[5] } : null;
 }
@@ -193,17 +196,24 @@ function sumText(c, q, ctx) {
   L.push('', STOCK_T, 'לאשר? אפשר גם לכתוב מה לשנות.');
   return L.join('\n');
 }
-function multiText(c, ask) {
+const prT = (o, ctx) => (o.pr ? money(o.pr) + (ctx && ctx.ws ? ' לפני מע"מ' : '') : o.vb ? 'המחיר לפי הסניף' : '');
+function multiText(c, ask, ctx) { // עד 3,500 תווים (ווצאפ חותך ב-4,000): קודם מקצרים את "נרשמו", ואז משאירים שורות להודעה הבאה
+  let t = multiOf(c, ask, ctx, 25);
+  if (t.length > 3500) t = multiOf(c, ask, ctx, 5);
+  while (t.length > 3500 && ask.m.length > 1) { ask.m.pop(); t = multiOf(c, ask, ctx, 5); }
+  return t;
+}
+function multiOf(c, ask, ctx, dn) {
   const at = new Map(ask.m.map((x) => [x.i, x])), of = (st) => ask.m.filter((x) => x.st === st), L = ['קיבלתי את הרשימה – ' + c.items.length + ' פריטים.'];
   const done = c.items.filter((l, i) => !at.has(i) && l.pid && l.qty != null), head = (x) => { const l = c.items[x.i]; return '*' + (x.i + 1) + '. ' + cut(nm(l), 60) + '*' + (l.qty != null ? ' – ' + qtyT(l.qty) + ' יח\'' : ' – חסרה גם כמות'); };
-  if (done.length) L.push('', '✅ *נרשמו:*', ...done.slice(0, 25).map((l) => '• ' + cut(lineT(l), 80)), ...(done.length > 25 ? ['• ועוד ' + (done.length - 25)] : []));
-  const pk = of('pick'), out = of('out'), no = of('none'), qt = of('qty'), opts = (x) => (x.opts || []).map((o, j) => LET[j] + '. ' + cut(o.name, 70) + (o.pr ? ' – ' + money(o.pr) : ''));
+  if (done.length) L.push('', '✅ *נרשמו:*', ...done.slice(0, dn).map((l) => '• ' + cut(lineT(l), 80)), ...(done.length > dn ? ['• ועוד ' + (done.length - dn)] : []));
+  const pk = of('pick'), out = of('out'), no = of('none'), qt = of('qty'), opts = (x) => (x.opts || []).map((o, j) => LET[j] + '. ' + cut(o.name, 70) + (prT(o, ctx) ? ' – ' + prT(o, ctx) : ''));
   if (pk.length) { L.push('', '📝 *נא לבחור סוג:*'); for (const x of pk) L.push(head(x), ...opts(x), ...(x.more ? ['לכל הסוגים – לכתוב "עוד ' + (x.i + 1) + '"'] : [])); }
   if (out.length) { L.push('', '⏳ *לא זמינים כרגע:*'); for (const x of out) L.push(head(x), ...(x.opts && x.opts.length ? ['אפשר במקום:', ...opts(x)] : [])); }
   if (no.length) L.push('', '❓ *לא נמצאו – נא לכתוב את השם אחרת:*', ...no.map(head));
   if (qt.length) L.push('', '🔢 *חסרה כמות:*', ...qt.map((x) => '*' + (x.i + 1) + '. ' + cut(nm(c.items[x.i]), 60) + '*'));
   if (ask.n > ask.m.length) L.push('', 'אחריהם נעבור על עוד ' + (ask.n - ask.m.length) + ' פריטים.');
-  const p = pk.concat(out).filter((x) => x.opts && x.opts.length), ex = p.slice(0, 2).map((x, j) => (x.i + 1) + LET[Math.min(j, x.opts.length - 1)] + (c.items[x.i].qty == null ? ' 10 יחידות' : '')).concat(qt.slice(0, 1).map((x) => (x.i + 1) + ': 10 יחידות'), no.slice(0, 1).map((x) => 'להסיר את ' + (x.i + 1)));
+  const p = pk.concat(out).filter((x) => x.opts && x.opts.length), ex = p.slice(0, 2).map((x, j) => (x.i + 1) + LET[Math.min(j, x.opts.length - 1)] + (c.items[x.i].qty == null ? ' 10 יחידות' : '')).concat(qt.slice(0, 1).map((x) => (x.i + 1) + ': 10 יחידות'), no.concat(out.filter((x) => !(x.opts && x.opts.length))).slice(0, 1).map((x) => 'להסיר את ' + (x.i + 1)));
   L.push('', 'אפשר לענות על הכול בהודעה אחת. לדוגמה: ' + ex.join(', '));
   return L.join('\n');
 }
@@ -239,7 +249,7 @@ function render(c, ask, ctx, q) {
   const l = ask.i != null ? c.items[ask.i] : null;
   switch (ask.k) {
     case 'who': return Object.assign({ text: (c.items.length ? 'קיבלתי את ההזמנה (' + (c.items.length === 1 ? 'פריט אחד' : c.items.length + ' פריטים') + '). ' : '') + 'לפני שממשיכים, נא לאשר: האם ההזמנה עבור *' + cut(ask.nm, 60) + '*?' }, btns([[bid(c, 'whoY'), '✅ כן, זה הלקוח'], [bid(c, 'whoN'), 'לא, לקוח אחר'], [bid(c, 'agent'), AGENT]]));
-    case 'multi': return Object.assign({ text: multiText(c, ask) }, (() => { const R = []; for (const x of ask.m) (x.opts || []).forEach((o, j) => R.push([bid(c, 'pick', x.i, j), (x.i + 1) + LET[j] + '. ' + o.name, [Array.from(o.name).length > 20 ? cut(o.name, 45) : '', o.pr ? money(o.pr) : ''].filter(Boolean).join(' · ')])); return R.length && R.length <= 8 ? list('בחירה מהרשימה', R) : {}; })());
+    case 'multi': return Object.assign({ text: multiText(c, ask, ctx) }, (() => { const R = []; for (const x of ask.m) (x.opts || []).forEach((o, j) => R.push([bid(c, 'pick', x.i, j), (x.i + 1) + LET[j] + '. ' + o.name, [Array.from(o.name).length > 20 ? cut(o.name, 45) : '', prT(o, ctx)].filter(Boolean).join(' · ')])); return R.length && R.length <= 8 ? list('בחירה מהרשימה', R) : {}; })());
     case 'pick': { // עד 10 שורות ברשימה של ווצאפ: יותר מ-8 סוגים – 7 בכל פעם ו"עוד סוגים"
       const n = ask.opts.length, big = n > PICK_ALL, p = big && ask.p > 0 && ask.p * PICK_PG < n ? ask.p : 0, from = p * PICK_PG, L = ask.opts.slice(from, big ? from + PICK_PG : PICK_ALL);
       const more = !big ? [] : [from + PICK_PG < n ? [bid(c, 'more', ask.i, p + 1), 'לסוגים נוספים ◀', 'עוד ' + (n - from - PICK_PG)] : [bid(c, 'more', ask.i, 0), 'לתחילת הרשימה']];
@@ -276,7 +286,8 @@ function lineMenu(c, i) {
   return Object.assign({ text: '*' + cut(nm(l), 100) + '*\nכמות עכשיו: ' + (l.qty != null ? qtyT(l.qty) : 'לא נבחרה') }, list('לבחירה מהרשימה', [[bid(c, 'lp', i), '➕ הוספת יחידה'], [bid(c, 'lm', i), '➖ הפחתת יחידה'], [bid(c, 'lq', i), '🔢 שינוי הכמות'], [bid(c, 'ls', i), '🔄 החלפת המוצר'], [bid(c, 'del', i), '🗑 הסרה מההזמנה'], [bid(c, 'back'), '↩ חזרה לסיכום']]));
 }
 const OK_RE = /^\s*(כן[,.]?\s*)?(אני\s+)?(מאשר|מאשרת|מאשרים|מאושר|אישור)\s*((את\s+)?ההזמנה)?\s*[.!✅👍]*\s*$/;
-const canOk = (c, ver) => !!(c && c.ask && c.ask.k === 'sum' && c.sentVer === c.ver && ver === c.ver);
+const LOOK = ['padd', 'cat', 'promo', 'add']; // הלקוח רק הסתכל ברשימות אחרי הסיכום – הכפתור שבסיכום עדיין תקף
+const canOk = (c, ver, btn) => !!(c && c.ask && (c.ask.k === 'sum' || (btn === true && !c.qt && LOOK.includes(c.ask.k))) && c.sentVer === c.ver && ver === c.ver);
 const numOf = (t) => { const m = /^\s*(\d{1,6}(?:\.\d{1,3})?)\s*(יח['׳]?|יחידות|חבילות|קרטונים|מארזים)?\s*[.!]?\s*$/.exec(String(t || '')); return m ? SO.qtyOk(m[1]) : null; };
 const AGENT_RE = /^\s*(נציג|נציג אנושי|אני רוצה נציג|לדבר עם נציג|נציג בבקשה|נציגה|(👤\s*)?(למעבר ל|מעבר ל)?נציג( אנושי)?)\s*[.!]*\s*$/;
 // 13–19 ספרות שעוברות בדיקת כרטיס (Luhn) → מוסתר

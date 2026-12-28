@@ -158,9 +158,11 @@ const sigOf = (q) => JSON.stringify([q.gross, q.items.map((i) => [i.pid, i.qty, 
 // S: { db, wa, d, c (הסל), ctx, now, reply, pre[], pass, noRender }
 const custNm = (c) => WO.str(String(c.get('bn') || c.get('name') || 'הלקוח הרשום'), 60);
 // "לא, לקוח אחר": בהזמנה הזו אין לקוח רשום – מחיר רגיל, בלי הכתובת והמחירים שלו
-const dropCust = (ctx, no) => { if (ctx.cust && ctx.cust.id === no) Object.assign(ctx, { cust: null, ws: false, blk: false, addr: '' }); };
+const dropCust = (ctx, no) => { if (ctx.cust && ctx.cust.id === no) Object.assign(ctx, { cust: null, ws: false, blk: false, addr: '', no }); };
+// לקוח רשום שעוד לא אישר שזה הוא: רשימות ומחירים כמו לכל לקוח פרטי
+const pubCtx = (S) => (S.ctx.cust && S.d.cfm !== S.ctx.cust.id && !S.d.custPick && !S.staff ? Object.assign({}, S.ctx, { cust: null, ws: false }) : S.ctx);
 const whoYes = (S) => { S.d.cfm = S.ctx.cust.id; S.c.miss = 0; bump(S.c); return show(S); };
-const whoNo = (S) => { S.c.cno = S.ctx.cust.id; S.d.custId = null; dropCust(S.ctx, S.c.cno); S.bought = new Set(); S.c.miss = 0; bump(S.c); return show(S); };
+const whoNo = (S) => { S.c.cno = S.ctx.cust.id; S.d.custId = null; dropCust(S.ctx, S.c.cno); S.bought = new Set(); S.c.items = S.c.items.filter((l) => !l.ag); S.c.miss = 0; bump(S.c); return show(S); };
 const setNeed = (S, why, man) => { S.d.need = why; S.d.needAt = S.now; if (man) S.d.man = true; };
 const bump = (c) => { c.ver++; delete c.okVer; };
 const toAgent = (S, why, text) => { setNeed(S, why, true); S.reply = { text: text || 'מעביר לנציג. נחזור אליכם בהקדם.' }; };
@@ -266,7 +268,7 @@ async function onBtn(S, b) {
   const a = c.ask || {}, stale = b.ver !== c.ver, l = c.items[b.a];
   const old = () => { S.pre.push('ההזמנה השתנתה בינתיים. זה המצב המעודכן:'); return show(S); };
   if (b.act === 'qok') return !stale && c.qt && a.k === 'qt' ? order(S) : old();
-  if (b.act === 'ok') return !stale && WO.canOk(c, b.ver) ? approve(S) : old();
+  if (b.act === 'ok') return !stale && WO.canOk(c, b.ver, true) ? approve(S) : old();
   delete c.cq;
   if (b.act === 'cancelY') return cancelAll(S);
   if (b.act === 'back') return show(S);
@@ -277,16 +279,17 @@ async function onBtn(S, b) {
   if (b.act === 'edit') { if (!c.items.length) return show(S); S.reply = WO.editMenu(c, b.a); return; }
   if ((b.act === 'name' || b.act === 'addr') && a.k === b.act && a.sug) { c[b.act] = a.sug; bump(c); return show(S); }
   if (b.act === 'whoY' || b.act === 'whoN') return S.ctx.cust && a.k === 'who' ? (b.act === 'whoY' ? whoYes(S) : whoNo(S)) : show(S);
+  if (b.act === 'cg' || b.act === 'cl') return catPick(S, { id: b.s, leaf: b.act === 'cl' });
+  if (b.act === 'pm') return promoPick(S, b.s);
+  if (b.act === 'pp') { const P = await S.db.doc('prod/' + b.s).get(), n = P.exists && P.get('on') !== false ? pName(P.data()) : ''; if (!n) { S.pre.push('המוצר הזה כבר לא זמין.'); return show(S); } if (c.items.length >= WO.LINES_MAX) return toAgent(S, 'big'); c.items.push({ txt: n, qty: null, unit: '', pid: P.id, n }); c.miss = 0; bump(c); return show(S); }
   if (stale) return old(); // מכאן – פעולות לפי מספר שורה / אפשרות: רק על הגרסה שהלקוח ראה
   if (b.act === 'pick' && ['pick', 'out'].includes(a.k) && a.i === b.a && l && a.opts && a.opts[b.b]) { const o = a.opts[b.b]; c.items[b.a] = Object.assign({ txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }, l.incC ? { incC: l.incC } : {}); bump(c); return show(S); }
   if (b.act === 'pick' && a.k === 'multi' && l) { const x = (a.m || []).find((y) => y.i === b.a), o = x && x.opts && x.opts[b.b]; if (o) { setOpt(c, b.a, o); bump(c); } return show(S); }
-  if (b.act === 'cat' && a.k === 'cat' && a.opts[b.a]) return catPick(S, a.opts[b.a]);
+  if (['catp', 'pg', 'prmp', 'padd'].includes(b.act) && b.b !== (c.bv || 0)) { S.reply = { text: 'זו רשימה קודמת. אפשר להמשיך מהרשימה האחרונה, או לכתוב את שם המוצר והכמות.' }; return; }
   if (b.act === 'catp' && a.k === 'cat') return catPage(S, a.opts, b.a, a.tt);
   if (b.act === 'pg' && a.k === 'padd' && a.all) return prodPage(S, a.all, b.a, a.tt);
-  if (b.act === 'prm' && a.k === 'promo' && a.opts[b.a]) return prodPage(S, await named(S, a.opts[b.a].pids), 0, a.opts[b.a].t);
   if (b.act === 'prmp' && a.k === 'promo') return promos(S, b.a);
   if (b.act === 'more' && a.k === 'pick' && a.i === b.a && l) { S.reply = WO.render(c, Object.assign({}, a, { p: b.b }), S.ctx); return deco(S, Object.assign({}, a, { p: b.b })); }
-  if (b.act === 'padd' && a.k === 'padd' && a.opts[b.a]) { const o = a.opts[b.a]; c.items.push({ txt: o.name, qty: null, unit: '', pid: o.id, n: o.name }); bump(c); return show(S); }
   if (b.act === 'ctq' && a.k === 'ct' && a.i === b.a && l && a.opts[b.b]) { l.qty = a.opts[b.b]; bump(c); return show(S); }
   if (b.act === 'br' && a.k === 'br' && a.opts[b.a]) { c.br = a.opts[b.a].id; bump(c); return show(S); }
   if (b.act === 'zone' && S.ctx.cfg.zones[b.a]) { c.zone = S.ctx.cfg.zones[b.a].name; bump(c); return show(S); }
@@ -334,13 +337,14 @@ async function onText(S, text, o, img, at) {
     if (['sum', 'qt'].includes(k) && c.sentVer === c.ver) { if (++c.miss > WO.MISS_MAX) return toAgent(S, 'miss'); S.pre.push(k === 'sum' ? 'כדי לאשר את ההזמנה, לוחצים על "אישור ההזמנה" או כותבים: מאשר' : 'כדי להזמין לפי ההצעה, לוחצים על "אישור והזמנה" או כותבים: מאשר'); return show(S); }
   }
   if (c && c.ask && c.ask.k === 'who' && S.ctx.cust) {
-    if (YES_RE.test(t) || WO.OK_RE.test(t)) return whoYes(S);
-    if (/^\s*לא(\s*[,.!]|\s*$|\s+(נכון|לקוח|זה|אני))/.test(t) && !/\d/.test(t)) return whoNo(S);
+    if (YES_RE.test(t) || WO.OK_RE.test(t) || WHO_Y.test(t)) return whoYes(S);
+    if (WHO_N.test(t)) return whoNo(S);
   }
   if (c && c.ask && c.ask.k === 'multi') { // "2א, 4ב, 3: 10" · "עוד 2" – כל הרשימה בהודעה אחת
     const m = /^\s*(?:עוד|כל הסוגים(?: של)?|לראות עוד)\s+(\d{1,2})\s*$/.exec(t), x = m && (c.ask.m || []).find((y) => y.i === +m[1] - 1 && y.st === 'pick');
     if (x) { c.fo = x.i; c.miss = 0; bump(c); return show(S); }
     const P = WO.parseMulti(t, c.ask);
+    if (P && c.mAt && at + 1000 < c.mAt && c.mp && c.mp !== c.ms) { S.pre.push('המספרים ברשימה השתנו בזמן שכתבתם, ולכן לא שיניתי כלום. זו הרשימה המעודכנת:'); return show(S); } // נכתב לפי הרשימה הקודמת
     if (P) {
       const D = P.filter((y) => y.del).map((y) => y.i);
       for (const y of P) { const l = c.items[y.i]; if (!l || y.del) continue; if (y.o) setOpt(c, y.i, y.o); if (y.qty != null) { c.items[y.i].qty = y.qty; c.items[y.i].unit = CT_RE.test(y.unit) ? 'קרטון' : ''; } }
@@ -348,7 +352,7 @@ async function onText(S, text, o, img, at) {
     }
   }
   if (c && c.ask && c.ask.k === 'cat' && t.length <= 40) { const H = c.ask.opts.filter((o) => PM.key(o.name) === PM.key(t)), N = H.length ? H : narrow(c.ask.opts, t); if (N.length === 1) return catPick(S, N[0]); }
-  if (!img && WO.PROMO_RE.test(t)) return promos(S, 0);
+  if (!img && WO.PROMO_RE.test(t) && !PROMO_NO.test(t)) return promos(S, 0);
   if (!img && BROWSE_RE.test(t)) return browse(S);
   if (WO.OK_RE.test(t) && c && c.qt && c.ask && c.ask.k === 'qt') return c.sentVer === c.ver && at > (c.sentAt || 0) ? order(S) : show(S);
   if (WO.OK_RE.test(t) && c) return WO.canOk(c, c.ver) && at > (c.sentAt || 0) ? approve(S) : show(S); // אישור מוקלד – רק אם נכתב אחרי שהסיכום הזה יצא
@@ -363,6 +367,10 @@ async function onText(S, text, o, img, at) {
   const r = await ask(S, t, o, img);
   if (r === 'saving') { if (c) { setNeed(S, 'saving'); } S.pass = true; return; }
   if (r.intent === 'agent') return toAgent(S, 'agent');
+  if (a.k === 'who' && S.ctx.cust) { // "כן, ותוסיפו גם…" / "לא, אני יוסי" – התשובה, וגם מה שנכתב אחריה
+    const y = /^\s*כן(?![א-ת])/.test(t) || (r.intent === 'approve' && !/^\s*לא(?![א-ת])/.test(t)), some = r.ops.length || r.addr || r.dlv || r.note;
+    if (y) { S.d.cfm = S.ctx.cust.id; if (!some) return whoYes(S); } else if (/^\s*לא(?![א-ת])/.test(t) && !some && ['other', 'order'].includes(r.intent)) { if (r.name) c.name = r.name; return whoNo(S); }
+  }
   if (!r.ops.length && !r.addr && ['question', 'price', 'other', 'status'].includes(r.intent)) {
     const f = r.faq >= 0 && r.intent !== 'status' ? faqOf(S)[r.faq] : null, recent = S.d.last && S.d.last.at > S.now - 14 * 864e5 && !(c && c.items.length);
     if (S.ctx.cfg.ship && S.ctx.cfg.eta && !ETA_NO.test(t) && (ETA_Q.test(t) || (f && f.k === 'eta')) && !(recent && r.intent === 'status')) return info(S, (SHIP_Q.test(t) ? WO.shipInfo(S.ctx) : S.ctx.cfg.eta) + (recent ? '\nלבדיקת הזמנה שכבר ביצעתם אפשר לכתוב "איפה ההזמנה שלי" או "נציג".' : ''));
@@ -410,8 +418,9 @@ const ANS_SYS = ['SEC-CHAT-V1 WA-ANS', 'את עונה ללקוח של עסק ב�
   'ok:true רק כשהתשובה המלאה נמצאת במידע העסק. אז text = תשובה קצרה, מכובדת וברורה בעברית, בלי להוסיף עובדה, מחיר, מועד או הבטחה שלא כתובים שם.',
   'ok:false בכל מקרה אחר: המידע חסר או חלקי, תלונה, מוצר פגום, החזר, ביטול, הנחה מיוחדת, הזמנה שכבר בוצעה, תשלום או חשבון של הלקוח, או בקשה לדבר עם אדם.'].join('\n');
 const ANS_DECL = [{ name: 'answerCustomer', description: 'תשובה לשאלת הלקוח מתוך מידע העסק', parameters: { type: 'object', properties: { ok: { type: 'boolean' }, text: { type: 'string' } }, required: ['ok'] } }];
+const ANS_NO = /שבור|פגום|חסר|הגיע|קיבל|עוד לא|עדיין|לבטל|ביטול|בוטל|תלונה|החזר|זיכוי|איחור|מאחר|נציג|(הזמנה|משלוח|הזמנות|חוב|חשבון|חשבונית) שלי|איפה (ה)?(הזמנה|משלוח)/; // תלונה או הזמנה קיימת
 async function answer(S, t, o) {
-  if (t.length > 400 || SHIP_NO.test(t) || ETA_NO.test(t)) return null;
+  if (t.length > 400 || ANS_NO.test(t)) return null;
   try {
     const { ctx } = S, pub = await WA().pubInfo(S.db);
     const L = pub.facts.concat((S.faq || []).map((x) => 'שאלה: ' + x.q + ' תשובה: ' + x.a), ctx.brs.length ? ['הסניפים: ' + ctx.brs.map((b) => b.name).join(', ')] : [], [WO.shipInfo(ctx), WO.HELP, ctx.cfg.pick ? 'אפשר לאסוף את ההזמנה בעצמכם.' : '', ctx.cfg.payLink ? '' : 'לתשלום: נציג מתקשר לקבלת פרטי האשראי אחרי האישור.', 'אפשר לקבל כאן רשימת מוצרים, מבצעים, מחירים והצעת מחיר.'].filter(Boolean));
@@ -422,9 +431,13 @@ async function answer(S, t, o) {
     return x;
   } catch (e) { logger.warn('wa-ord: answer failed', { reason: reasonOf(e) }); return null; }
 }
-const BROWSE_RE = /^(?=[^\n\d]{1,70}$)(?!.*(שלחתי|הזמנתי|ששלחתי|ההזמנה שלי)).*(רשימ(ה|ת)|קטלוג|קטגורי(ה|ות)|סוגי).{0,15}(מוצר|פריט|מלאי|שלכם)|^\s*(קטגוריות|קטלוג|מוצרים|מה יש לכם( למכור)?|מה אתם מוכרים)\s*[?.!]*\s*$/;
+const PROMO_NO = /\d|וסי[פף]|תרשמ|תזמינ|להזמין|רוצה|צריכ/; // הזמנה שיש בה המילה "מבצע" – למודל
+const WHO_W = 'זה|זו|אני|נכון|הלקוח|לקוח|אחר|עבור\\S*|בשביל\\S*|שלנו|שלי|אנחנו|תודה|ההזמנה|הוא|היא|הזה|לא|טעות|בדיוק|בטח';
+const WHO_Y = new RegExp('^\\s*כן[\\s,.!]*((?!לא|אחר|טעות)(' + WHO_W + ')[\\s,.!]*)*$'), WHO_N = new RegExp('^\\s*לא[\\s,.!]*((' + WHO_W + ')[\\s,.!]*)*$');
+const BROWSE_RE = /^(?=[^\n\d]{1,70}$)(?!.*(שלחתי|הזמנתי|ששלחתי|ההזמנה שלי)).*(רשימ(ה|ת)|קטלוג|קטגורי(ה|ות)|סוגי).{0,15}(מוצר|פריט|מלאי|שלכם)[^:,]*$|^\s*(קטגוריות|קטלוג|מוצרים|מה יש לכם( למכור)?|מה אתם מוכרים)\s*[?.!]*\s*$/;
 const setOpt = (c, i, o) => { const l = c.items[i]; c.items[i] = Object.assign({ txt: l.txt, qty: l.qty, unit: l.unit || '', pid: o.id, n: o.name }, l.incC ? { incC: l.incC } : {}); };
 const PG = 8, ALL_MAX = 60;
+const view1 = (c) => (c.bv = ((c.bv || 0) % 9000) + 1), pid1 = (c, act, id) => WO.bid(c, act, id); // bv – מספר הרשימה שעל המסך: "הבא" של רשימה ישנה לא מדפדף ברשימה אחרת
 const lead = (S, text) => { const x = S.hello ? S.hello + '\n\n' + text : text; if (S.hello) { S.d.hi = S.now; S.hello = ''; } return x; };
 const pName = (p) => String(p.name || '').slice(0, 100);
 async function named(S, ids) { const m = new Map((await catIdx(S.db)).P.map((x) => [x.id, x.p])); return ids.filter((i) => m.has(i)).map((i) => ({ id: i, name: pName(m.get(i)) })); }
@@ -433,12 +446,12 @@ async function prodPage(S, all, p, tt) {
   openCart(S);
   const c = S.c, A = all.slice(0, ALL_MAX);
   let V = [];
-  for (p = Math.max(0, p || 0); p * PG < A.length; p++) { V = await optsOf(S.db, A.slice(p * PG, p * PG + PG), c, S.ctx, 1); if (V.length) break; }
+  for (p = Math.max(0, p || 0); p * PG < A.length; p++) { V = await optsOf(S.db, A.slice(p * PG, p * PG + PG), c, pubCtx(S), 1); if (V.length) break; }
   if (!V.length) { S.reply = { text: lead(S, 'לא מצאתי כרגע מוצרים נוספים להצגה. אפשר לכתוב שם של מוצר ואבדוק.') }; c.ask = { k: 'empty' }; return; }
-  const next = (p + 1) * PG < A.length, vat = S.ctx.ws ? ' לפני מע"מ' : '';
+  const next = (p + 1) * PG < A.length, vat = pubCtx(S).ws ? ' לפני מע"מ' : '', bv = view1(c);
   c.ask = { k: 'padd', opts: V, all: A, p, tt: tt || '' }; c.miss = 0;
   S.reply = Object.assign({ text: lead(S, (tt ? '*' + tt + '*\n' : '') + V.map((o) => '• ' + WO.cut(o.name, 80) + (o.pr ? ' – ' + WO.money(o.pr) + vat : '')).join('\n') + (all.length > PG ? '\n\n(' + (p * PG + 1) + '–' + Math.min(A.length, p * PG + PG) + ' מתוך ' + all.length + ')' : '') + '\n\nלהוספה להזמנה – לבחור מהרשימה, או לכתוב את שם המוצר והכמות.') },
-    WO.list('לבחירת מוצר', V.map((o, j) => [WO.bid(c, 'padd', j), o.name, (Array.from(o.name).length > 24 ? WO.cut(o.name, 48) + ' ' : '') + (o.pr ? WO.money(o.pr) : '')]).concat(next ? [[WO.bid(c, 'pg', p + 1), 'למוצרים נוספים ◀']] : p ? [[WO.bid(c, 'pg', 0), 'לתחילת הרשימה']] : [])));
+    WO.list('לבחירת מוצר', V.map((o) => [pid1(c, 'pp', o.id), o.name, (Array.from(o.name).length > 24 ? WO.cut(o.name, 48) + ' ' : '') + (o.pr ? WO.money(o.pr) : '')]).concat(next ? [[WO.bid(c, 'pg', p + 1, bv), 'למוצרים נוספים ◀']] : p ? [[WO.bid(c, 'pg', 0, bv), 'לתחילת הרשימה']] : [])));
 }
 // הקטגוריות שיש בהן מוצרים: ראשיות, ובתוכן משניות
 async function catTree(S) {
@@ -453,10 +466,10 @@ async function catTree(S) {
 function catPage(S, L, p, tt) {
   openCart(S);
   const c = S.c, A = L.slice(0, ALL_MAX); p = p * PG < A.length ? Math.max(0, p) : 0;
-  const V = A.slice(p * PG, p * PG + PG);
+  const V = A.slice(p * PG, p * PG + PG), bv = view1(c);
   c.ask = { k: 'cat', opts: A, p, tt: tt || '' }; c.miss = 0;
   S.reply = Object.assign({ text: lead(S, '*' + (tt || 'הקטגוריות שלנו') + '*\n' + A.map((k) => '• ' + k.name).join('\n') + '\n\nאפשר לבחור מהרשימה, לכתוב שם של קטגוריה, או לכתוב ישר מה מחפשים.') },
-    WO.list('לבחירת קטגוריה', V.map((k, j) => [WO.bid(c, 'cat', p * PG + j), k.name, k.n ? k.n + ' מוצרים' : '']).concat((p + 1) * PG < A.length ? [[WO.bid(c, 'catp', p + 1), 'לקטגוריות נוספות ◀']] : p ? [[WO.bid(c, 'catp', 0), 'לתחילת הרשימה']] : [])));
+    WO.list('לבחירת קטגוריה', V.map((k) => [pid1(c, k.leaf ? 'cl' : 'cg', k.id), k.name, k.n ? k.n + ' מוצרים' : '']).concat((p + 1) * PG < A.length ? [[WO.bid(c, 'catp', p + 1, bv), 'לקטגוריות נוספות ◀']] : p ? [[WO.bid(c, 'catp', 0, bv), 'לתחילת הרשימה']] : [])));
 }
 async function browse(S) {
   const t = await catTree(S);
@@ -468,9 +481,18 @@ async function catPick(S, o) {
   if (!k) return browse(S);
   const kids = t.srt(k.kids);
   if (kids.length > 1 && !o.leaf) return catPage(S, kids.map((x) => ({ id: x.id, name: x.name, n: x.n })).concat(k.n ? [{ id: k.id, name: 'אחר – ' + k.name, n: k.n, leaf: true }] : []), 0, k.name);
-  const ids = new Set([k.id].concat(o.leaf ? [] : k.kids.map((x) => x.id))), bt = S.bought || new Set();
+  const ids = new Set([k.id].concat(o.leaf ? [] : k.kids.map((x) => x.id))), bt = (pubCtx(S) === S.ctx && S.bought) || new Set();
   const L = t.P.filter((x) => ids.has(x.p.cat)).map((x) => ({ id: x.id, name: pName(x.p) })).sort((a, b) => bt.has(b.id) - bt.has(a.id) || a.name.localeCompare(b.name, 'he'));
   return prodPage(S, L, 0, k.name);
+}
+// המוצרים של מבצע: לפי מוצר או לפי קטגוריה. all – מבצע על כל המוצרים
+const promoPids = (x, ix) => { const own = [].concat(x.pids || [], x.buy || [], x.type === 'bxgy' ? x.get || [] : []), cs = new Set(x.cats || []), has = new Set(ix.P.map((y) => y.id)); return [...new Set(own.filter((i) => has.has(i)).concat(cs.size ? ix.P.filter((y) => cs.has(y.p.cat)).map((y) => y.id) : []))]; };
+const promoWide = (x) => ['basket', 'basketGift'].includes(x.type) || (['pct', 'amt', 'fixed', 'nForX'].includes(x.type) && !(x.pids || []).length && !(x.cats || []).length);
+async function promoPick(S, id) {
+  const [d, ix] = await Promise.all([S.db.doc('promo/' + id).get(), catIdx(S.db)]), x = d.exists ? Object.assign({}, d.data(), { id }) : null;
+  if (!x || !OP.live([x], { at: S.now, br: brOf(S.c, S.ctx) }).length) return info(S, 'המבצע הזה כבר לא פעיל. לרשימה המעודכנת אפשר לכתוב "מבצעים".');
+  const L = await named(S, promoPids(x, ix));
+  return prodPage(S, L, 0, L.length === 1 ? L[0].name : WO.str(typeof x.n === 'string' ? x.n : '', 60) || 'מוצרי המבצע');
 }
 // המבצעים שחלים עכשיו על הזמנה, החדשים קודם
 async function promos(S, p) {
@@ -479,18 +501,18 @@ async function promos(S, p) {
   if (S.ctx.ws) return none('המבצעים מיועדים ללקוחות פרטיים. את המחירים שלכם אפשר לקבל כאן: לכתוב "הצעת מחיר" ואת רשימת המוצרים.');
   const [all, ix] = await Promise.all([require('./lib/promo-read').all(S.db, { who: 'wa' }), catIdx(S.db)]);
   const nm = new Map(ix.P.map((x) => [x.id, pName(x.p)])), when = (x) => (typeof x.from === 'string' ? x.from : '') || new Date(x.at || 0).toISOString().slice(0, 10);
-  const A = OP.live(all, { at: S.now, br: brOf(c, S.ctx) }).map((x) => ({ x, pids: [...new Set([].concat(x.pids || [], x.buy || [], x.type === 'bxgy' ? x.get || [] : []))].filter((i) => nm.has(i)) })).filter((y) => y.pids.length || ['basket', 'basketGift'].includes(y.x.type))
+  const A = OP.live(all, { at: S.now, br: brOf(c, S.ctx) }).map((x) => ({ x, pids: promoPids(x, ix) })).filter((y) => y.pids.length || promoWide(y.x))
     .sort((a, b) => when(b.x).localeCompare(when(a.x)) || (b.x.at || 0) - (a.x.at || 0));
   if (!A.length) return none('כרגע אין מבצעים פעילים. אפשר לכתוב שם של מוצר ואשלח את המחיר, או "רשימת מוצרים".');
   p = p * PG < A.length ? Math.max(0, p) : 0;
   const V = A.slice(p * PG, p * PG + PG), one = V.filter((y) => y.pids.length === 1).map((y) => y.pids[0]);
   const D = new Map((one.length ? await S.db.getAll(...[...new Set(one)].map((i) => S.db.doc('prod/' + i))) : []).map((d) => [d.id, d.exists ? SO.priceOf(d.data(), null, brOf(c, S.ctx)) / 100 : 0]));
-  const R = V.map((y) => ({ t: WO.promoText(y.x, y.pids.map((i) => nm.get(i)), D.get(y.pids[0]) || 0), nm: y.pids.length === 1 ? nm.get(y.pids[0]) : WO.str(typeof y.x.n === 'string' ? y.x.n : '', 60) || 'מבצע', pids: y.pids.slice(0, 40), bad: y.x.type === 'fixed' && y.pids.length === 1 && D.get(y.pids[0]) > 0 && y.x.price / 100 >= D.get(y.pids[0]) })).filter((y) => y.t && !y.bad);
-  const next = (p + 1) * PG < A.length, opts = R.filter((y) => y.pids.length).map((y) => ({ name: y.nm, pids: y.pids, t: y.t.replace(/\*/g, '') }));
+  const R = V.map((y) => ({ t: WO.promoText(y.x, y.pids.length ? y.pids.map((i) => nm.get(i)) : ['basket', 'basketGift'].includes(y.x.type) ? [WO.str(typeof y.x.n === 'string' ? y.x.n : '', 60) || 'מבצע'] : ['כל המוצרים'], D.get(y.pids[0]) || 0), nm: y.pids.length === 1 ? nm.get(y.pids[0]) : WO.str(typeof y.x.n === 'string' ? y.x.n : '', 60) || 'מבצע', id: y.x.id, pids: y.pids, bad: y.x.type === 'fixed' && y.pids.length === 1 && D.get(y.pids[0]) > 0 && y.x.price / 100 >= D.get(y.pids[0]) })).filter((y) => y.t && !y.bad);
+  const next = (p + 1) * PG < A.length, opts = R.filter((y) => y.pids.length).map((y) => ({ name: y.nm, id: y.id, t: y.t.replace(/\*/g, '') }));
   if (!R.length) return next ? promos(S, p + 1) : none('כרגע אין מבצעים נוספים.');
-  c.ask = { k: 'promo', opts, p }; c.miss = 0;
+  const bv = view1(c); c.ask = { k: 'promo', opts, p }; c.miss = 0;
   S.reply = Object.assign({ text: lead(S, (p ? 'עוד מבצעים:' : '*המבצעים שלנו עכשיו* (החדשים קודם):') + '\n\n' + R.map((y) => '🏷️ ' + y.t).join('\n') + (next ? '\n\n(' + (p * PG + 1) + '–' + (p * PG + PG) + ' מתוך ' + A.length + ')' : '') + '\n\nלהזמנה – לבחור מהרשימה, או לכתוב את שם המוצר והכמות.') },
-    opts.length || next ? WO.list('לבחירת מבצע', opts.map((y, j) => [WO.bid(c, 'prm', j), y.name, WO.cut(y.t, 70)]).concat(next ? [[WO.bid(c, 'prmp', p + 1), 'למבצעים נוספים ◀']] : [])) : {});
+    opts.length || next ? WO.list('לבחירת מבצע', opts.map((y) => [pid1(c, 'pm', y.id), y.name, WO.cut(y.t, 70)]).concat(next ? [[WO.bid(c, 'prmp', p + 1, bv), 'למבצעים נוספים ◀']] : [])) : {});
 }
 const relist = (S, a, pre) => { S.reply = WO.render(S.c, a, S.ctx); S.reply.text = pre + '\n\n' + S.reply.text; S.c.miss = 0; deco(S, a); };
 const MORE_RE = /^\s*(ו?גם|ו?עוד|ו?(ל|ת)?הוסי[פף]|תוסי[פף])(\s|$)/; // "וגם 3 צלחות" – תוספת, לא תשובה על הסוג
@@ -625,7 +647,7 @@ const latest = (q, f, n) => q.orderBy(f, 'desc').limit(n).get().catch((e) => { i
 async function myOrders(db, ctx, n) { // רק הזמנות של הטלפון ששלח
   if (!ctx.phone) return [];
   const s = await latest(db.collection('ord').where('cust.phone', '==', ctx.phone), 'at', Math.max(n, 30));
-  return s.docs.map((x) => Object.assign({ id: x.id }, x.data())).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, n);
+  return s.docs.map((x) => Object.assign({ id: x.id }, x.data())).filter((x) => !ctx.no || x.custId !== ctx.no).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, n);
 }
 const amtOf = (o) => (typeof o.gross === 'number' ? o.gross : o.total || 0);
 const dm = (t) => new Date(t).toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric' });
@@ -638,12 +660,12 @@ async function again(S) {
   const o = (await myOrders(S.db, S.ctx, 20)).find((x) => x.status !== 'cancel' && (x.items || []).some((i) => i.pid));
   openCart(S);
   if (!o) { S.c.ask = { k: 'empty' }; S.reply = { text: (S.hello ? S.hello + '\n\n' : '') + 'לא מצאתי הזמנה קודמת למספר הזה. מה להזמין?' }; S.d.hi = S.now; return; }
-  S.c.items = o.items.filter((i) => i.pid && i.qty > 0).slice(0, WO.LINES_MAX).map((i) => ({ txt: String(i.n || '').slice(0, 100), n: String(i.n || '').slice(0, 100), qty: i.qty, unit: '', pid: i.pid }));
+  S.c.items = o.items.filter((i) => i.pid && i.qty > 0).slice(0, WO.LINES_MAX).map((i) => ({ txt: String(i.n || '').slice(0, 100), n: String(i.n || '').slice(0, 100), qty: i.qty, unit: '', pid: i.pid, ag: true }));
   bump(S.c); S.pre.push('לפי הזמנה ' + o.no + ' מ-' + dm(o.at) + ', במחירים של היום:');
   return show(S);
 }
 async function price(S, r) {
-  const { db, ctx } = S, got = new Map(), miss = [];
+  const { db } = S, ctx = pubCtx(S), got = new Map(), miss = [];
   if (r.ops.length === 1) { // "רשימה של כוסות" / "איזה מפיות יש" – כל הסוגים עם המחירים, או הקטגוריה כולה
     const q = r.ops[0].txt, f = await find(db, q, S.bought);
     if (f.st !== 'ok') { const t = await catTree(S), K = [q].concat(singular(q)).map(PM.key), k = [...t.m.values()].find((x) => t.sum(x) > 0 && K.concat(PM.key(q)).includes(PM.key(x.name))); if (k) return catPick(S, { id: k.id }); }
@@ -664,8 +686,8 @@ async function price(S, r) {
   S.c.ask = opts.length ? { k: 'padd', opts } : S.c.ask;
   S.reply = { text: (S.hello ? S.hello + '\n\n' : '') + L.join('\n') + (opts.length ? '\n\nלהוסיף להזמנה?' : '') };
   S.d.hi = S.d.hi || S.now;
-  if (opts.length === 1) Object.assign(S.reply, WO.btns([[WO.bid(S.c, 'padd', 0), '➕ הוספה להזמנה']]));
-  else if (opts.length) Object.assign(S.reply, WO.list('לבחירת מוצר', opts.map((p, j) => [WO.bid(S.c, 'padd', j), p.name])));
+  if (opts.length === 1) Object.assign(S.reply, WO.btns([[pid1(S.c, 'pp', opts[0].id), '➕ הוספה להזמנה']]));
+  else if (opts.length) Object.assign(S.reply, WO.list('לבחירת מוצר', opts.map((p) => [pid1(S.c, 'pp', p.id), p.name])));
 }
 
 // ---------- נעילה, תור ושמירה ----------
@@ -735,6 +757,7 @@ async function emit(S, inId, x, o) {
   if (!W.inWindow(x.t || S.now, Date.now())) { setNeed(S, 'window'); return { window: true }; } // למשל הודעה שהמתינה לצאת החג
   if (S.ctx.cfg.mode === 'auto' || m.eb) {
     const r = await WA().sendAuto(db, { pnid: x.pnid, in: inId }, wa, m.text, 'wo', o, wiOf(m));
+    if (r.sent && S.c && S.c.ask && S.c.ask.k === 'multi') { S.c.mAt = Date.now(); S.c.mp = S.c.ms || ''; S.c.ms = JSON.stringify(S.c.items.map((l) => l.txt)).slice(0, 4000); }
     if (r.sent && m.sum && S.c) { S.c.sentVer = S.c.ver; S.c.sentAt = Date.now(); }
     if (!r.sent) setNeed(S, 'send'); // גם dup (נפילה באמצע שליחה): לא ידוע אם הלקוח קיבל
     return r;
