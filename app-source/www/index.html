@@ -725,7 +725,7 @@ let PDEL=null,PDELT='';
 /* delTx (12.11): בעריכה של רשומה קיימת – "בטל את השינוי" במקום "מחק את המסמך החדש" */function askDup(msg,fnSave,fnDel,okTx,delTx){PENDING=fnSave;PDEL=fnDel;PDELT=delTx?'השינוי בוטל':'';dlg(`<h3>המסמך כבר קיים במערכת</h3><p>${esc(msg)}</p><button class="btn r w" data-a="dupDel" style="margin-bottom:8px">${delTx?esc(delTx):'🗑 מחק את המסמך החדש'}</button><button class="btn g w" data-a="yes" style="margin-bottom:8px">${esc(okTx||'זה מסמך אחר – שמור בכל זאת')}</button><button class="btn g w" data-a="closeDlg">חזרה</button>`)}
 ACT.dupDel=()=>{const f=PDEL,m=PDELT;PDEL=null;PDELT='';PENDING=null;closeDlg();if(f){f();toast(m||'המסמך החדש נמחק ולא נשמר')}};
 /* ביטול מסמך מתוך טופס פתוח: סוגר את הטופס, ומסמך ששותף יוצא מ"מסמכים שהתקבלו" */
-function dupDropForm(){const si=typeof US!=='undefined'&&US&&US.si;if(si&&typeof siDrop==='function')siDrop(si);if(typeof US!=='undefined'&&US)usReset();else sheetClose();rerender()}
+function dupDropForm(){const si=typeof US!=='undefined'&&US&&US.si;if(si&&typeof siDrop==='function')siDrop(si);if(typeof US!=='undefined'&&US&&US.grp&&US.pg.some(g=>g.sid)){const gr=US.grp[US.gi];if(gr)gr.done=1;usSiDrop(US)}if(typeof US!=='undefined'&&US)usReset();else sheetClose();rerender()}
 /* 23.11 (בעל העסק): התראת כפילות – מוצגת בתוך החלון שכבר פתוח (אם יש), ואם אין – בחלון חדש. מוצגים גם פרטי ההוצאה הקיימת והצילום שלה, להשוואה */
 let LASTDUP=null;
 function dupRecH(o){const L=[];if(o&&o.same)L.push(o.same);if(o&&o.inv&&o.inv!==o.same)L.push(o.inv);return L.map((r,i)=>{const ib=!!r.d,d=ib?r.d:r,nm=ib?(d.subName||d.catName||'מסמך שהתקבל'):(subName(r)||(cat(r.cat)||{}).name||r.desc||''),fid=ib?r.file:r.file;return `<div class="card" style="margin:8px 0;padding:10px"><b>${ib?'ממתין לאישור ברשימת המסמכים':'ההוצאה הקיימת'}</b><div class="note">${esc(nm)} · ${esc(dfmt(d.date||''))} · ${ils(num(d.amt))}${s_(d.inv)?' · חשבונית '+esc(d.inv):''}</div>${fid&&idOk(fid)?`<div data-dupimg="${esc(fid)}" style="margin-top:6px"><p class="note">טוען צילום…</p></div>`:'<p class="note">אין צילום להוצאה הקיימת</p>'}</div>`}).join('')}
@@ -4570,7 +4570,7 @@ function siCard(x){const busy=x.st==='q'||x.st==='run'||x.st==='tr'||x.st==='us'
  return h+'</div>'}
 function siSec(){const L=siL();if(!L.length)return BQ.length?adSec('🧾 תור החשבוניות')+bqBanner():'';siThumbs();
  const inv=L.filter(x=>siKind(x)==='inv'&&!BQ.some(b=>b.fid==='ft'+x.h));
- return adSec('📥 מסמכים שהתקבלו ('+L.length+')')+`<p class="note" style="margin:0 0 8px">מסמכים ששותפו לאפליקציה. כל מסמך נפתח במסך הסריקה האחיד. שום דבר לא נשמר עד שמאשרים.</p>`+L.map(siCard).join('')+(0?`<button class="btn w" style="margin-bottom:10px" data-a="siBqAll">כל ${inv.length} החשבוניות לתור החשבוניות</button>`:'')+bqBanner()}
+ return adSec('📥 מסמכים שהתקבלו ('+L.length+')')+`<p class="note" style="margin:0 0 8px">מסמכים ששותפו לאפליקציה. כל מסמך נפתח במסך הסריקה האחיד. שום דבר לא נשמר עד שמאשרים.</p>`+siJBar(L)+L.map(siCard).join('')+siJEnd()+(0?`<button class="btn w" style="margin-bottom:10px" data-a="siBqAll">כל ${inv.length} החשבוניות לתור החשבוניות</button>`:'')+bqBanner()}
 /* מסמך משותף נמצא בתור אחד בלבד: תור החשבוניות (BQ) או צילום העברה (TR). אם כבר נשמר – לא מחליפים */
 const siUsed=fid=>S.tx.some(t=>t.file===fid||t.rcf===fid||(t.pays||[]).some(p=>p&&p.file===fid));
 const siTrIt=x=>TR.items.find(t=>t.fid==='ft'+x.h);/* תור החשבוניות (BQ) וצילום העברה (TR) נשמרים רק בזיכרון. מסמך משותף שנכנס לאחד מהם מסומן ברשימה השמורה (bq / trq), עם תוצאת הזיהוי והשדות, וכך הוא חוזר לתור אחרי טעינה מחדש – בלי זיהוי נוסף */function siTrNew(x,du){if(!TR.items.length)TR={items:[],i:0,sub:''};const s0=TR.sub;TR.sub='';const fid='ft'+x.h,it={id:uid(),du,pdf:x.mime==='application/pdf',fid,st:'ok',type:x.type&&SIT[x.type]?x.type:'bank_transfer',man:1,rows:[],grps:x.part&&Array.isArray(x.grps)?x.grps.filter(g=>typeof g==='string'):[],used:!x.part&&new Set(bkFileIds()).has(fid),twin:false,si:x.id};it.rows=(Array.isArray(x.tr)&&x.tr.length?x.tr:[{}]).map(trRow);TR.sub=s0;if(x.st==='tr'&&!x.type){it.st='q';it.type=null;it.man=0;it.rows=[]}return it}const siOf=it=>it&&it.si?(SI.L||[]).find(y=>y.id===it.si&&'ft'+y.h===it.fid):null;function siBqKeep(it){const x=siOf(it);if(!x||!BQ.includes(it))return;x.bq={st:it.st,cat:it.cat,f:it.f?Object.assign({},it.f):null,sup:!!(it.res&&it.res.sup),aiErr:String(it.aiErr||'').slice(0,200)};delete x.trq;siSave()}function siQOff(it){const x=siOf(it);if(!x)return;delete x.bq;delete x.trq;siSave();siFtGc(x)}/* הקובץ ft+hash שתור החשבוניות כתב: נמחק כשהמסמך יצא מהתור בלי שנשמר – רק אם אין רשומה שמקושרת אליו, הוא לא בתור החשבוניות, וצילום העברה לא שמר אותו */function siFtGc(x){const fid='ft'+x.h;if(!siUsed(fid)&&!BQ.some(b=>b.fid===fid)&&!TR.items.some(t=>t.fid===fid&&t.saved))fdelK(fid)}const SI_BQF={sub:'',newname:'',inv:'',date:'',amt:'',plan:'',pt:0,dn:0,note:'',dnum:''};async function siRestore(){if(!isA()||siRestore.b)return;siRestore.b=1;try{const L=siLoad();let nb=0,nt=0;for(const x of L.slice()){const fid='ft'+x.h;if(x.bq&&!BQ.some(b=>b.fid===fid)&&!siTrIt(x)&&!siUsed(fid)){const c=siSupCat();if(!c)continue;let du=null;try{du=await fget(fid)}catch(e){}if(!L.includes(x)||BQ.some(b=>b.fid===fid)||siTrIt(x))continue;const pdf=x.mime==='application/pdf';let pg=[];if(!pdf&&typeof du==='string'){if(du.startsWith('PAGES:')){try{pg=JSON.parse(du.slice(6)).filter(imgOk)}catch(e){}}else if(imgOk(du))pg=[du]}if(!du||(pdf?!du.startsWith('data:application/pdf'):!pg.length)){delete x.bq;siSave();continue}const o=x.bq,ready=(o.st==='ok'||o.st==='fail')&&o.f&&typeof o.f==='object',b={id:uid(),cat:typeof o.cat==='string'&&cat(o.cat)?o.cat:c.id,fid,st:ready?o.st:'q',anyCat:1,si:x.id,dnHint:x.type==='delivery_note',big:x.big?1:0,pg,hi:pg.slice()};if(pdf){b.pdf=1;b.du=du}if(ready){b.f={};for(const k in SI_BQF){const v=o.f[k];b.f[k]=typeof SI_BQF[k]==='number'?(+v||0):(v==null?'':String(v))}b.res={sup:o.sup?1:null};if(o.aiErr)b.aiErr=String(o.aiErr)}BQ.push(b);nb++}else if(x.trq&&!siTrIt(x)&&!BQ.some(b=>b.fid===fid)&&!(siUsed(fid)&&!x.part)){let du=null;try{du=await fget(siKey(x))}catch(e){}if(!du||!L.includes(x)||siTrIt(x)||BQ.some(b=>b.fid===fid))continue;const it=siTrNew(x,du);TR.items.push(it);nt++}}if(nb)bqPump();if(nt)trPump();if(nb||nt){siUI();if(cur().v==='tr')trUI()}}finally{siRestore.b=0}}/* אחרי שמירת שורה בצילום העברה: אם נשארו שורות שלא נשמרו – המסמך נשאר בתור (part) עם השורות שנשארו, גם אחרי טעינה מחדש */function siTrPart(it){const x=it&&it.si&&(SI.L||[]).find(y=>y.id===it.si&&'ft'+y.h===it.fid);if(!x)return;const left=it.rows.filter(r=>!r.done);/* השורות שעוד לא נשמרו – בכל שינוי (שמירה, מחיקה, הוספה, עריכה), כדי ששורה שנמחקה לא תחזור אחרי טעינה */if(left.length)x.tr=left.map(r=>({amount:pNum(r.amt)||null,date:r.date,payee_name:r.name,payee_account:r.acct,reference:r.ref}));if(left.length&&left.length<it.rows.length){x.part=1;x.grps=it.grps.slice()}else{delete x.part;delete x.grps}siSave()}
@@ -6644,11 +6644,11 @@ function usGcls(L){L=L.filter(Boolean);if(!L.length)return{kind:'unknown',f:{},u
 /* ---- התור במכשיר ---- */
 const usqK=()=>'usq:'+((typeof SY!=='undefined'&&SY&&SY.uid)||'x');
 async function usqSave(U){U=U||US;if(!U)return;const all=U.all||U.pg;if(!all||!all.length)return usqDel();
- const q={v:1,at:Date.now(),all:all.map(g=>({u:g.pdf?'':g.u||'',hi:!g.pdf&&g.hi&&g.hi!==g.u?g.hi:'',du:g.pdf?g.du:'',pdf:g.pdf?1:0,cls:g.cls||null,h:g.h||''})),grp:U.grp||null};
+ const q={v:1,at:Date.now(),all:all.map(g=>({u:g.pdf?'':g.u||'',hi:!g.pdf&&g.hi&&g.hi!==g.u?g.hi:'',du:g.pdf?g.du:'',pdf:g.pdf?1:0,cls:g.cls||null,h:g.h||'',sid:g.sid||''})),grp:U.grp||null};
  try{await fput(usqK(),JSON.stringify(q))}catch(e){}}
 function usqDel(){try{fdelK(usqK())}catch(e){}}
 async function usqGet(){let s=null;try{s=await fget(usqK())}catch(e){}if(typeof s!=='string')return null;let q=null;try{q=JSON.parse(s)}catch(e){return null}
- if(!q||!Array.isArray(q.all))return null;const all=q.all.map(g=>g&&g.pdf?(/^data:application\/pdf;base64,/.test(g.du||'')?{pdf:1,du:g.du,cls:g.cls||null,h:g.h||''}:null):(g&&imgOk(g.u)?{u:g.u,hi:imgOk(g.hi)?g.hi:g.u,cls:g.cls||null,h:g.h||''}:null));
+ if(!q||!Array.isArray(q.all))return null;const all=q.all.map(g=>g&&g.pdf?(/^data:application\/pdf;base64,/.test(g.du||'')?{pdf:1,du:g.du,cls:g.cls||null,h:g.h||''}:null):(g&&imgOk(g.u)?{u:g.u,hi:imgOk(g.hi)?g.hi:g.u,cls:g.cls||null,h:g.h||'',sid:typeof g.sid==='string'?g.sid:''}:null));
  if(!all.length||all.some(x=>!x))return null;const grp=Array.isArray(q.grp)?q.grp.filter(gr=>gr&&Array.isArray(gr.ix)&&gr.ix.every(j=>Number.isInteger(j)&&j>=0&&j<all.length)).map(gr=>Object.assign({ask:[]},gr,{ask:Array.isArray(gr.ask)?gr.ask:[]})):null;
  return{at:+q.at||0,all,grp:grp&&grp.length?grp:null}}
 {const o=CHG.uspick;CHG.uspick=async el=>{const U=US;await o(el);if(U&&US===U&&!U.grp)usqSave(U)}}
@@ -6678,7 +6678,7 @@ async function usMulti(){const U=US;if(!U||U.busy)return;U.step='multi';U.all=U.
   let r={kind:'unknown'};try{r=(await window.USCLS([g.pdf?g.du:(g.hi||g.u)]))||r}catch(e){}if(US!==U)return;
   if(r.err&&!r.retry)stop=r.err;g.cls=r.err?{kind:'unknown'}:r}
  if(stop)toast(stop);
- U.grp=usGroup(U.all);usqSave(U);usReview()}
+ U.grp=U.j1?usJoin1(U.all):usGroup(U.all);usqSave(U);usReview();if(U.j1)usJoinGo(U)}
 /* ---- מסך "חיבור דפים" ---- */
 function usGrpName(gr){const U=US,c=gr.ix.length?(U.all[gr.ix[0]].cls||{}):{};const t=gr.k&&UST[gr.k]?UST[gr.k][1]+' '+(gr.k==='exp'&&c.docType==='delivery_note'?'תעודת משלוח':gr.k==='exp'&&c.docType==='receipt'?'קבלה':gr.k==='exp'&&c.docType==='credit_note'?'חשבונית זיכוי':gr.k==='z'&&gr.ix.some(j=>usPart(U.all[j])==='o')?'דוח Z + הצהרת פתיחה':UST[gr.k][0]):'❔ לא זוהה';
  const f=usGcls(gr.ix.map(j=>U.all[j].cls)).f||{};return t+(gr.k==='exp'&&s_(f.number)?' '+s_(f.number):'')+(gr.k==='exp'&&s_(f.supplier)?' · '+s_(f.supplier).slice(0,30):'')}
@@ -6758,6 +6758,40 @@ function usGrpOpen(gi){const U=US,gr=U&&U.grp&&U.grp[gi];if(!gr)return;U.gi=gi;
  ask('לסגור את מסך הסריקה? הדפים שעוד לא נשמרו יישארו במכשיר, ואפשר להמשיך מהם בפתיחה הבאה.',()=>{if(US===U){U.quit=1;usReset();rerender()}},'סגור')}}
 /* פתיחה מחדש של המסך באמצע תור: הדפים נשארים במכשיר */
 {const o=usOpen;usOpen=function(){if(US&&US.grp)US.quit=1;return o.apply(this,arguments)}}
+/* ===== 28.12.2026 (בעל העסק): "חיבור לחשבונית אחת" ב"מסמכים שהתקבלו" – מסמנים כמה תמונות ששותפו (לפי סדר העמודים), והן נפתחות יחד כחשבונית אחת.
+   משתמש בדפים ובזיהוי שכבר הוכנו (sipre), בלי זיהוי נוסף. כל דף זוכר מאיזה מסמך הגיע (g.sid); אחרי שמירה או דחייה – המסמכים של אותה חשבונית יוצאים מהרשימה.
+   SIJ: null = לא במצב סימון; מערך = מזהי המסמכים שסומנו, לפי הסדר */
+let SIJ=null;
+const siJOk=x=>x.mime!=='application/pdf'&&!x.big&&!x.part&&x.st!=='tr'&&!BQ.some(b=>b.fid==='ft'+x.h)&&!TR.items.some(t=>t.fid==='ft'+x.h)&&!siUsed('ft'+x.h);
+function siJBar(L){const n=L.filter(siJOk).length;if(SIJ)SIJ=SIJ.filter(id=>L.some(x=>x.id===id&&siJOk(x)));if(n<2){SIJ=null;return''}
+ return SIJ?'<p class="note" style="margin:0 0 10px;font-weight:700">סמנו את העמודים של החשבונית לפי הסדר: קודם עמוד 1, אחר כך עמוד 2.</p>':'<button class="btn g w" style="margin-bottom:10px" data-a="siJ">🔗 חיבור לחשבונית אחת</button>'}
+const siJEnd=()=>SIJ?`<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn grow" data-a="siJGo" ${SIJ.length>1?'':'disabled'}>${SIJ.length>1?'חבר '+SIJ.length+' עמודים לחשבונית אחת':'סמנו לפחות 2 עמודים'}</button><button class="btn g" data-a="siJX">ביטול</button></div>`:'';
+{const o=siCard;siCard=function(x){const h=o(x);if(!SIJ)return h;const i=SIJ.indexOf(x.id),b=siJOk(x)?`<button class="btn w${i<0?' g':''}" style="margin-top:8px" data-a="siJT" data-id="${esc(x.id)}" aria-pressed="${i>=0}">${i<0?'סימון לחיבור':'✓ עמוד '+(i+1)}</button>`:'<p class="note" style="margin:8px 0 0">אי אפשר לחבר את המסמך הזה (רק תמונות שעוד לא נשמרו).</p>';
+ return h.replace(/<button class="btn w" style="margin-top:8px" data-a="siUs"[^>]*>[^<]*<\/button>/,'').replace(/<\/div>$/,b+'</div>')}}
+ACT.siJ=()=>{if(!isA())return;SIJ=[];rerender()};
+ACT.siJX=()=>{SIJ=null;rerender()};
+ACT.siJT=el=>{const x=siFind(el);if(!SIJ||!x||!siJOk(x))return;if(SIJ.includes(x.id))SIJ=SIJ.filter(i=>i!==x.id);else{if(SIJ.length>=US_INVP)return toast('אפשר עד '+US_INVP+' דפים בחשבונית');SIJ.push(x.id)}rerender()};
+ACT.siJGo=async()=>{if(!isA()||!SIJ||SIJ.length<2)return;const L=SIJ.map(id=>(SI.L||[]).find(x=>x.id===id)).filter(x=>x&&siJOk(x));if(L.length<2)return rerender();
+ SIJ=null;SIUQ=SIUQ.filter(i=>!L.some(x=>x.id===i));usOpen();const U=US,scan=bzF('scan');U.step='siw';U.j1=1;const pg=[];
+ for(let i=0;i<L.length;i++){const x=L[i];usSheet('מחבר לחשבונית אחת…',`<div class="empty">מכין ומזהה עמוד ${i+1} מתוך ${L.length}…</div>`);
+  if(scan){if(!x.pre)siPreQ([x]);while((x.pre==='q'||x.pre==='run')&&US===U&&(SI.L||[]).includes(x)){if(!SIPR[x.id])siPreRun();await (SIPR[x.id]||new Promise(r=>setTimeout(r,500)))}if(US!==U)return}
+  const o=scan?await siPreGet(x):null;let g=o&&o.pg[0]&&imgOk(o.pg[0].u)?{u:o.pg[0].u,hi:o.pg[0].hi||o.pg[0].u,cls:o.pg[0].cls||null}:null;
+  if(!g)try{const du=await fget(siKey(x)),r=await scanDoc(du,'scan',0),hi=await scanDoc(du,'scan',0,true),u=r.u||du;if(imgOk(u))g={u,hi:hi.u||u,cls:scan?null:{kind:'unknown'}}}catch(e){}
+  if(US!==U)return;if(!g){usReset();rerender();return toast('קריאת הקובץ נכשלה: '+x.name)}
+  g.sid=x.id;pg.push(g)}
+ U.pg=pg;U.i=0;usPane(1);usMulti()};
+/* מסמך אחד מכל הדפים, בלי החלוקה האוטומטית. הסדר: לפי מספר העמוד המודפס אם זוהה בכולם (ושונה), אחרת לפי סדר הסימון. דף שלא זוהה כחשבונית לא מוסיף שדות */
+function usJoin1(all){const inv=g=>(g.cls||{}).ty==='invoice',no=all.map((g,i)=>inv(g)?0:i+1).filter(Boolean);if(no.length)toast((no.length>1?'עמודים '+no.join(', ')+' לא זוהו':'עמוד '+no[0]+' לא זוהה')+' כחשבונית. בדקו את הסכום');if(all.some(inv))all.forEach(g=>{if(!inv(g))g.cls={kind:'unknown'}});
+ const ix=all.map((g,i)=>i),P=all.map(g=>(g.cls||{}).page);if(P.every(Boolean)&&new Set(P).size===P.length)ix.sort((a,b)=>P[a]-P[b]);
+ const F=ix.map(i=>(all[i].cls||{}).f||{});return[{k:'exp',n:F.map(f=>NINV(f.number)).find(Boolean)||'',sp:F.map(usSpK).find(Boolean)||'',d:F.map(f=>usDate(f.date)).find(Boolean)||'',ix,ask:[],done:0}]}
+/* ישר לטופס; אם בעמודים יש מספרי חשבונית שונים – שואלים קודם. "ביטול" = נשארים במסך "חיבור דפים" (✂ מפריד) */
+function usJoinGo(U){delete U.j1;const gr=U.grp&&U.grp[0];if(US!==U||!gr||gr.done)return;
+ const N=[],seen=new Set();gr.ix.forEach(j=>{const v=s_(((U.all[j].cls||{}).f||{}).number),n=NINV(v);if(n&&!seen.has(n)){seen.add(n);N.push(v)}});
+ if(N.length>1)return ask('בעמודים נמצאו מספרי חשבונית שונים ('+N.join(' · ')+'). לחבר בכל זאת לחשבונית אחת?',()=>{if(US===U)usGrpOpen(0)},'חבר');usGrpOpen(0)}
+/* המסמכים ששותפו ושייכים לחשבונית שנשמרה/נדחתה יוצאים מ"מסמכים שהתקבלו" */
+function usSiDrop(U){[...new Set((U&&U.pg||[]).map(g=>g.sid).filter(Boolean))].forEach(id=>{try{siDrop(id)}catch(e){}})}
+/* אחרי שמירה: רק אם יש רשומה שהקובץ המחובר (כל העמודים) מצורף אליה. סוג אחר (העברה, Z, הפקדה, דף בנק) או קטגוריה בלי קובץ – הצילומים נשארים ברשימה */
+{const o=usDone;usDone=function(){const U=US;if(U&&U.pg.some(g=>g.sid)){if(U.fid&&siUsed(U.fid))usSiDrop(U);else toast('הצילומים נשארו ב"מסמכים שהתקבלו". אם הכול נשמר – מחקו אותם שם')}return o.apply(this,arguments)}}
 /* ---- סריקה רציפה: מצלמים כמה דפים אחד אחרי השני, ורק בסוף מזהים ומחלקים ---- */
 {const o=usStart;usStart=function(){o();const b=$('#sheet .bd .scrow')||$('#sheet .bd label.btn');if(b&&!$('#sheet [data-a=usBatch]'))b.insertAdjacentHTML('afterend','<button class="btn g w scbatch" data-a="usBatch">'+sci('stack')+'<span>צילום כמה דפים ברצף (Z, חשבונית ארוכה, כמה מסמכים)</span></button>')}}
 ACT.usBatch=()=>{if(!US)return;US.batch=1;usBatchSheet()};
