@@ -1907,7 +1907,7 @@ async function ordPrep(db, o, biz, opt) {
   const { b } = await ordCalc(db, src.map((l) => ({ txt: l.txt, qty: l.qty, unit: l.unit, pid: l.id })), br, st.ws); // מחיר לפי סניף ההזמנה (כמו brPrice)
   if (b.lines.some((l) => l.st !== 'ok' || l.ctw || typeof l.id !== 'string')) throw pre('ord-blocked', 'יש בטיוטה שורה חוסמת (לפי הקטלוג הנוכחי)');
   const pd = await db.getAll(...[...new Set(b.lines.map((l) => l.id))].map((i) => db.doc('prod/' + i)));
-  if (pd.some((d) => !d.exists || SO.isOut({ q: d.get('q'), r: d.get('r') }, stockBr))) throw pre('ord-blocked', 'מוצר בטיוטה אזל במלאי');
+  if (pd.some((d) => !d.exists || !(opt && opt.noStk === true) && SO.isOut({ q: d.get('q'), r: d.get('r') }, stockBr))) throw pre('ord-blocked', 'מוצר בטיוטה אזל במלאי');
   // הזמנה מהשיחה בווצאפ (o.wo): בלי מחיר – createCore קובע אותו כמו בהזמנה רגילה (מחיר קבוע ללקוח ← סיטונאי ← רגיל, ולסיטונאי בלי מחיר סיטונאי – הרגיל בלי המע"מ)
   const items = b.lines.map((l) => Object.assign({ pid: l.id, qty: l.qty }, o.wo === true ? {} : { price: l.pr / 100 }, brs.length && !fixed ? { from: br } : {}));
   const cust = ORD.cleanCust(Object.assign({ name: st.custName || (o.custNew && o.custNew.bn) || '', phone: st.phone }, opt && opt.addr ? { addr: opt.addr } : {})); // טלפון/שם חסר – bad-phone/bad-name
@@ -1924,11 +1924,12 @@ async function ordQuote(db, o, opt) {
 }
 // מחיר ליחידה לכל מוצר בנפרד, כפי שייגבה בהזמנה (כולל מחיר קבוע ומבצע לכמות הזו) – לרשימת הבחירה בווצאפ. L: [{ pid, qty }] ← [מחיר | null]
 async function ordPrices(db, o, L) {
+  const promos = L.length > 1 && !o.ws ? await require('./lib/promo-read').all(db, { who: 'wa' }) : null; // פעם אחת לכל הרשימה
   const biz = (T.scope() || {}).biz, ORD = require('./orders')._core, brs = await ordBrs(biz);
   const w = Object.assign({}, SEC_BY, { biz, branches: brs, activeBr: brs.filter((x) => x.on !== false).map((x) => x.id), mine: null }), br = ORD.brOf(w, o.br);
   return Promise.all(L.map(async (x) => {
     try {
-      const r = await ORD.createCore(db, w, { reqId: 'dry' + require('crypto').randomBytes(12).toString('hex'), br, cust: ORD.cleanCust({ name: o.name || 'לקוח', phone: o.phone }), raw: ORD.rawItems([{ pid: x.pid, qty: x.qty }]), note: '', custId: o.custId || '', input: {}, src: 'wa', dry: true });
+      const r = await ORD.createCore(db, w, { reqId: 'dry' + require('crypto').randomBytes(12).toString('hex'), br, cust: ORD.cleanCust({ name: o.name || 'לקוח', phone: o.phone }), raw: ORD.rawItems([{ pid: x.pid, qty: x.qty }]), note: '', custId: o.custId || '', input: {}, src: 'wa', dry: true, promos });
       const p = Math.round(r.total / x.qty * 100) / 100;
       return p > 0 ? p : null;
     } catch (e) { return null; }
