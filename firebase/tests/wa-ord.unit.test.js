@@ -275,7 +275,7 @@ test('מעבר לנציג: אישור אחד עם "המשך עם העוזרת", 
 test('מעבר לנציג: עובד ענה או לקח את השיחה – המזכירה שקטה, גם בלחיצה על כפתור ישן ובמקביל', () => world({}, async (E) => {
   const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'המשך עם העוזרת' };
   for (const by of [() => C.human(E.db, WA1, 'u9'), () => C.answered(E.db, WA1, 'שלום, כאן דוד'), () => staff(E, (call) => call({ op: 'take', wa: WA1 }))]) {
-    await staff(E, (call) => call({ op: 'back', wa: WA1 })).catch(() => {}); await E.say('נציג'); await by(); const n = E.sent.length;
+    await staff(E, (call) => call({ op: 'back', wa: WA1, how: 'keep' })).catch(() => {}); await E.say('נציג'); assert.equal((await E.card()).need, 'agent'); await by(); const n = E.sent.length;
     await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n); assert.equal((await E.card()).man, true);
   }
   await staff(E, (call) => call({ op: 'back', wa: WA1, how: 'keep' })); await E.say('צלחת', P1(1)); await E.say('נציג'); // עובד עונה בין הלחיצה לשמירה
@@ -286,7 +286,7 @@ test('מעבר לנציג: עובד ענה או לקח את השיחה – המ�
 }));
 test('מעבר לנציג: עובד עונה בזמן שהודעת המעבר נשלחת, או מהטלפון – המזכירה שקטה', () => world({}, async (E) => {
   const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'x' }; await E.say('צלחת', P1(2));
-  const quiet = async (k) => { const n = E.sent.length; await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n, k); const c = await E.card(); assert.equal(c.man, true, k); assert.notEqual(c.need, 'agent', k); await staff(E, (call) => call({ op: 'back', wa: WA1 })); };
+  const quiet = async (k) => { const n = E.sent.length; await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n, k); const c = await E.card(); assert.equal(c.man, true, k); assert.notEqual(c.need, 'agent', k); await staff(E, (call) => call({ op: 'back', wa: WA1, how: 'keep' })); assert.equal((await E.card()).man, false, k); };
   await E.say('נציג', null, { send: async (t, p, to, pl) => { E.sent.push(pl); await C.human(E.db, WA1, 'u9'); return { wamid: 'z' }; } }); assert.equal((await E.card()).manBy, 'u9'); await quiet('בשליחה');
   const g = E.db.runTransaction.bind(E.db); let k = 0; E.db.runTransaction = async (f) => { const r = await g(f); if (++k === 1) await C.human(E.db, WA1, 'u9'); return r; };
   try { await E.say('נציג'); } finally { E.db.runTransaction = g; } await quiet('לפני השמירה');
