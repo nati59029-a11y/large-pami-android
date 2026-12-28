@@ -6409,7 +6409,7 @@ ACT.usExit=()=>{if(!US)return;if(US.step==='form'){ask('לסגור את מסך �
 /* 28.12.2026 (בעל העסק): גם "לחבר לתשלום שממתין" וגם "שמור והוסף עוד" מסיימים את המסמך הסרוק – הוא יורד מ"מסמכים שהתקבלו". אם הקובץ לא צורף לשום רשומה (קטגוריה בלי קובץ) – הוא נשאר ברשימה */
 function usSaved(U){if(US!==U)return;if(U.si&&!(U.fid&&siUsed(U.fid))){const x=(SI.L||[]).find(y=>y.id===U.si);if(x&&x.st==='us'){x.st=x.pre==='ok'?'ok':'q';siSave()}U.si='';toast('הצילום נשאר ב"מסמכים שהתקבלו"')}usDone()}
 /* "שמור והוסף עוד": הטופס הריק של אותו ספק נשאר פתוח, בלי הצילום. אם מחכים עוד מסמכים בסריקה – ממשיכים אליהם */
-function usMore(U){const k=A,nx=SIUQ.length;usSaved(U);if(US!==U||U.step!=='done'||nx)return;U.sh=0;usReset();A=k;sheetDraw()}
+function usMore(U){const k=A,nx=SIUQ.length;usSaved(U);if(US!==U||U.step!=='done'||nx){rerender();return}U.sh=0;usReset();A=k;sheetDraw();rerender()}
 {const o=ACT.pick;ACT.pick=el=>{o(el);if(A&&A.us){if(US&&US.fid)A.fid=US.fid;if(A.step==='scan'){A.step='sub';sheetDraw()}}}}
 {const o=ACT.sheetBack;ACT.sheetBack=()=>{if(US&&A&&A.us){if(A.step==='sub'&&cat(A.cat).beh==='sup'){A.step='cat';sheetDraw();return}if(A.step==='cat'){const U=US;sheetClose();U.sh=0;usChooser('',U.pg.length?'':'usBackStart');return}}o()}}
 {const o=ACT.sheetClose;ACT.sheetClose=()=>{if(US&&A&&A.us){ACT.usExit();return}o()}}

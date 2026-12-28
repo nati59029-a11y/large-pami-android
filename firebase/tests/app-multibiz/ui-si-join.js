@@ -72,11 +72,15 @@ const INV = (num, total, page) => ({ type: 'invoice', docType: 'invoice', typeCo
   const last = (inv) => page.evaluate(async (inv) => { const L = S.tx.filter((t) => t.inv === inv), v = L[0] && L[0].file ? await fget(L[0].file) : ''; return { n: L.length, aw: !!(L[0] || {}).await, pages: !v ? 0 : v.startsWith('PAGES:') ? JSON.parse(v.slice(6)).length : 1 }; }, inv);
   const more = () => page.evaluate(() => { const f = document.querySelector('#sheet form[data-f=addsave]'); return { us: !!US, form: !!f && !document.querySelector('#sheet').hidden, amt: f && f.amt.value, sub: A && A.sub, fid: A && A.fid, pane: !document.querySelector('#uspane').hidden }; });
   const okMore = (m) => !m.us && m.form && !m.amt && m.sub === 'sA' && !m.fid && !m.pane;
+  // מה שמוצג בפועל על המסך (לא רק הרשימה השמורה)
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('#main [data-si]')].map((x) => x.dataset.si).join());
   await share(['H1', 'H2', 'H3'], [INV('801', 11), INV('801', 21), INV('802', 31)]); await mark(['dH1', 'dH2']); await page.click('[data-a=siJGo]'); await H.settle(page, 1200); await saveV('more');
   let m = await more(), l = await last('801');
   check('15 "שמור והוסף עוד" בחיבור: רשומה אחת, הצילומים ירדו, טופס ריק של אותו ספק', okMore(m) && l.n === 1 && l.pages === 2 && await list() === 'dH3', { m, l, li: await list() });
-  await page.evaluate(() => { sheetClose(); rerender(); }); await H.settle(page, 200); await one('dH3'); await saveV('more'); m = await more(); l = await last('802');
+  await page.click('#sheet [data-a=sheetClose]'); await H.settle(page, 300);
+  check('15א אחרי סגירה ב-X: על המסך נשאר רק הכרטיס שלא נשמר', await cards() === 'dH3', await cards()); await one('dH3'); await saveV('more'); m = await more(); l = await last('802');
   check('16 "שמור והוסף עוד" במסמך בודד', okMore(m) && l.n === 1 && l.pages === 1 && await list() === '', { m, l, li: await list() });
+  check('16ב גם הכרטיס הבודד ירד מהמסך', await cards() === '', await cards());
   await page.fill('#sheet input[name=amt]', '7'); await page.fill('#sheet input[name=inv]', '803'); await saveV('done');
   check('16א ההוצאה הבאה מהטופס הריק נשמרת בלי הצילום הקודם', JSON.stringify(await last('803')) === '{"n":1,"aw":false,"pages":0}', await last('803')); await clean();
   const aw = (id, a) => page.evaluate(([id, a]) => { S.tx.push({ id, t: 'exp', kind: 'inv', await: 1, cat: S.subs.find((x) => x.id === 'sA').cat, sub: 'sA', amt: a, date: '2026-12-02', pays: [{ id: 'p' + id, a, d: '2026-12-02', m: 'העברה' }] }); save(); }, [id, a]);
@@ -90,7 +94,7 @@ const INV = (num, total, page) => ({ type: 'invoice', docType: 'invoice', typeCo
   // חשבונית שפוצלה: "שמור והוסף עוד" ממשיך למסמך הבא ולא מאבד אותו
   await share(['K1', 'K2'], [INV('951', 13), INV('952', 23)]); await mark(['dK1', 'dK2']); await page.click('[data-a=siJGo]'); await H.settle(page, 1200); await page.click('#dlg [data-a=closeDlg]'); await H.settle(page, 200); await page.click('#sheet [data-a=usRvSplit][data-p="1"]'); await H.settle(page, 300);
   await page.click('#sheet [data-a=usGo]'); await H.settle(page, 1000); await saveV('more');
-  check('19 כמה מסמכים בסריקה: ממשיכים למסמך הבא, רק הראשון ירד', await list() === 'dK2' && await page.evaluate(() => !!US && US.step === 'review'), await list()); await clean();
+  check('19 כמה מסמכים בסריקה: ממשיכים למסמך הבא, רק הראשון ירד', await list() === 'dK2' && await page.evaluate(() => !!US && US.step === 'review') && await cards() === 'dK2', { l: await list(), c: await cards() }); await clean();
   // קטגוריה שלא שומרת קובץ: הצילום לא נמחק
   await share(['M1'], [INV('961', 14)]); await one('dM1'); await page.evaluate(() => { US.fid = 'fNone'; usSaved(US); }); await H.settle(page, 300);
   check('20 הקובץ לא צורף לרשומה: הצילום נשאר ברשימה', await list() === 'dM1', await list());
