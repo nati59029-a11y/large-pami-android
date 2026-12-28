@@ -313,14 +313,18 @@ function payRows(pays, text) {
   }
   const P = (Array.isArray(pays) ? pays : []).slice(0, 100).map((p) => ({ amt: p && p.amt, d: p && p.d, a: agOf(p && p.amt) })).filter((p) => p.a != null);
   const sum = P.reduce((t, p) => t + p.a, 0);
+  // הסכום מופיע בטקסט אך ורק כמספר הראשון אחרי "סה"כ" (בלי לספור תאריכים)
+  const onlyTot = (a) => {
+    const at = L.filter((x) => x.as.includes(a));
+    return at.length > 0 && at.every((x) => { const m = TOTAL_RE.exec(x.s); return !!m && amtsOf(x.s.slice(m.index + m[0].length))[0] === a && !amtsOf(x.s.slice(0, m.index)).includes(a); });
+  };
   const rows = [], lost = [], used = {}, seen = new Set();
   let drop = 0;
   for (const p of P) {
     const a = p.a, at = L.filter((x) => x.as.includes(a));
     if (!at.length) { lost.push(p.amt); continue; }
-    // סה"כ = סכום כל השאר – לא תשלום, אלא אם יש לו תאריך משלו שכתוב במייל (1,000 + 2,000, ותשלום שלישי של 3,000)
-    const ownD = P.filter((x) => x.d === p.d).length === 1 && (all.has(p.d) || L.some((x) => shortHit(x.s, p.d)));
-    if (P.length > 2 && a * 2 === sum && at.some((x) => x.tot) && !ownD) continue;
+    // סה"כ = סכום כל השאר, וכתוב רק אחרי המילה "סה"כ" – לא תשלום. כשגם כל השאר כתובים כך ("01/11 סה"כ 1,000" בכל שורה) – תשלומים רגילים
+    if (P.length > 2 && a * 2 === sum && onlyTot(a) && !P.every((x) => onlyTot(x.a))) continue;
     if (at.every((x) => x.tot && !x.ds.length && !x.sh.length && x.as.length === 1)) { drop++; continue; } // שורת סה"כ בלבד
     const near = [...new Set(at.flatMap((x) => x.ds))];
     const d = near.includes(p.d) ? p.d : near.length === 1 && !seen.has(a + '|' + near[0]) ? near[0]
@@ -372,7 +376,7 @@ function rowDups(rows, docs) {
 // תשובת המנהל לשאלה על קבלות קיימות: 'skip' / 'all' / '' (לא ברור – שואלים שוב)
 function dupAns(a) {
   // שלילה ("לא להפיק הכל", "לא לדלג") – לא נחשבת כמילה עצמה
-  const s = String(a || '').replace(/(?<![א-ת])(?:לא|אל|בלי)\s+(?:\S+\s+){0,2}?\S*(?:הכל|הכול|כולן|כולם|דלג)\S*/g, ' ');
+  const s = String(a || '').replace(/(?<![א-ת])(?:לא|אל|בלי|אין)\s+(?:\S+\s+){0,3}?\S*(?:הכל|הכול|כולן|כולם|דלג|בכל\s+זאת)\S*/g, ' ');
   const sk = /דלג|רק\s+(?:את\s+)?(?:מה\s+)?ש?ה?חסר/.test(s), al = /(?:להפיק|תפיקי|הפיקי)\s+(?:את\s+)?(?:הכל|הכול|כולן|כולם)|בכל זאת|^\s*(?:הכל|הכול|כולן|כולם)[\s.!]*$/.test(s);
   return sk && !al ? 'skip' : al && !sk ? 'all' : '';
 }
