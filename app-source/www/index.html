@@ -4314,10 +4314,13 @@ const fileActs=t=>t.file?`<span class="fa"><button class="ib" data-a="fileView" 
 /* ---- ייצוא מרוכז ---- */
 const ymdL=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
 const entDay=t=>t.ts?ymdL(new Date(t.ts)):t.date;
-let INVX={basis:'inv',mode:'range',from:'',to:'',fmt:'zip',per:10},IPREP=null;
-const invxList=()=>{const a=INVX.from,b=INVX.mode==='day'?INVX.from:INVX.to;if(!a||!b)return[];
+let INVX={basis:'inv',mode:'range',from:'',to:'',fmt:'zip',per:10,sal:0},IPREP=null;
+/* 28.12.2026 (בעל העסק): צילומי משכורות (עובדים, משכורת בעלים) לא נכללים בייצוא, אלא אם מסמנים. הסימון מתאפס בכל פתיחה של החלון */
+const invxSal=t=>t.cat==='e_own'||(cat(t.cat)||{}).beh==='emp';
+const invxAll=()=>{const a=INVX.from,b=INVX.mode==='day'?INVX.from:INVX.to;if(!a||!b)return[];
  return S.tx.filter(t=>{if(!t.file)return false;const d=INVX.basis==='ent'?entDay(t):t.date;return d>=a&&d<=b}).sort((x,y)=>(x.date||'').localeCompare(y.date||''))};
-function invxDraw(){const L=invxList(),X=INVX,noTs=X.basis==='ent'&&S.tx.some(t=>t.file&&!t.ts);
+const invxList=()=>invxAll().filter(t=>INVX.sal||!invxSal(t));
+function invxDraw(){const L=invxList(),X=INVX,sl=invxAll().filter(invxSal).length,noTs=X.basis==='ent'&&S.tx.some(t=>t.file&&!t.ts);
  const ch=(k,v,l)=>`<button type="button" class="chip ${X[k]==v?'on':''}" data-a="invxSet" data-k="${k}" data-v="${v}" aria-pressed="${X[k]==v}">${l}</button>`;
  const dt=(k,l)=>`<label class="f"><span>${l}</span><input type="date" value="${X[k]}" data-c="invxD" data-k="${k}"><div class="hd">${X[k]?heb(X[k]):''}</div></label>`;
  const html=`<h3>ייצוא חשבוניות</h3>
@@ -4325,11 +4328,13 @@ function invxDraw(){const L=invxList(),X=INVX,noTs=X.basis==='ent'&&S.tx.some(t=
  <div class="chips" style="margin-bottom:10px">${ch('mode','day','יום מסוים')}${ch('mode','range','מתאריך עד תאריך')}</div>
  ${dt('from',X.mode==='day'?'תאריך':'מתאריך')}${X.mode==='range'?dt('to','עד תאריך'):''}
  <div class="card" style="margin:8px 0"><b>${L.length} חשבוניות סרוקות</b>${noTs?'<p class="note">חשבוניות שנכנסו לפני העדכון הזה אין להן תאריך הכנסה, ולכן נבחרות לפי תאריך החשבונית.</p>':''}</div>
+ ${sl?`<label class="f" style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-c="invxSal"${X.sal?' checked':''} style="width:22px;height:22px"><span>לכלול גם צילומי משכורות (${sl})</span></label>`:''}
  <p class="note" style="margin:6px 0">שיתוף כ:</p><div class="chips" style="margin-bottom:6px">${ch('fmt','zip','קובץ ZIP אחד')}${ch('fmt','sep','קבצים נפרדים')}</div>
  ${X.fmt==='sep'?`<p class="note" style="margin:6px 0">כמה קבצים בכל שיתוף:</p><div class="chips" style="margin-bottom:6px">${[5,10,20,50].map(n=>ch('per',n,String(n))).join('')}</div><p class="note">אפליקציות כמו וואטסאפ מגבילות כמות קבצים בהודעה, לכן השיתוף מתחלק לחלקים.</p>`:''}
  <div class="row" style="margin-top:10px"><button class="btn grow" data-a="invxGo" data-m="share" ${L.length?'':'disabled'}>שיתוף</button><button class="btn g grow" data-a="invxGo" data-m="print" ${L.length?'':'disabled'}>הדפסה</button><button class="btn g grow" data-a="invxGo" data-m="dl" ${L.length?'':'disabled'}>הורדה (ZIP)</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">סגור</button>`;
  dlg(html)}
-ACT.invExp=()=>{if(!INVX.from){const t=today();INVX.from=t;INVX.to=t}IPREP=null;invxDraw()};
+ACT.invExp=()=>{if(!INVX.from){const t=today();INVX.from=t;INVX.to=t}INVX.sal=0;IPREP=null;invxDraw()};
+CHG.invxSal=el=>{INVX.sal=el.checked?1:0;IPREP=null;invxDraw()};
 ACT.invxSet=el=>{let v=el.dataset.v;if(el.dataset.k==='per')v=+v;INVX[el.dataset.k]=v;IPREP=null;invxDraw()};
 CHG.invxD=el=>{INVX[el.dataset.k]=el.value;if(INVX.mode==='range'&&INVX.from&&INVX.to&&INVX.to<INVX.from){const x=INVX.from;INVX.from=INVX.to;INVX.to=x}if(INVX.mode==='day')INVX.to=INVX.from;IPREP=null;invxDraw()};
 const invxName=()=>{const b=INVX.mode==='day'?INVX.from:INVX.from+'_עד_'+INVX.to;return 'חשבוניות_'+b};

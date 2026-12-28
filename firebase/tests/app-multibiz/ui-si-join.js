@@ -122,6 +122,17 @@ const INV = (num, total, page) => ({ type: 'invoice', docType: 'invoice', typeCo
   check('24 מסמך סרוק + פתק קופה: שני הצילומים נשמרים', await page.evaluate(async () => { const t = S.tx.find((x) => x.inv === '995'); return !!t && !!t.rcf && t.rcf !== t.file && zsCoFile({ id: 'm' + t.id }) === t.rcf && !!(await fget(t.file)) && !!(await fget(t.rcf)); }), await page.evaluate(() => (document.querySelector('#toast') || {}).textContent));
   await page.evaluate(() => { closeDlg(); if (US) usReset(); sheetClose(); rerender(); }); await one('dR2'); await page.evaluate(() => { A.fid = null; US.fid = ''; }); await saveV('done');
   check('25 שמירת הקובץ נכשלה: ההוצאה נשמרה והצילום נשאר ברשימה', await list() === 'dR2' && (await last('996')).n === 1, await list());
+  // ייצוא חשבוניות: משכורות (עובדים ומשכורת בעלים) בחוץ כברירת מחדל, ונכנסות רק בסימון
+  await page.evaluate(async () => { closeDlg(); if (US) usReset(); sheetClose(); await fput('fX', 'data:image/jpeg;base64,/9j/AAAA'); const c = (b) => S.cats.find((x) => x.kind === 'exp' && x.beh === b && !x.hid).id; const add = (id, cat, sub) => S.tx.push({ id, t: 'exp', kind: 'inv', cat, sub, amt: 5, date: '2025-01-05', plan: '2025-01', desc: id, pays: [], file: 'fX' }); add('xSup', c('sup'), 'sA'); add('xFree', c('free'), null); add('xEmp', c('emp'), 's_emp'); add('xOwn', 'e_own', null); save(); INVX.from = INVX.to = '2025-01-05'; INVX.mode = 'range'; ACT.invExp(); }); await H.settle(page, 300);
+  const ex = () => page.evaluate(() => ({ L: invxList().map((t) => t.id).sort().join(), txt: document.querySelector('#dlg').innerText, on: (document.querySelector('#dlg [data-c=invxSal]') || {}).checked }));
+  let e = await ex(); if (shots) await page.screenshot({ path: shots + '/invx.png' });
+  check('26 ייצוא: משכורות לא נכללות כברירת מחדל', e.L === 'xFree,xSup' && e.on === false && /2 חשבוניות סרוקות/.test(e.txt) && /צילומי משכורות \(2\)/.test(e.txt), e);
+  await page.click('#dlg [data-c=invxSal]'); await H.settle(page, 200); e = await ex();
+  check('27 סימון: המשכורות נכללות', e.L === 'xEmp,xFree,xOwn,xSup' && e.on === true && /4 חשבוניות סרוקות/.test(e.txt), e);
+  await page.evaluate(() => { closeDlg(); ACT.invExp(); }); await H.settle(page, 200); e = await ex();
+  check('28 פתיחה מחדש: הסימון מתאפס', e.L === 'xFree,xSup' && e.on === false, e.L);
+  await page.evaluate(() => { S.tx = S.tx.filter((t) => t.id !== 'xEmp' && t.id !== 'xOwn'); ACT.invExp(); }); await H.settle(page, 200); e = await ex();
+  check('29 אין משכורות בתקופה: הסימון לא מוצג', e.L === 'xFree,xSup' && e.on === undefined, e.L);
   check('12 אין שגיאות JS', page.__errors.length === 0, page.__errors); await ctx.close();
   await browser.close(); console.log(fail ? 'נכשלו ' + fail : 'כל הבדיקות עברו'); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
