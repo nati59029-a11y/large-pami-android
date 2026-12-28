@@ -91,7 +91,7 @@ const BKB={cancel:[['drop','לבטל את ההזמנה ולהחזיר לעוזר
 let bkW='',bkF=null;
 async function giveBack(wa,how){toast('העוזרת קוראת את ההתכתבות…');const r=await call('secWaOrd',Object.assign({op:'back',wa},how?{how}:{})),b=r.back||{};S.C[wa]=r;S.L=null;
  if(b.hold){bkW=wa;dlg(`<h3>לפני שמחזירים לעוזרת</h3><p>${esc(b.msg||'')}</p>${(BKB[b.hold]||[]).map(([k,t])=>`<button type="button" class="btn g w" style="margin-top:8px" data-a="woBk" data-k="${k}">${esc(t)}</button>`).join('')}<button type="button" class="btn w" style="margin-top:8px" data-a="closeDlg">אני ממשיך בעצמי</button>`);return r}
- const L=[];if(b.stop)L.push('ההזמנה עודכנה, אבל השיחה עדיין אצלכם: '+b.stop);if(r.warn)L.push(r.warn);if(b.open)L.push('שאלה של הלקוח שעוד לא נענתה: "'+b.open+'"');if(b.part)L.push('ההתכתבות ארוכה: העוזרת קראה רק את שבעת הימים האחרונים.');if(b.miss)L.push('יש בשיחה תמונה, קובץ, הקלטה או סל מהקטלוג שהעוזרת לא קראה. אם יש שם מוצרים, הוסיפו אותם להזמנה.');
+ const L=[];if(b.stop)L.push('ההזמנה עודכנה, אבל השיחה עדיין אצלכם: '+b.stop);if(r.warn)L.push(r.warn);if(b.open)L.push('שאלה של הלקוח שעוד לא נענתה: "'+b.open+'"');if(b.part)L.push('ההתכתבות ארוכה: העוזרת קראה רק את הימים האחרונים.');if(b.miss)L.push('יש בשיחה תמונה, קובץ, הקלטה או סל מהקטלוג שהעוזרת לא קראה. אם יש שם מוצרים, הוסיפו אותם להזמנה.');
  if(L.length)dlg(`<h3>${b.stop?'שימו לב':'השיחה חזרה לעוזרת'}</h3>${b.sent?'<p>ההזמנה עודכנה לפי ההתכתבות, והלקוח קיבל הודעה.</p>':''}${L.map(x=>`<p style="overflow-wrap:anywhere">${esc(x)}</p>`).join('')}<button type="button" class="btn w" data-a="closeDlg">הבנתי</button>`);
  else toast(b.sent?'ההזמנה עודכנה לפי ההתכתבות, והלקוח קיבל הודעה':b.ch?'ההזמנה עודכנה לפי ההתכתבות':'העוזרת ממשיכה מההודעה הבאה של הלקוח');
  return r}
