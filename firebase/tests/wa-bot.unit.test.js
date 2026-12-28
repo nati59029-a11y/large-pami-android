@@ -112,8 +112,9 @@ test('הזמנות פעילות: הזמנה – כמו היום; שאלה על �
   r = await E.say('20 כוסות זה השם שלי', A({ intent: 'detail', vals: [{ i: 0, v: '20 כוסות' }] })); assert.match(r.txt, /מה הניסיון/); assert.equal((await E.doc('sec_wo/' + C2)).cart || null, null); // באמצע מסירת פרטים – לא הזמנה
   r = await E.say('ביטול'); r = await E.say('רוצה להזמין 2 צלחות', A({ intent: 'order', cat: -1 }), { nm: 'orderTurn', intent: 'order', ops: [{ op: 'add', txt: 'צלחת גדולה לבנה', qty: 2 }] }); assert.ok((await E.doc('sec_wo/' + C2)).cart.items.length); assert.equal(r.k, 1);
 }, { wo: WOC, seed: async (put) => { await put('prod/p1', { name: 'צלחת גדולה לבנה', price: 15, on: true }); } }));
-test('נוסחים כלליים שנכתבו – גם בהזמנות; בלי נוסח – הטקסט של היום', async () => {
-  await world(async (E) => { const r = await E.say('נציג'); assert.equal(r.txt.split('\n')[0], 'עובד יחזור אליכם.'); }, { wo: WOC, bot: { on: false, gen: { agent: 'עובד יחזור אליכם.' } } });
+test('נוסחים כלליים – גם בהזמנות כשהבוט עונה ללקוח; בוט כבוי, בניסיון או בלי נוסח – הטקסט הרגיל', async () => {
+  await world(async (E) => { const r = await E.say('נציג'); assert.match(r.txt, /עובד יחזור אליכם\./); }, { wo: WOC, bot: { gen: { agent: 'עובד יחזור אליכם.' } } });
+  for (const bot of [{ on: false }, { who: 'test' }]) await world(async (E) => { const r = await E.say('נציג'); assert.doesNotMatch(r.txt, /עובד יחזור/); assert.match(r.txt, /הועברה לנציג אנושי/); }, { wo: WOC, bot: Object.assign({ gen: { agent: 'עובד יחזור אליכם.' } }, bot) }); // כבוי או בניסיון – לא משפיע על לקוחות
   await world(async (E) => { const r = await E.say('נציג'); assert.equal(r.txt.split('\n')[0], 'פנייתכם הועברה לנציג אנושי. נחזור אליכם בהקדם.'); }, { wo: WOC, bot: { on: false } });
 });
 
@@ -240,3 +241,15 @@ test('"החזרה לעוזרת" ממסך השיחות משחררת גם את ה�
   try { await O.secWaOrd({ data: { op: 'back', wa: C1, how: 'keep' } }, { now: E.now + 5, token: 't', send: async () => ({ wamid: 'z' }) }); } finally { W.who = w0; }
   assert.equal(await C.paused(E.db, C1, Date.now()), false); assert.equal((await E.doc('sec_wo/' + C1)).man, false);
 }, { wo: WOC, seed: async (put) => { await put('prod/p1', { name: 'צלחת גדולה לבנה', price: 15, on: true }); } }));
+
+test('שתי הודעות ברצף שההזמנות כבר ענו עליהן – הבוט לא עונה גם על השנייה', () => world(async (E) => {
+  await E.say('3 צלחות', { nm: 'orderTurn', intent: 'order', ops: [{ op: 'add', txt: 'צלחת גדולה לבנה', qty: 3 }] });
+  await E.db.doc('sec_wo/' + C1).set({ q: [{ id: 'm3abcdefgh', t: E.now + 9000, text: 'ומה התנאים?' }] }, { merge: true });
+  const p = (o) => ({ nm: 'orderTurn', intent: 'question', ops: [], faq: 5 }), k = E.sent.length;
+  await E.say('מה השכר?', p()); const d = await E.doc('sec_wo/' + C1); assert.ok(d.seenP.includes('m3abcdefgh')); assert.ok(d.repP.includes('m3abcdefgh'));
+  const n = E.sent.length; const r = await E.say('ומה התנאים?'); assert.equal(r.id, 'm3abcdefgh'); assert.equal(E.sent.length, n); assert.equal(await E.doc('sec_bs/' + C1), undefined); assert.ok(n > k);
+}, { wo: WOC, seed: async (put) => { await put('prod/p1', { name: 'צלחת גדולה לבנה', price: 15, on: true }); } }));
+test('בוט כבוי: הנוסחים שלו לא נשלחים מההזמנות; הסרת שמות לא פוגעת במילים רגילות', async () => {
+  await world(async (E) => { const g = await F('secretary-wa-bot')._core.forOrders(E.db, C1, E.now); assert.deepEqual(g.gen, {}); assert.equal(g.on, false); }, { bot: { on: false, gen: { agent: 'נוסח הבוט' } } });
+  for (const t of ['יש משרה פנויה?', 'השגחה כשרה?', 'משרה מלאה או חלקית?', 'שולחים לכל ארץ ישראל?', 'כמה זה נתן?']) assert.equal(B.strip(t, []), t);
+});

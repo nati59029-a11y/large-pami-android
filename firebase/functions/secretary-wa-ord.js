@@ -931,6 +931,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
   // הודעה שכבר עובדה: שאלה רגילה ממשיכה לזרימה הקיימת; תשובה שלא יצאה (נפילה לפני השליחה) – נשלחת עכשיו
   const again0 = async () => {
     const s0 = (await ref.get()).data() || {};
+    if ((s0.repP || []).includes(id)) x.woRep = true;
     if ((s0.seenP || []).includes(id)) return null;
     if (!s0.owe || s0.owe.id !== id) { await fin(); return { wo: 'seen' }; }
     const d = await lock(db, wa, id);
@@ -956,7 +957,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
   const d = await lock(db, wa, id);
   try {
     const Q = (d.q || []).slice().sort((p, q) => p.t - q.t);
-    if (!Q.some((q) => q.id === id)) { if ((d.seenP || []).includes(id)) return null; await fin(); return { wo: 'merged' }; } // הודעה שאינה הזמנה ונאספה עם אחרת – לזרימה הרגילה
+    if (!Q.some((q) => q.id === id)) { if ((d.repP || []).includes(id)) x.woRep = true; if ((d.seenP || []).includes(id)) return null; await fin(); return { wo: 'merged' }; } // הודעה שאינה הזמנה ונאספה עם אחרת – לזרימה הרגילה
     const was = d.need || '', d1 = JSON.stringify(d);
     let S = await sess(db, wa, d, now); S.o = o; S.held = [];
     const run = [], passed = []; let done = null;
@@ -998,6 +999,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
     if (S.d.need && S.d.need !== was) await notify(db, wa, S.d.name, WO.WHY[S.d.need] || S.d.need);
     else if (r.draft) await notify(db, wa, S.d.name, 'הודעה ללקוח מחכה לאישור שלך', 'ווצאפ: לאשר הודעה');
     if (pass && S.d.man && S.man0 && !S.taken) await ackQ(); // מחכה לנציג – ההחלטה אחרי הנעילה, כדי שהודעה שנשלחה מיד אחרי "המשך עם העוזרת" תיכנס להזמנה
+    if (passed.length && (r.sent || r.draft)) await ref.update({ repP: (d.repP || []).concat(passed).slice(-60) }); // כולל הודעות שנאספו לאותה תשובה ומעובדות בנפרד
     if (pass && (r.sent || r.draft)) x.woRep = true; // ההזמנות כבר ענו (או הכינו הודעה לאישור) – הבוט לא עונה שוב
     if (pass) return null; // שאלה רגילה – ממשיכים לזרימה הקיימת (טיוטה למנהל)
     await fin({ st: r.sent ? 'replied' : 'done', wo: true });

@@ -241,7 +241,7 @@ async function forOrders(db, wa, now) {
   const s = await cfgRef(db).get();
   if (!s.exists) return { on: false, faq: [], gen: {} };
   const cfg = B.cfgOf(s.data()), on = B.inBot(cfg, wa);
-  return { on, gen: cfg.gen, faq: on ? B.qaList(cfg, B.liveCats(cfg, await cats(db), wa, now), '').slice(0, 60).map((q) => Object.assign({ id: q.id, q: [q.q].concat(q.alt.slice(0, 2)).join(' / ').slice(0, 300), a: q.a }, q.ag ? { ag: true } : {})) : [] };
+  return { on, gen: on ? cfg.gen : {}, faq: on ? B.qaList(cfg, B.liveCats(cfg, await cats(db), wa, now), '').slice(0, 60).map((q) => Object.assign({ id: q.id, q: [q.q].concat(q.alt.slice(0, 2)).join(' / ').slice(0, 300), a: q.a }, q.ag ? { ag: true } : {})) : [] };
 }
 
 // =====================================================================================
