@@ -45,7 +45,7 @@ function reply(who, fn, d) {
     if (d.op === 'media') return { ok: true, b64: PNG, fn: '', mime: 'image/png' };
     if (d.op === 'send') return { ok: true, m: { id: hid(50), d: 'o', t: T, ty: 'text', x: d.text, st: 'sent', byN: 'המנהל', src: 'app' }, bot: S.wo ? (S.wo = { man: true, need: '', cart: true }) : null }; return { ok: true };
   }
-  if (fn === 'secWaOrd' && d.op !== 'list') { if (d.op === 'back' || d.op === 'take') S.wo = { man: d.op === 'take', need: '', cart: true }; return { ok: true, wa: d.wa, card: { man: !!(S.wo && S.wo.man), need: '', why: '' } }; }
+  if (fn === 'secWaOrd' && d.op !== 'list') { const hold = d.op === 'back' && S.hold && !d.how; if (!hold && (d.op === 'back' || d.op === 'take')) S.wo = { man: d.op === 'take', need: '', cart: true }; return { ok: true, wa: d.wa, back: d.op !== 'back' ? undefined : hold ? { hold: 'price', msg: 'בהתכתבות הובטח מחיר מיוחד.' } : S.bk || { ch: false, open: '', miss: 0 }, card: { man: !!(S.wo && S.wo.man), need: '', why: '', lines: 2 } }; }
   if (fn === 'mbxCfg') return d.op === 'get' ? { ok: true, staff: S.staff, waDef: S.waDef, boxes: [{ id: 'gm0000000000000001', addr: 'office@example.com', st: 'ok', mod: true }], max: 3, num: '03-0000000', on: true, hs: {}, hid: chats().slice(2), hidN: 1 } : { ok: true };
   return {};
 }
@@ -93,6 +93,10 @@ function reply(who, fn, d) {
   for (const x of ['תשובה א', 'תשובה ב']) { await p.fill('.wa-c textarea', x); await p.click('.wa-c .go'); await p.waitForTimeout(500); check('הכפתור פעיל גם אחרי ' + x, await p.locator('[data-a=wtBot]:not([disabled])').count() === 1); }
   { const n = S.calls.length; await p.fill('.wa-c textarea', 'אחרונה'); await p.evaluate(() => { document.querySelector('.wa-c .go').click(); document.querySelector('[data-a=wtBot]').click(); }); await p.waitForTimeout(1200);
     const o = S.calls.slice(n).filter((c) => ['send', 'back'].includes(c.d.op)).map((c) => c.d.op); check('החזרה בזמן שליחה – קודם ההודעה, אחר כך העוזרת', o.join() === 'send,back' && S.wo.man === false && await p.locator('[data-a=wtMan]').count() === 1, o); }
+  await p.click('[data-a=wtMan]'); await p.waitForTimeout(500); S.hold = true; await p.click('[data-a=wtBot]'); await p.waitForTimeout(600);
+  check('מחיר מיוחד – שואלת לפני שממשיכה', /מחיר מיוחד/.test(await p.innerText('#dlg')) && await p.locator('[data-a=wtBot]:not([disabled])').count() === 1); await shot(p, '7c-hold');
+  S.bk = { ch: true, sent: true, open: 'מתי זה מוכן?', miss: 1 }; await p.click('#dlg [data-a=woBk]'); await p.waitForTimeout(700); check('בחירה – חוזרת לעוזרת, עם מה שנשאר פתוח', last('secWaOrd', 'back').d.how === 'price' && /מתי זה מוכן/.test(await p.innerText('#dlg')) && /תמונה/.test(await p.innerText('#dlg')) && await p.locator('[data-a=wtMan]').count() === 1); await shot(p, '7d-back');
+  await p.click('#dlg [data-a=closeDlg]'); S.hold = false; S.bk = null;
   const nB = await p.locator('.wa-b').count();
   await p.fill('.wa-c textarea', 'נכין לך להיום'); await p.click('.wa-c .go'); await p.waitForTimeout(600);
   check('שליחה', last('mbxWa', 'send').d.text === 'נכין לך להיום' && nB >= 4 && /נכין לך להיום/.test(await p.locator('#wam').innerText()) && await p.inputValue('.wa-c textarea') === '');

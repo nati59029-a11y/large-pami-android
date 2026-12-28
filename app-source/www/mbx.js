@@ -308,10 +308,11 @@ function bub(m,o){const q=m.q&&o.M.get(m.q),rx=m.rx?[m.rx.i,m.rx.o].filter(Boole
 function wmH(o){let d='',h=o.more?'<button type="button" class="btn g s" data-a="wtOld" style="align-self:center">הודעות קודמות</button>':'';for(const m of msgsOf(o)){const k=dK(m.t);if(k!==d){d=k;h+=`<div class="wa-d">${esc(dayL(m.t))}</div>`}h+=bub(m,o)}return h||box('עוד אין הודעות בשיחה')}
 /* 28.12.2026: העוזרת בשיחה – להחזיר לה או לקחת ממנה ישר מכאן, בלי כרטיס הלקוח */
 const botH=o=>{const b=o.wo;if(!b||typeof root.woOn!=='function'||!root.woOn())return '';const w=X.st.wa==='w',B=(a,t,c)=>`<button type="button" class="btn ${c||'g '}s" data-a="${a}" style="min-height:44px"${o.wb?' disabled':''}>${t}</button>`;
- return `<div class="wa-bot"><span>${b.man?'העוזרת לא עונה בשיחה הזו':'העוזרת עונה בשיחה הזו'}${b.need?`<small>${esc(b.need)}</small>`:''}</span><div>${w?b.man?B('wtBot','החזרה לעוזרת',' '):B('wtMan','אני ממשיך'):''}${B('wtCrd',b.cart?'להזמנה':'כרטיס לקוח')}</div></div>`};
+ return `<div class="wa-bot"><span>${b.man?'העוזרת לא עונה בשיחה הזו':'העוזרת עונה בשיחה הזו'}${b.need?`<small>${esc(b.need)}</small>`:''}</span><div>${w?b.man?B('wtBot',o.wb?'קוראת את ההתכתבות…':'החזרה לעוזרת',' '):B('wtMan','אני ממשיך'):''}${B('wtCrd',b.cart?'להזמנה':'כרטיס לקוח')}</div></div>`};
 const botP=o=>{const e=document.getElementById('waBot');if(e&&on('wat')&&wO()===o){const h=botH(o);if(o.bh!==h){o.bh=h;const end=atEnd();e.innerHTML=h;if(end)toEnd()}}};
-async function botDo(op,msg){const o=wO(),wa=cur().a;if(!o||!o.wo||o.wb)return;o.wb=1;botP(o);try{/* הודעה שעוד בדרך – מחכים לה, אחרת היא תעצור את העוזרת מחדש */for(let i=0;i<150&&X.tx[wa]&&X.tx[wa].b;i++)await new Promise(r=>setTimeout(r,200));const c=await root.woDo(op,wa);o.wo=Object.assign({},o.wo,{man:c.man===true,need:c.need?c.why||'':''});toast(msg)}catch(e){err(e)}finally{o.wb=0;o.wv=(o.wv||0)+1;botP(o)}}
-ACT.wtBot=()=>botDo('back','העוזרת ממשיכה מההודעה הבאה של הלקוח');
+const woSet=(wa,r)=>{const o=X.wt[wa],c=r&&r.card;if(!o||!c)return;o.wo=Object.assign({},o.wo,{man:c.man===true,need:c.need?c.why||'':'',cart:c.lines>0});o.wv=(o.wv||0)+1;botP(o);poll()};
+async function botDo(op,msg){const o=wO(),wa=cur().a;if(!o||!o.wo||o.wb)return;o.wb=1;botP(o);try{/* הודעה שעוד בדרך – מחכים לה, אחרת היא תעצור את העוזרת מחדש */for(let i=0;i<150&&X.tx[wa]&&X.tx[wa].b;i++)await new Promise(r=>setTimeout(r,200));woSet(wa,await root.woDo(op,wa,woSet));if(msg)toast(msg)}catch(e){err(e)}finally{o.wb=0;o.wv=(o.wv||0)+1;botP(o)}}
+ACT.wtBot=()=>botDo('back');
 ACT.wtMan=()=>botDo('take','העוזרת עצרה בשיחה הזו');
 ACT.wtCrd=()=>{const wa=cur().a;if(typeof root.woOpen==='function')root.woOpen(wa)};
 function compH(o,wa){return compB(o,wa).replace('<div class="wa-c">',()=>'<div class="wa-c"><div id="waBot">'+(o.bh=botH(o))+'</div>')}

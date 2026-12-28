@@ -163,7 +163,7 @@ const dropCust = (ctx, no) => { if (ctx.cust && ctx.cust.id === no) Object.assig
 const pubCtx = (S) => (S.ctx.cust && S.d.cfm !== S.ctx.cust.id && !S.d.custPick && !S.staff ? Object.assign({}, S.ctx, { cust: null, ws: false }) : S.ctx);
 const whoYes = (S) => { S.d.cfm = S.ctx.cust.id; S.c.miss = 0; bump(S.c); return show(S); };
 const whoNo = (S) => { S.c.cno = S.ctx.cust.id; S.d.custId = null; dropCust(S.ctx, S.c.cno); S.bought = new Set(); S.c.items = S.c.items.filter((l) => !l.ag); S.c.miss = 0; bump(S.c); return show(S); };
-const setNeed = (S, why, man) => { S.d.need = why; S.d.needAt = S.now; if (man) { S.d.man = true; if (!S.man0) S.d.manBy = ''; } };
+const setNeed = (S, why, man) => { S.d.need = why; S.d.needAt = S.now; if (man) { if (!S.d.man) S.d.mf = { t: S.qt || S.now, ids: WO.WAITING.includes(why) ? S.qids || [] : [] }; S.d.man = true; if (!S.man0) S.d.manBy = ''; } };
 const bump = (c) => { c.ver++; delete c.okVer; };
 const toAgent = (S, why, text) => { setNeed(S, why, true); S.reply = { text: text || 'פנייתכם הועברה לנציג אנושי. נחזור אליכם בהקדם.' }; };
 async function compute(S) { // מחזיר את השאלה הבאה, ומעדכן מחיר כשהכול ברור
@@ -254,10 +254,90 @@ function openCart(S) {
   if (!(S.d.hi > S.now - 30 * 864e5)) S.hello = helloOf(S.ctx.cfg, S.ctx, S.ctx.cust && (S.d.cfm === S.ctx.cust.id || S.d.custPick));
 }
 
-// הלקוח בחר "המשך עם העוזרת" אחרי שביקש נציג: ממשיכים מאותו מקום
-const resume = (S) => {
+// ---------- 28.12.2026: העוזרת קוראת מה שהנציג והלקוח כתבו בזמן שהיא שתקה ----------
+// d.mf = { t, ids }: ממתי השיחה אצל נציג; ids – ההודעות שבגללן עברה (לא הובנו / ביקשו נציג), ולכן עוד לא נכנסו להזמנה.
+// d.ab: הודעות שכבר נקראו והוכנסו להזמנה – לא נקראות שוב. d.cb: מתי השיחה חזרה לעוזרת בלי קריאה (סיכום / בחירת לקוח מהכרטיס).
+// only (כשהלקוח עצמו חוזר לעוזרת): רק הודעות שהוחזקו בוודאות בזמן ההמתנה – שאר ההודעות בתור יעובדו לבד
+const CU_MAX = 250, CU_OLD = 6, CU_AGE = 7 * 864e5, CU_PRE = 600000, NOTXT = '(קובץ או תמונה)';
+async function convOf(S, only) {
+  const { db, wa, d } = S, ids = new Set(d.mf && d.mf.ids || []), t0 = d.mf ? d.mf.t - CU_PRE : S.now - 864e5; // CU_PRE: הודעה שנכתבה רגע לפני שהנציג ענה ולא הספיקה להיכנס. כרטיס ישן בלי mf – יממה אחורה
+  const low = Math.max(Math.floor(t0 / 1000) * 1000, S.now - CU_AGE, d.cb || 0);
+  const A = (await db.collection('wam').where('wa', '==', wa).orderBy('t', 'desc').limit(CU_MAX).get()).docs.map((x) => Object.assign({ id: x.id }, x.data()));
+  const L = A.filter((x) => !x.del).reverse(), have = new Set(A.map((x) => x.id));
+  if (only) (await Promise.all([...only].filter((i) => !have.has(i)).map((i) => db.doc('sec_in/' + i).get()))).forEach((x) => { if (x.exists && x.get('t') >= low) L.push({ id: x.id, d: 'i', t: x.get('t'), ty: x.get('type') === 'other' ? 'image' : x.get('type') || 'text', x: x.get('tr') || x.get('text') || '', src: 'live' }); }); // לא נמצאו במסך השיחות – מהקליטה
+  L.sort((a, b) => a.t - b.t);
+  const pass = new Set(d.seenP || []), done = new Set((d.seen || []).filter((i) => !pass.has(i))), ab = new Set(d.ab || []);
+  const isNew = (m) => !ab.has(m.id) && (ids.has(m.id) || (m.t >= low && (m.d === 'i' ? (only ? only.has(m.id) : !done.has(m.id)) : !only && m.t >= Math.floor((d.mf ? d.mf.t : low) / 1000) * 1000 && m.x !== WO.WAIT_M)));
+  const V = L.filter((m) => m.d === 'i' && m.ty === 'audio' && !m.x); // הקלטה של הלקוח – התמלול נשמר בקליטה
+  if (V.length) (await db.getAll(...V.map((m) => db.doc('sec_in/' + m.id)))).forEach((x, i) => { if (x.exists && x.get('tr')) V[i].x = x.get('tr'); });
+  const drafts = new Set(L.some((m) => m.src === 'api') ? (await latest(db.collection('sec_draft').where('wa', '==', wa), 't', 80)).docs.filter((x) => x.get('st') === 'sent' && x.get('auto') !== true && x.get('wamid')).map((x) => x.get('wamid')) : []); // נשלחו מכרטיס הלקוח בלחיצה של עובד
+  const neu = [], old = []; let miss = 0;
+  for (const m of L) {
+    const n = isNew(m), x = WO.maskCard(String(m.x || '')).text.trim();
+    if (n && ((m.ty !== 'text' && !['sticker', 'loc', 'contact'].includes(m.ty) && !(m.ty === 'audio' && x)) || (m.d === 'i' && /^סל מהקטלוג/.test(x)))) miss++; // תמונה / קובץ / הקלטה בלי תמלול / סל מהקטלוג – לא נקראו
+    if (n || (x && m.t >= S.now - 3 * 864e5)) (n ? neu : old).push({ id: m.id, d: m.d, x: x || NOTXT, t: m.t, api: m.src === 'api' && !drafts.has(m.wamid) });
+  }
+  return { neu, old: old.filter((m) => !neu.length || m.t <= neu[neu.length - 1].t).slice(-CU_OLD), miss, have, long: (A.length >= CU_MAX && A[A.length - 1].t >= low) || WO.convLen(neu) > WO.CONV_MAX, part: !only && !!d.mf && d.mf.t < S.now - CU_AGE };
+}
+const abs = (S, v) => { S.abs = v.neu.map((m) => m.id); S.absI = v.neu.filter((m) => m.d === 'i').map((m) => m.id); S.have = v.have; }; // נקראו – נשמר יחד עם ההזמנה
+async function catchUp(S, o, only) { // null = לא היה מה לקרוא; { fail } / { long } = לא נקראה כולה; אחרת מה שסוכם
+  const v = await convOf(S, only); abs(S, v);
+  if (!v.neu.some((m) => m.x !== NOTXT && !m.api)) return v.neu.length ? { none: true, miss: v.miss } : null;
+  if (v.long) return { long: true };
+  const r = await WA().withCost(S.db, o, () => (o.ai || AI.chat)({ system: WO.CSYS, tools: WO.CDECL, tier: 'fast', timeoutMs: 30000, turns: [{ role: 'u', text: WO.catchTurn(S.c, v.old, v.neu, S.d.last) }] }));
+  const k = r && !r.saving && (r.calls || []).find((x) => x && x.name === 'catchUp'), a = k ? WO.cleanCatch(k.args) : null;
+  return a ? Object.assign(a, { miss: v.miss, part: v.part, inb: v.neu.some((m) => m.d === 'i') }) : { fail: true };
+}
+const tooBig = (S, r) => r.big || WO.applyOps(S.c ? S.c.items : [], r.ops).big;
+function catchApply(S, r) { // מחזיר true אם ההזמנה השתנתה. לעולם לא מאשר: bump מבטל אישור קודם
+  if (!S.c) { r.ops = r.ops.filter((x) => x.op === 'add'); if (!r.ops.length) return false; openCart(S); S.hello = ''; }
+  const c = S.c, x = WO.applyOps(c.items, r.ops); let ch = x.ch;
+  if (x.ch) c.items = x.items;
+  if (r.dlv && r.dlv !== c.dlv && S.ctx.cfg[r.dlv]) { c.dlv = r.dlv; if (r.dlv === 'pick') c.zone = ''; ch = true; }
+  if (r.addr && r.addr !== c.addr) { c.addr = r.addr; ch = true; }
+  if (r.name && !S.ctx.cust && r.name !== c.name) { c.name = r.name; ch = true; }
+  if (r.note && r.note !== c.note) { c.note = r.note; ch = true; }
+  c.miss = 0; delete c.cq; if (ch) bump(c);
+  return ch;
+}
+// עובד לחץ "החזרה לעוזרת". מחזיר { hold } כשצריך החלטה שלו, או { ch, out } עם ההודעה הבאה ללקוח
+const HOLD = { price: 'בהתכתבות הובטחו ללקוח מחיר מיוחד, הנחה או משלוח חינם. העוזרת מחשבת רק לפי המחירים שבאפליקציה.', cancel: 'לפי ההתכתבות, הלקוח ביטל את ההזמנה. באפליקציה היא עדיין פתוחה.', closed: 'לפי ההתכתבות, ההזמנה כבר נסגרה עם הנציג. באפליקציה היא עדיין פתוחה.', long: 'ההתכתבות ארוכה מדי, והעוזרת לא יכולה לקרוא את כולה. כדאי לעדכן את ההזמנה בכרטיס הלקוח לפני שמחזירים.', big: 'בהתכתבות יש יותר מוצרים ממה שהעוזרת יכולה להכניס להזמנה אחת. שום מוצר לא נוסף.', busy: 'נכתבו הודעות חדשות בזמן הקריאה. חכו רגע ונסו שוב.', fail: 'העוזרת לא הצליחה לקרוא את ההתכתבות. אם תחזירו לה את השיחה, היא תמשיך מההזמנה כפי שהיא שמורה.' };
+async function giveBack(S, o, how) {
+  const res = { ch: false, open: '', miss: 0, out: null };
+  if (S.d.man && !['drop', 'keep'].includes(how)) {
+    let r; try { r = await catchUp(S, o); } catch (e) { logger.warn('wa-ord: catch-up failed', { reason: reasonOf(e) }); r = { fail: true }; }
+    const has = !!(S.c && S.c.items.length), h = !r ? '' : r.fail ? 'fail' : r.long ? 'long' : r.none ? '' : r.cancel ? (has ? 'cancel' : '-') : r.closed ? (has ? 'closed' : '-') : r.price && how !== 'price' ? 'price' : tooBig(S, r) ? 'big' : '';
+    if (h && h !== '-') return { hold: h, msg: HOLD[h] };
+    if (r) { res.miss = r.miss || 0; res.open = r.open || ''; if (r.part) res.part = true; if (!r.none && !h) { res.ch = catchApply(S, r); if (!res.ch && r.ok && has) res.ok = true; } }
+  } else if (S.d.man) abs(S, await convOf(S)); // העובד בחר לא להתחשב בהתכתבות – גם בפעם הבאה היא לא תיקרא שוב
+  if (how === 'drop') { S.c = null; await closeOld(S.db, S.wa); }
+  S.d.man = false; S.d.manBy = ''; S.d.need = ''; if (S.c) S.c.miss = 0;
+  if (S.c && S.c.cu && how !== 'keep') res.ch = true; // ההזמנה עודכנה בפעם הקודמת, אבל ההודעה ללקוח לא יצאה
+  if (res.ch) S.c.cu = true;
+  if (!(res.ch || res.ok) || !W.inWindow(S.d.lastIn, Date.now())) return res;
+  S.pre.push(res.ch ? 'עדכנתי את ההזמנה לפי ההתכתבות עם הנציג.' : 'כדי לסיים את ההזמנה, צריך לאשר את הסיכום כאן:');
+  S.staff = false; try { if (S.c.items.length) await show(S); else S.reply = { text: 'ההזמנה ריקה כרגע. מה תרצו להזמין?' }; } finally { S.staff = true; } // S.staff=false: לקוח שעוד לא אישר שהוא הלקוח הרשום – נשאל, כרגיל
+  if (S.d.man) { res.stop = WO.WHY[S.d.need] || 'צריך אותך'; return res; }
+  delete S.c.cu; res.out = { text: S.reply.text, wi: wiOf(S.reply), wo: S.c.id, wv: S.reply.sum ? S.c.ver : 0, wm: S.c.ask && S.c.ask.k === 'multi' ? numSig(S.c) : '' };
+  await closeOld(S.db, S.wa);
+  return res;
+}
+
+// הלקוח בחר "המשך עם העוזרת" אחרי שביקש נציג: ממשיכים מאותו מקום, עם מה שכתב בזמן ההמתנה
+const resume = async (S) => {
+  if (S.d.man && S.o) {
+    let r = null; try { r = await catchUp(S, S.o, new Set((S.d.seenP || []).concat(S.held || []))); } catch (e) { logger.warn('wa-ord: catch-up failed', { reason: reasonOf(e) }); }
+    const held = S.abs && S.abs.length;
+    if (r && !r.fail && !r.long && !r.none && !r.cancel && tooBig(S, r)) { S.abs = null; S.d.needAt = S.now; return toAgent(S, 'big'); }
+    if (!r && !held) r = null; else if (!r || r.fail || r.long || r.closed) S.pre.push('לא הצלחתי לקרוא את מה שכתבתם בזמן ההמתנה. אם ביקשתם להוסיף או לשנות משהו, אפשר לכתוב אותו שוב.');
+    else if (r.miss) S.pre.push('את התמונה או הקובץ ששלחתם בזמן ההמתנה לא קראתי. אם יש שם מוצרים, אפשר לכתוב אותם.');
+    if (r && !r.fail && !r.long && !r.none && !r.closed) {
+      if (r.cancel && S.c && S.c.items.length) { S.d.man = false; S.d.manBy = ''; S.d.need = S.d.ql ? 'q' : ''; S.back = true; return askCancel(S, 1); }
+      if (!r.cancel && catchApply(S, r)) S.pre.push('הוספתי להזמנה גם את מה שכתבתם בינתיים.');
+    }
+  }
   if (S.d.man) { S.d.man = false; S.d.manBy = ''; S.d.need = S.d.ql ? 'q' : ''; S.back = true; }
-  if (!S.c || !S.c.items.length) { S.reply = { text: 'אפשר להמשיך כאן. מה תרצו להזמין?' }; return; }
+  if (!S.c || !S.c.items.length) { S.reply = { text: S.pre.concat(['אפשר להמשיך כאן. מה תרצו להזמין?']).join('\n\n') }; S.pre = []; return; }
   S.c.miss = 0; delete S.c.cq; S.pre.push('ממשיכים מאותו מקום.'); return show(S);
 };
 const isBot = (q) => { const p = q.btn ? WO.parseBtn(q.btn) : null; return p ? p.act === 'bot' : !q.btn && !q.img && !q.file && !q.ord && WO.BOT_RE.test(String(q.text || '')); };
@@ -748,8 +828,15 @@ async function save(db, wa, me, S, done, passed) { // כותב רק אם הנע�
     const up = { upd: Date.now(), cart: S.c ? JSON.parse(JSON.stringify(S.c)) : null, st: '' };
     for (const k of F) if (S.d[k] !== undefined) up[k] = S.d[k] === null ? FieldValue.delete() : S.d[k];
     up.st = WO.stateOf(Object.assign({}, S.d, { cart: S.c }));
+    const mf = !S.d.man ? null : s.get('man') === true ? s.get('mf') : S.d.mf || { t: S.now, ids: [] }; up.mf = mf || FieldValue.delete();
+    if (s.get('man') === true && !S.d.man && S.staff && !S.abs) up.cb = Date.now();
+    if (S.have) { // הודעה שנכתבה אחרי הקריאה (של הלקוח או של נציג אחר) – לא שומרים, קוראים שוב
+      const w = await tx.get(db.collection('wam').where('wa', '==', wa).orderBy('t', 'desc').limit(20));
+      const N = S.staff ? w.docs.filter((x) => !S.have.has(x.id)) : []; if (N.length) throw pre(N.some((x) => x.get('d') === 'o' && x.get('src') !== 'api') ? 'conv-staff' : 'conv-new', HOLD.busy);
+    }
     if (S.taken && up.owe) up.owe = FieldValue.delete();
     if (S.wipe) { const ids = (s.get('q') || []).map((x) => x.id); up.q = []; for (const k of ['seen', 'seenP']) up[k] = (s.get(k) || []).concat(ids).slice(-40); } // עובד טיפל בשיחה – הודעות ישנות שנכשלו לא חוזרות אחר כך; הודעה שעוד בעיבוד ממשיכה לזרימה הרגילה (טיוטה)
+    if (S.abs && S.abs.length) { up.ab = (s.get('ab') || []).concat(S.abs).slice(-400); if (S.staff) for (const k of ['seen', 'seenP']) up[k] = (up[k] || s.get(k) || []).concat(S.absI).slice(-100); } // כבר נקראו – עיבוד מאוחר שלהן לא יוסיף אותן שוב להזמנה
     if (done && done.length) { up.q = (s.get('q') || []).filter((x) => !done.includes(x.id)); up.seen = (s.get('seen') || []).concat(done).slice(-40); up.seenP = (s.get('seenP') || []).concat(passed || []).slice(-40); } // seen – עיבוד חוזר של אותה הודעה לא משנה את הסל פעמיים
     tx.update(ref, up);
   });
@@ -869,13 +956,14 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
     const Q = (d.q || []).slice().sort((p, q) => p.t - q.t);
     if (!Q.some((q) => q.id === id)) { if ((d.seenP || []).includes(id)) return null; await fin(); return { wo: 'merged' }; } // הודעה שאינה הזמנה ונאספה עם אחרת – לזרימה הרגילה
     const was = d.need || '', d1 = JSON.stringify(d);
-    let S = await sess(db, wa, d, now);
+    let S = await sess(db, wa, d, now); S.o = o; S.held = [];
     const run = [], passed = []; let done = null;
     for (const q of Q) { const p = run[run.length - 1]; if (!q.btn && !q.img && !q.file && !q.ord && p && !p.btn && !p.img && !p.file && !p.ord && !isBot(p) && !isBot(q)) { p.text += '\n' + q.text; p.ids.push(q.id); } else run.push(Object.assign({}, q, { ids: [q.id] })); }
     try {
       for (const q of run) {
+        S.qt = q.t; S.qids = q.ids;
         if (WO.waiting(S.d) && isBot(q)) { S.pass = false; await resume(S); continue; }
-        if (S.d.man) { passed.push(...q.ids); continue; } // עבר לעובד – ההמשך לזרימה הרגילה (טיוטה)
+        if (S.d.man) { passed.push(...q.ids); S.held.push(...q.ids); continue; } // עבר לעובד – ההמשך לזרימה הרגילה (טיוטה)
         S.pass = false;
         if (o.wo && o.wo.edb && await EW.step(S, q)) continue;
         if ((o.wo && !o.wo.ord) || (q.file && !q.img) || (q.img && !S.c)) { passed.push(...q.ids); continue; }
@@ -895,7 +983,7 @@ async function turn(db, id, x, o, text0, tr, lang, flags) {
       const n = (d.fails || 0) + 1;
       logger.warn('wa-ord: turn failed', { reason: reasonOf(e), n });
       if (n < FAILS_MAX) { await ref.update({ fails: n }); throw e; }
-      S = await sess(db, wa, JSON.parse(d1), now); S.d.fails = 0; toAgent(S, 'err'); passed.length = 0;
+      S = await sess(db, wa, JSON.parse(d1), now); S.d.fails = 0; S.qt = Q[0].t; S.qids = Q.map((q) => q.id); toAgent(S, 'err'); passed.length = 0;
     }
     if (Q.some((q) => q.card) && !(S.d.man && S.man0)) { S.reply = S.reply || { text: '' }; S.reply.text = ('לביטחונכם – לא שולחים מספר כרטיס בווצאפ. המספר הוסתר.\n\n' + S.reply.text).trim(); }
     if (was && !S.d.man && S.d.need === was && (['send', 'saving', 'window', 'file'].includes(was) || (was === 'q' && !S.d.ql)) && S.reply && !passed.length) S.d.need = '';
@@ -934,11 +1022,12 @@ async function sentDraft(db, dr) {
 }
 // עובד כתב ללקוח בעצמו (מסך השיחות) – המזכירה עוצרת בשיחה הזו עד "החזר למזכירה"
 const ANSWERED = ['q', 'agent', 'miss', 'send', 'window', 'file', 'err', 'saving', 'card', 'loop']; // סיבות שתשובה של עובד סוגרת; השאר (אישור סכום, בחירת לקוח) נשארות פתוחות
-const human = (db, wa, uid) => db.runTransaction(async (tx) => {
+const human = (db, wa, uid, t) => db.runTransaction(async (tx) => {
   const ref = db.doc('sec_wo/' + wa), s = await tx.get(ref);
   if (!s.exists || !(s.get('cart') || s.get('man') || s.get('need') || s.get('lk') || (s.get('q') || []).length)) return;
   const need = ANSWERED.includes(s.get('need')) ? '' : s.get('need') || '';
   tx.update(ref, { man: true, manBy: uid || '', need, upd: Date.now(), st: need ? 'need' : 'man' });
+  if (s.get('man') !== true) tx.update(ref, { mf: { t: t || Date.now(), ids: [] } });
 });
 
 // =====================================================================================
@@ -1084,10 +1173,22 @@ async function secWaOrd(request, o0) {
   if (!d) throw err('not-found', 'not-found', 'הלקוח לא נמצא');
   try {
     if (!brSee(w, d)) throw err('not-found', 'not-found', 'הלקוח לא נמצא');
-    const S = await sess(db, wa, d, now);
+    let S = await sess(db, wa, d, now);
     S.wipe = ['take', 'back', 'close', 'say'].includes(op); S.d.owe = null; S.man0 = true; S.staff = true; // הפעולה של העובד קובעת מי ממשיך
-    let out = null;
-    if (op === 'take') { S.d.man = true; S.d.manBy = w.uid; S.d.need = ''; } else if (op === 'back') { S.d.man = false; S.d.need = ''; if (S.c) S.c.miss = 0; } else if (op === 'memo') S.d.memo = WO.str(input.text, 500);
+    let out = null, back = null;
+    if (op === 'take') { if (!S.d.man) S.d.mf = { t: now, ids: [] }; S.d.man = true; S.d.manBy = w.uid; S.d.need = ''; } else if (op === 'back') {
+      for (let i = 0; ; i++) {
+        back = await giveBack(S, Object.assign({ now }, o), String(input.how || ''));
+        if (back.hold) break;
+        try { await save(db, wa, me, S); break; } catch (e) {
+          const y = reasonOf(e); if (!['conv-new', 'conv-staff'].includes(y)) throw e;
+          if (y === 'conv-staff' || i >= 2) { back = { hold: 'busy', msg: HOLD.busy }; break; }
+          S = await sess(db, wa, (await db.doc('sec_wo/' + wa).get()).data(), now); S.wipe = true; S.d.owe = null; S.man0 = true; S.staff = true;
+        }
+      }
+      if (back.hold) return Object.assign(await view(db, w, wa, now), { back }); // צריך החלטה של העובד – שום דבר לא השתנה
+      out = back.out; delete back.out;
+    } else if (op === 'memo') S.d.memo = WO.str(input.text, 500);
     else if (op === 'close') { if (!S.c || input.id !== S.c.id) throw pre('stale', 'ההזמנה השתנתה בינתיים'); S.c = null; S.d.need = ''; S.d.man = false; await closeOld(db, wa); } else if (op === 'cust') {
       if (!(S.ctx.cands || []).some((c) => c.id === input.id)) throw bad('bad-cust', 'בחרו לקוח מהרשימה');
       S.d.custId = input.id; S.d.custPick = true; S.d.need = ''; S.d.man = false; if (S.c) bump(S.c);
@@ -1112,11 +1213,12 @@ async function secWaOrd(request, o0) {
       await create(S, w.uid);
       out = { text: S.reply.text, wi: wiOf(S.reply), wo: S.c ? S.c.id : '-', wv: S.reply.sum && S.c ? S.c.ver : 0 };
     }
-    await save(db, wa, me, S);
+    if (op !== 'back') await save(db, wa, me, S);
     let warn = '';
-    if (out) try { const tok = o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)); await sendOut(db, w, wa, ['summary', 'approve'].includes(op) ? asOut(S, out) : out, Object.assign({}, o, { token: tok })); } catch (e) { if (op !== 'approve') throw e; warn = 'ההזמנה נפתחה, אבל ההודעה ללקוח לא נשלחה: ' + ((e && e.message) || ''); }
+    if (out) try { const tok = o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)); await sendOut(db, w, wa, ['summary', 'approve', 'back'].includes(op) ? asOut(S, out) : out, Object.assign({}, o, { token: tok })); } catch (e) { if (op === 'back') { back.fail = true; warn = 'השיחה חזרה לעוזרת וההזמנה עודכנה, אבל ההודעה ללקוח לא נשלחה: ' + ((e && e.message) || ''); } else if (op !== 'approve') throw e; else warn = 'ההזמנה נפתחה, אבל ההודעה ללקוח לא נשלחה: ' + ((e && e.message) || ''); }
     await slog(db, w.uid, 'mgr', 'waOrd_' + op, { tgt: wa });
-    return Object.assign(await view(db, w, wa, now), warn ? { warn } : {}, S.created ? { created: { id: S.created.id, no: S.created.no } } : {});
+    if (back && out && !back.fail) back.sent = true;
+    return Object.assign(await view(db, w, wa, now), back ? { back } : {}, warn ? { warn } : {}, S.created ? { created: { id: S.created.id, no: S.created.no } } : {});
   } finally { await unlock(db, wa, me); }
 }
 const wrap = (name, fn) => T.scoped(async (request) => {

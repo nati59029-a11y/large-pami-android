@@ -86,7 +86,17 @@ V.woQ=()=>{const T='תשובות קבועות ללקוחות';if(!on()||!mgr())r
 ACT.woFqRe=()=>{S.faq=null;S.fe='';fqLoad();rerender()};ACT.woFqN=()=>faqDlg({});ACT.woFqE=el=>{const x=(S.faq||[]).find(v=>v.id===el.dataset.id);if(x)faqDlg(x)};
 ACT.woFqD=el=>{const id=el.dataset.id;ask('למחוק את התשובה הקבועה? המזכירה תעביר את השאלה הזו לנציג.',async()=>{try{S.faq=(await call('secWaOrd',{op:'faqDel',id})).faq;closeDlg();toast('נמחקה');rerender()}catch(e){er(e)}},'כן, למחוק')};
 ACT.woTake=()=>op({op:'take'},'המזכירה עצרה בשיחה הזו');
-ACT.woBack=()=>op({op:'back'},'המזכירה ממשיכה מההודעה הבאה של הלקוח');
+/* 28.12.2026: החזרת השיחה לעוזרת – היא קוראת קודם מה שהנציג והלקוח כתבו, ומעדכנת את ההזמנה. משמש גם את מסך השיחה (mbx.js) */
+const BKB={cancel:[['drop','לבטל את ההזמנה ולהחזיר לעוזרת'],['keep','להשאיר את ההזמנה פתוחה ולהחזיר']],closed:[['drop','לסגור את ההזמנה הפתוחה ולהחזיר לעוזרת'],['keep','להשאיר אותה פתוחה ולהחזיר']],price:[['price','להחזיר, לפי המחירים שבאפליקציה']],long:[['keep','להחזיר בלי לקרוא']],big:[['keep','להחזיר בלי להוסיף את המוצרים']],busy:[['','לנסות שוב']],fail:[['','לנסות שוב'],['keep','להחזיר בלי לקרוא']]};
+let bkW='',bkF=null;
+async function giveBack(wa,how){toast('העוזרת קוראת את ההתכתבות…');const r=await call('secWaOrd',Object.assign({op:'back',wa},how?{how}:{})),b=r.back||{};S.C[wa]=r;S.L=null;
+ if(b.hold){bkW=wa;dlg(`<h3>לפני שמחזירים לעוזרת</h3><p>${esc(b.msg||'')}</p>${(BKB[b.hold]||[]).map(([k,t])=>`<button type="button" class="btn g w" style="margin-top:8px" data-a="woBk" data-k="${k}">${esc(t)}</button>`).join('')}<button type="button" class="btn w" style="margin-top:8px" data-a="closeDlg">אני ממשיך בעצמי</button>`);return r}
+ const L=[];if(b.stop)L.push('ההזמנה עודכנה, אבל השיחה עדיין אצלכם: '+b.stop);if(r.warn)L.push(r.warn);if(b.open)L.push('שאלה של הלקוח שעוד לא נענתה: "'+b.open+'"');if(b.part)L.push('ההתכתבות ארוכה: העוזרת קראה רק את שבעת הימים האחרונים.');if(b.miss)L.push('יש בשיחה תמונה, קובץ, הקלטה או סל מהקטלוג שהעוזרת לא קראה. אם יש שם מוצרים, הוסיפו אותם להזמנה.');
+ if(L.length)dlg(`<h3>${b.stop?'שימו לב':'השיחה חזרה לעוזרת'}</h3>${b.sent?'<p>ההזמנה עודכנה לפי ההתכתבות, והלקוח קיבל הודעה.</p>':''}${L.map(x=>`<p style="overflow-wrap:anywhere">${esc(x)}</p>`).join('')}<button type="button" class="btn w" data-a="closeDlg">הבנתי</button>`);
+ else toast(b.sent?'ההזמנה עודכנה לפי ההתכתבות, והלקוח קיבל הודעה':b.ch?'ההזמנה עודכנה לפי ההתכתבות':'העוזרת ממשיכה מההודעה הבאה של הלקוח');
+ return r}
+ACT.woBk=async el=>{const wa=bkW,k=el.dataset.k;if(S.act)return;S.act=1;closeDlg();try{const r=await giveBack(wa,k);if(bkF)bkF(wa,r)}catch(e){er(e)}finally{S.act=0;if(at('woC'))rerender()}};
+ACT.woBack=async()=>{if(S.act)return;S.act=1;document.querySelectorAll('#main .btn').forEach(b=>{b.disabled=true});try{await giveBack(curW())}catch(e){er(e)}finally{S.act=0;if(at('woC'))rerender()}};
 ACT.woCust=el=>op({op:'cust',id:el.dataset.id});
 ACT.woPSend=el=>op({op:'sendDraft',id:el.dataset.id},'נשלח ללקוח');
 ACT.woPDrop=el=>op({op:'dropDraft',id:el.dataset.id});
@@ -147,7 +157,7 @@ FRM.woCfg=async f=>{const nm=v=>{const s=String(v||'').replace(/,/g,'').trim();r
  const c=S.cfg.cfg;if(cfg.on&&cfg.who==='all'&&cfg.mode==='auto'&&!(c.on&&c.who==='all'&&c.mode==='auto'))ask('המזכירה תענה לבד לכל הלקוחות. להפעיל?',run,'כן, להפעיל');else run()};
 
 /* ---------- כניסות, התראה ורענון ---------- */
-window.woOn=on;window.woDo=async(o,wa)=>{const r=await call('secWaOrd',{op:o,wa});S.L=null;delete S.C[wa];return r&&r.card||{}};
+window.woOn=on;window.woDo=async(o,wa,f)=>{if(o==='back'){bkF=f||null;return giveBack(wa)}const r=await call('secWaOrd',{op:o,wa});S.L=null;delete S.C[wa];return r};
 window.woOpen=wa=>{if(!on())return;S.L=null;if(wa){delete S.C[wa];S.cerr='';go('woC',wa)}else go('woL')};
 window.woEntry=()=>on()?'<button type="button" class="btn g s w" data-a="go" data-v="woL" style="margin-bottom:8px">הזמנות מווצאפ וכרטיסי לקוחות</button>':'';
 {const f=V.ox;if(f)V.ox=function(){const r=f.apply(this,arguments);try{if(r&&r.h&&on()&&!r.h.includes('data-v="woL"')){const k='<div class="chips scroll-x nw" role="group" aria-label="סינון לפי סטטוס"';r.h=r.h.replace(k,'<button type="button" class="btn g s w" style="margin-top:6px" data-a="go" data-v="woL">הזמנות מווצאפ</button>'+k)}}catch(e){}return r}}
