@@ -298,7 +298,19 @@ function shortHit(line, d) {
 function payRows(pays, text) {
   const L = String(text || '').split('\n').map((s) => ({ s, ds: datesOf(s), sh: [...s.replace(DATE_G, ' ').matchAll(SHORT_G)].map((m) => m[0]), as: amtsOf(s), tot: TOTAL_RE.test(s), money: /\d,\d{3}|\.\d{2}(?!\d)|₪|ש["'״׳]{0,2}ח/.test(s.replace(DATE_G, ' ')) }));
   const all = new Set(L.flatMap((x) => x.ds));
-  const uniq = new Set(L.filter((x) => x.money && x.as.length).flatMap((x) => [...new Set(x.ds.concat(x.sh))].map((d) => d + '|' + x.as.join(','))));
+  // כמה תשלומים נראים בטקסט (לאזהרה בלבד). שורה עם סכום אחד ושני תאריכים ("חשבונית מיום… שולמה ב…") – תשלום אחד, אלא אם כתוב ברבים או שהמודל מצא כמה
+  const uniq = new Set(), many = Array.isArray(pays) && pays.length > 1;
+  let pend = ''; // תאריך בשורה משלו, והסכום בשורה שאחריו (תאי טבלה)
+  for (const x of L) {
+    const ds = [...new Set(x.ds.concat(x.sh))];
+    if (ds.length && !x.as.length) pend = ds.length === 1 ? ds[0] : '';
+    if (!x.as.length) continue;
+    if (x.money && !ds.length && pend && !x.tot) uniq.add(pend + '|' + x.as.join(','));
+    pend = '';
+    if (!x.money || !ds.length) continue;
+    const sums = (x.s.replace(DATE_G, ' ').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2}(?!\d)|\d+(?=\s*(?:₪|ש["'״׳]{0,2}ח))/g) || []).length;
+    for (const d of many || sums > 1 || /העברות|תשלומים|תאריכים/.test(x.s) ? ds : ds.slice(0, 1)) uniq.add(d + '|' + x.as.join(','));
+  }
   const P = (Array.isArray(pays) ? pays : []).slice(0, 100).map((p) => ({ amt: p && p.amt, d: p && p.d, a: agOf(p && p.amt) })).filter((p) => p.a != null);
   const sum = P.reduce((t, p) => t + p.a, 0);
   const rows = [], lost = [], used = {}, seen = new Set();
@@ -306,7 +318,9 @@ function payRows(pays, text) {
   for (const p of P) {
     const a = p.a, at = L.filter((x) => x.as.includes(a));
     if (!at.length) { lost.push(p.amt); continue; }
-    if (P.length > 2 && a * 2 === sum && at.some((x) => x.tot)) continue; // סה"כ = סכום כל השאר – לא תשלום
+    // סה"כ = סכום כל השאר – לא תשלום, אלא אם יש לו תאריך משלו שכתוב במייל (1,000 + 2,000, ותשלום שלישי של 3,000)
+    const ownD = P.filter((x) => x.d === p.d).length === 1 && (all.has(p.d) || L.some((x) => shortHit(x.s, p.d)));
+    if (P.length > 2 && a * 2 === sum && at.some((x) => x.tot) && !ownD) continue;
     if (at.every((x) => x.tot && !x.ds.length && !x.sh.length && x.as.length === 1)) { drop++; continue; } // שורת סה"כ בלבד
     const near = [...new Set(at.flatMap((x) => x.ds))];
     const d = near.includes(p.d) ? p.d : near.length === 1 && !seen.has(a + '|' + near[0]) ? near[0]
@@ -359,7 +373,7 @@ function rowDups(rows, docs) {
 function dupAns(a) {
   // שלילה ("לא להפיק הכל", "לא לדלג") – לא נחשבת כמילה עצמה
   const s = String(a || '').replace(/(?<![א-ת])(?:לא|אל|בלי)\s+(?:\S+\s+){0,2}?\S*(?:הכל|הכול|כולן|כולם|דלג)\S*/g, ' ');
-  const sk = /דלג|רק\s+(?:את\s+)?(?:מה\s+)?ש?ה?חסר/.test(s), al = /הכל|הכול|כולן|כולם|בכל זאת/.test(s);
+  const sk = /דלג|רק\s+(?:את\s+)?(?:מה\s+)?ש?ה?חסר/.test(s), al = /(?:להפיק|תפיקי|הפיקי)\s+(?:את\s+)?(?:הכל|הכול|כולן|כולם)|בכל זאת|^\s*(?:הכל|הכול|כולן|כולם)[\s.!]*$/.test(s);
   return sk && !al ? 'skip' : al && !sk ? 'all' : '';
 }
 

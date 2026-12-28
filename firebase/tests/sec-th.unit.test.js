@@ -276,6 +276,16 @@ describe('כמה תשלומים במייל אחד – קבלה לכל שורה (
     assert.equal(S.payRows([{ amt: 1000, d: '2020-11-01' }], '1/11 - 1,000 ₪').rows[0].d, undefined);
     assert.equal(S.payRows(P.slice(0, 2), T).n, 5);
   });
+  it('סבב 2 של הבודק: תשלום ששווה לסכום האחרים, תאריך וסכום בשורות נפרדות, תשלום אחד עם שני תאריכים', () => {
+    const P3 = [{ amt: 1000, d: '2026-11-01' }, { amt: 2000, d: '2026-11-08' }, { amt: 3000, d: '2026-11-15' }];
+    const t = 'שילמנו 1,000 ש"ח ב-01/11/2026, 2,000 ש"ח ב-08/11/2026 ו-3,000 ש"ח ב-15/11/2026, סה"כ 6,000 ש"ח';
+    assert.deepEqual(S.payRows(P3, t).rows, P3);
+    assert.deepEqual(S.payRows(P3.concat([{ amt: 6000, d: '2026-11-15' }]), t).rows, P3);
+    assert.equal(S.payRows(P3.slice(0, 2), '01/11/2026\n1,000 ₪\n08/11/2026\n2,000 ₪\n15/11/2026\nפעמי\n3,000 ₪').n, 3);
+    assert.equal(S.payRows([], 'חשבונית 123 מיום 01/11/2026 על סך 1,000 ש"ח שולמה ב-10/11/2026').n, 1);
+    assert.equal(S.payRows([{ amt: 500 }], '3 העברות של 500 ₪: 1/11/2026, 8/11/2026, 15/11/2026').n, 3);
+    assert.deepEqual(['כולן כבר קיימות', 'לא להפיק שוב את הכל', 'הכל', 'תפיקי את כולן', 'להפיק בכל זאת'].map(S.dupAns), ['', '', 'all', 'all', 'all']);
+  });
   it('סוג המסמך: קבלות בלבד רק כשהמנהל ביקש; חשבונית פתוחה באותו סכום – משויכת', () => {
     const a = S.docPickRows(P, he, st());
     assert.equal(a.only, true); assert.equal(a.rows.length, 5); assert.deepEqual(a.rows[0], { amt: 3561450, alloc: [] });
