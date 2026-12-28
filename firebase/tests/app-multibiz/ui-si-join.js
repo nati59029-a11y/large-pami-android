@@ -65,6 +65,35 @@ const INV = (num, total, page) => ({ type: 'invoice', docType: 'invoice', typeCo
   await page.evaluate(() => usOpenForm('z')); await H.settle(page, 1200);
   const vz = await page.evaluate(() => { const v = cur().v; S.tx.push(Object.assign({}, S.tx[S.tx.length - 1], { id: 'other1', file: '' })); goBack(); return v; }); await H.settle(page, 600);
   check('14 יציאה ממסך Z בלי שמירה + רשומה אחרת: הצילומים נשארים ברשימה', vz === 'zc' && await list() === 'dG1,dG2', { vz, l: await list() });
+  await clean();
+  // "שמור והוסף עוד" ו"לחבר לתשלום שממתין": הצילומים יורדים מהרשימה – בחיבור ובמסמך בודד
+  const saveV = async (v) => { await page.click(`#sheet form[data-f=addsave] button[value=${v}]`); await H.settle(page, 800); };
+  const one = async (id) => { await page.click(`[data-a=siUs][data-id="${id}"]`); await H.settle(page, 1200); };
+  const last = (inv) => page.evaluate(async (inv) => { const L = S.tx.filter((t) => t.inv === inv), v = L[0] && L[0].file ? await fget(L[0].file) : ''; return { n: L.length, aw: !!(L[0] || {}).await, pages: !v ? 0 : v.startsWith('PAGES:') ? JSON.parse(v.slice(6)).length : 1 }; }, inv);
+  const more = () => page.evaluate(() => { const f = document.querySelector('#sheet form[data-f=addsave]'); return { us: !!US, form: !!f && !document.querySelector('#sheet').hidden, amt: f && f.amt.value, sub: A && A.sub, fid: A && A.fid, pane: !document.querySelector('#uspane').hidden }; });
+  const okMore = (m) => !m.us && m.form && !m.amt && m.sub === 'sA' && !m.fid && !m.pane;
+  await share(['H1', 'H2', 'H3'], [INV('801', 11), INV('801', 21), INV('802', 31)]); await mark(['dH1', 'dH2']); await page.click('[data-a=siJGo]'); await H.settle(page, 1200); await saveV('more');
+  let m = await more(), l = await last('801');
+  check('15 "שמור והוסף עוד" בחיבור: רשומה אחת, הצילומים ירדו, טופס ריק של אותו ספק', okMore(m) && l.n === 1 && l.pages === 2 && await list() === 'dH3', { m, l, li: await list() });
+  await page.evaluate(() => { sheetClose(); rerender(); }); await H.settle(page, 200); await one('dH3'); await saveV('more'); m = await more(); l = await last('802');
+  check('16 "שמור והוסף עוד" במסמך בודד', okMore(m) && l.n === 1 && l.pages === 1 && await list() === '', { m, l, li: await list() });
+  await page.fill('#sheet input[name=amt]', '7'); await page.fill('#sheet input[name=inv]', '803'); await saveV('done');
+  check('16א ההוצאה הבאה מהטופס הריק נשמרת בלי הצילום הקודם', JSON.stringify(await last('803')) === '{"n":1,"aw":false,"pages":0}', await last('803')); await clean();
+  const aw = (id, a) => page.evaluate(([id, a]) => { S.tx.push({ id, t: 'exp', kind: 'inv', await: 1, cat: S.subs.find((x) => x.id === 'sA').cat, sub: 'sA', amt: a, date: '2026-12-02', pays: [{ id: 'p' + id, a, d: '2026-12-02', m: 'העברה' }] }); save(); }, [id, a]);
+  await share(['I1', 'I2', 'I3'], [INV('901', 12), INV('901', 22), INV('902', 32)]); await aw('w1', 22); await mark(['dI1', 'dI2']); await page.click('[data-a=siJGo]'); await H.settle(page, 1200); await saveV('done');
+  check('17 חלון "יש תשלום שממתין": לפני הבחירה הצילומים עוד ברשימה', await list() === 'dI1,dI2,dI3' && !!(await page.$('#dlg [data-a=awJoin]')));
+  await page.click('#dlg [data-a=awJoin]'); await H.settle(page, 700); l = await last('901');
+  check('17א חיבור לתשלום שממתין: אין רשומה נוספת, 2 עמודים, הצילומים ירדו', l.n === 1 && !l.aw && l.pages === 2 && await list() === 'dI3', { l, li: await list() });
+  await page.click('#sheet [data-a=usExit]'); await H.settle(page, 300); await aw('w2', 50); await one('dI3'); await saveV('done'); await page.click('#dlg [data-a=awJoin]'); await H.settle(page, 700); l = await last('902');
+  check('18 אותו דבר במסמך בודד (תשלום גבוה מהחשבונית – העודף נשמר)', l.n === 1 && !l.aw && l.pages === 1 && await list() === '' && await page.evaluate(() => S.tx.some((t) => t.await && t.sub === 'sA' && t.amt === 18)), { l, li: await list() });
+  await clean(); await page.evaluate(() => { S.tx = S.tx.filter((t) => !t.await); sheetClose(); save(); });
+  // חשבונית שפוצלה: "שמור והוסף עוד" ממשיך למסמך הבא ולא מאבד אותו
+  await share(['K1', 'K2'], [INV('951', 13), INV('952', 23)]); await mark(['dK1', 'dK2']); await page.click('[data-a=siJGo]'); await H.settle(page, 1200); await page.click('#dlg [data-a=closeDlg]'); await H.settle(page, 200); await page.click('#sheet [data-a=usRvSplit][data-p="1"]'); await H.settle(page, 300);
+  await page.click('#sheet [data-a=usGo]'); await H.settle(page, 1000); await saveV('more');
+  check('19 כמה מסמכים בסריקה: ממשיכים למסמך הבא, רק הראשון ירד', await list() === 'dK2' && await page.evaluate(() => !!US && US.step === 'review'), await list()); await clean();
+  // קטגוריה שלא שומרת קובץ: הצילום לא נמחק
+  await share(['M1'], [INV('961', 14)]); await one('dM1'); await page.evaluate(() => { US.fid = 'fNone'; usSaved(US); }); await H.settle(page, 300);
+  check('20 הקובץ לא צורף לרשומה: הצילום נשאר ברשימה', await list() === 'dM1', await list());
   check('12 אין שגיאות JS', page.__errors.length === 0, page.__errors); await ctx.close();
   await browser.close(); console.log(fail ? 'נכשלו ' + fail : 'כל הבדיקות עברו'); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
