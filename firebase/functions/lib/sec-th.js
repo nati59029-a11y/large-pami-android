@@ -16,7 +16,8 @@ const ATT_I_MAX = 19; // קובץ מצורף לפי מיקום ברשימת הק
 const DOC_T = Object.freeze(['inv', 'ir', 'rc']);
 const PAYM = Object.freeze(['cash', 'transfer', 'chq', 'card', 'other']); // = lib/ar-doc.js PAYM
 const NEED = Object.freeze(['vat', 'name', 'addr', 'phone', 'mail', 'city', 'amt', 'other']);
-const STEPS_MAX = 10;
+const STEPS_MAX = 10; // בלי הקבלות הנוספות בתוכנית של כמה קבלות
+const RC_MAX = 15; // כמה קבלות בתוכנית אחת (28.12.2026: קבלה לכל שורת תשלום במייל)
 const TXT_MAX = 5000;
 const ASK_MAX = 500;
 const LINE_N = 80;
@@ -96,7 +97,7 @@ function cleanStep(s, ctx) {
     return { step: { k, a: Object.assign({ card }, a.ws != null ? { ws: a.ws } : {}) } };
   }
   if (k === 'doc') {
-    if (!only(a, ['t', 'lines', 'amt', 'vm', 'pay', 'billTo'])) return { why: 'bad-args' };
+    if (!only(a, ['t', 'lines', 'amt', 'vm', 'pay', 'billTo', 'd'])) return { why: 'bad-args' };
     if (!DOC_T.includes(a.t)) return { why: 'bad-doc-t' };
     if (a.vm !== 'inc' && a.vm !== 'ex') return { why: 'bad-vm' };
     const out = { t: a.t, vm: a.vm };
@@ -104,7 +105,9 @@ function cleanStep(s, ctx) {
       if (a.lines != null) return { why: 'bad-args' };
       if (agOf(a.amt) == null) return { why: 'bad-amt' };
       out.amt = a.amt;
+      if (a.d != null && a.d !== '') { if (!ymdOk(a.d)) return { why: 'bad-date' }; out.d = a.d; } // תאריך התשלום (ההערה על הקבלה), לא תאריך המסמך
     } else {
+      if (a.d != null) return { why: 'bad-args' };
       if (a.amt != null) return { why: 'bad-args' };
       if (!Array.isArray(a.lines) || !a.lines.length || a.lines.length > LINES_MAX) return { why: 'bad-lines' };
       out.lines = [];
@@ -161,12 +164,13 @@ function cleanStep(s, ctx) {
 function cleanPlan(steps, ctx) {
   ctx = ctx || {};
   if (!Array.isArray(steps) || !steps.length) return { ok: false, errs: [{ i: -1, why: 'no-steps' }] };
-  if (steps.length > STEPS_MAX) return { ok: false, errs: [{ i: -1, why: 'too-many' }] };
+  const nDoc = steps.filter((s) => s && s.k === 'doc').length;
+  if (nDoc > RC_MAX || steps.length - Math.max(0, nDoc - 1) > STEPS_MAX) return { ok: false, errs: [{ i: -1, why: 'too-many' }] };
   const out = [], errs = [];
   steps.forEach((s, i) => { const r = cleanStep(s, ctx); if (r.why) errs.push({ i, why: r.why }); else out.push(r.step); });
   if (!errs.length) {
     const cnt = (k) => out.filter((s) => s.k === k).length;
-    if (cnt('doc') > 1) errs.push({ i: -1, why: 'two-docs' });
+    if (cnt('doc') > 1 && out.some((s) => s.k === 'doc' && s.a.t !== 'rc')) errs.push({ i: -1, why: 'two-docs' }); // כמה מסמכים – רק קבלות
     if (cnt('cust') > 1) errs.push({ i: -1, why: 'two-cust' });
     if (cnt('done') > 1) errs.push({ i: -1, why: 'two-done' });
     if (cnt('form') > 1) errs.push({ i: -1, why: 'two-forms' });
@@ -177,8 +181,8 @@ function cleanPlan(steps, ctx) {
     if (cnt('web') > 1) errs.push({ i: -1, why: 'two-web' });
     if (wi >= 0 && (!isUrl || wi < fi)) errs.push({ i: wi, why: 'web-no-form' }); // שליחה באתר רק לטופס אתר שמולא לפני כן
     if (fs >= 0 && isUrl) errs.push({ i: fs, why: 'fsend-web' }); // טופס אתר לא נשלח כקובץ במייל
-    const di = out.findIndex((s) => s.k === 'doc'), si = out.findIndex((s) => s.k === 'send'), ci = out.findIndex((s) => s.k === 'cust');
-    if (si >= 0 && (di < 0 || si < di)) errs.push({ i: si, why: 'send-no-doc' }); // שליחה רק של מסמך שהופק לפני כן
+    const di = out.findIndex((s) => s.k === 'doc'), dl = out.map((s) => s.k).lastIndexOf('doc'), si = out.findIndex((s) => s.k === 'send'), ci = out.findIndex((s) => s.k === 'cust');
+    if (si >= 0 && (di < 0 || si < dl)) errs.push({ i: si, why: 'send-no-doc' }); // שליחה רק של מסמך שהופק לפני כן
     if (ci >= 0 && di >= 0 && ci > di) errs.push({ i: ci, why: 'cust-after-doc' });
     const dn = out.findIndex((s) => s.k === 'done');
     if (dn >= 0 && dn !== out.length - 1) errs.push({ i: dn, why: 'done-not-last' });
@@ -200,6 +204,9 @@ const Q = Object.freeze({
   'multi-match': 'יש כמה חשבוניות פתוחות באותו סכום. לאיזו לשייך את התשלום?',
   'multi-sum': 'הסכום מתאים לכמה חשבוניות פתוחות יחד. לשייך את התשלום לכולן?',
   alloc: 'לקוח עסקי מעל סף מספר ההקצאה – צריך מספר הקצאה מרשות המסים. הקלידו אותו כדי להפיק',
+  'rows-ir': 'אני יודעת להפיק ממייל אחד כמה קבלות, אבל לא כמה חשבוניות מס. להפיק קבלות בלבד? כתבו "קבלות"',
+  'rows-kind': 'יש במייל כמה תשלומים, ואין חשבוניות פתוחות שמתאימות לכולם. להפיק קבלה נפרדת לכל תשלום, בלי חשבונית מס? כתבו "קבלות"',
+  'rows-open': 'ללקוח יש חשבוניות פתוחות שהסכומים שלהן לא תואמים לתשלומים. לרשום את התשלומים שלא תואמים כזכות, בלי לסגור חשבוניות? כתבו "כזכות". כדי לשייך לחשבונית – הפיקו את הקבלה מכרטיס הלקוח',
   unclear: 'לא ברור מה הלקוח מבקש – חשבונית לתשלום, או שכבר שילם?',
 });
 const ask = (why) => ({ ask: why, q: Q[why] });
@@ -212,16 +219,17 @@ function allocNeed(st, a) {
 // 23.12.2026 (בקשת בעל העסק: "כתבתי לה לא חשבונית מס, רק קבלה"): סוג המסמך שהמנהל כתב במפורש, מהטקסטים שלו בלבד (הוראה, תשובות, דיוקים) – האחרון קובע.
 // הנוסח האוטומטי של הכפתור ("הלקוח מבקש קבלה. להכין אותה…") הוא מה שהלקוח ביקש, לא החלטה של המנהל – לא נספר. לא ברור → ''
 const BTN_NOTE = /הלקוח מבקש (?:חשבונית מס קבלה|חשבונית|קבלה)\. להכין אותה ולשלוח לו/g;
-const INV_W = 'חשבונית(?:\\s+מס)?';
-const IR_W = INV_W + '\\s*(?:[/+־–-]\\s*|ו)?קבלה';
-const NEG_RE = new RegExp('(?:^|[^א-ת])(?:ולא|לא|ללא|בלי|במקום)\\s+(?:(?:את|עם|על|רק|להפיק|להוציא|לעשות|לשלוח|צריך|רוצה)\\s+)*ה?(?:' + IR_W + '|' + INV_W + '|קבלה)(?![א-ת])', 'g');
+const INV_W = 'חשבוני(?:ת|ות)(?:\\s+מס)?'; // גם ברבים (28.12.2026): "קבלות", "חשבוניות"
+const RC_W = 'קבל(?:ה|ות)';
+const IR_W = INV_W + '\\s*(?:[/+־–-]\\s*|ו)?' + RC_W;
+const NEG_RE = new RegExp('(?:^|[^א-ת])(?:ולא|לא|ללא|בלי|במקום)\\s+(?:(?:את|עם|על|רק|להפיק|להוציא|לעשות|לשלוח|צריך|רוצה)\\s+)*ה?(?:' + IR_W + '|' + INV_W + '|' + RC_W + ')(?![א-ת])', 'g');
 const IR_RE = new RegExp(IR_W + '(?![א-ת])');
-const RC_RE = /(?:^|[^א-ת])[ולבה]{0,2}קבלה(?![א-ת])/;
+const RC_RE = /(?:^|[^א-ת])[ולבה]{0,2}קבל(?:ה|ות)(?![א-ת])/;
 function docWant(own) {
   let w = '';
   for (const l of String(own || '').replace(BTN_NOTE, ' ').split('\n')) {
     const t = l.replace(NEG_RE, ' ');
-    const inv = /חשבונית/.test(t), rc = RC_RE.test(t);
+    const inv = /חשבוני(?:ת|ות)/.test(t), rc = RC_RE.test(t);
     if (IR_RE.test(t)) w = 'ir'; else if (inv && !rc) w = 'inv'; else if (rc && !inv) w = 'rc';
   }
   return w;
@@ -262,6 +270,97 @@ function docPick(facts, st) {
     return { t: 'inv', amt: a, vm: 'inc' };
   }
   return ask('unclear');
+}
+
+// ---------- כמה תשלומים במייל אחד – קבלה לכל שורה (28.12.2026, בקשת בעל העסק) ----------
+// המודל מחזיר facts.pays = [{ amt, d }]; כאן בודקים מול הטקסט: סכום שלא כתוב לא נכנס, תאריך נלקח מהשורה של הסכום, שורת סה"כ לא נספרת
+const pad2 = (n) => String(n).padStart(2, '0');
+function ymdOk(v) {
+  const m = typeof v === 'string' && /^(20\d{2})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const t = new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
+  return t.getUTCMonth() === m[2] - 1 && t.getUTCDate() === +m[3];
+}
+const DATE_G = /(?<!\d)(?:(20\d{2})-(\d{1,2})-(\d{1,2})|(\d{1,2})[./-](\d{1,2})[./-](20\d{2}|\d{2}))(?!\d)/g;
+function datesOf(line) { // יום/חודש/שנה (או ISO) → YYYY-MM-DD
+  return [...line.matchAll(DATE_G)].map((m) => (m[1] ? [m[1], m[2], m[3]] : [m[6].length === 2 ? '20' + m[6] : m[6], m[5], m[4]])).map(([y, mo, d]) => y + '-' + pad2(mo) + '-' + pad2(d)).filter(ymdOk);
+}
+const SHORT_G = /(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/g; // 1/11 בלי שנה
+const amtsOf = (line) => (line.replace(DATE_G, ' ').replace(SHORT_G, ' ').match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Math.round(Number(n.replace(/,/g, '')) * 100)).filter((n) => n > 0);
+const TOTAL_RE = /סה["'״׳]{0,2}כ|סך\s*ה?כל|total/i;
+// תאריך בלי שנה במייל (1/11, 1.11): השנה של המודל – רק כשהיום והחודש כתובים, והתאריך בשנה האחרונה
+function shortHit(line, d) {
+  if (!ymdOk(d) || Date.parse(d) > Date.now() + 7 * 864e5 || Date.parse(d) < Date.now() - 366 * 864e5) return false;
+  const [, m, y] = d.split('-').map(Number);
+  return new RegExp('(?<![\\d.,/])0?' + y + '[./]0?' + m + '(?![\\d/])').test(line);
+}
+// text – המיילים ומה שהמנהל כתב. → { rows:[{ amt:₪, d? }], lost:[₪ שלא כתובים בטקסט], drop: שורות של המודל שלא נכנסו, n: כמה תשלומים שונים (תאריך + סכום) נראים בטקסט }
+function payRows(pays, text) {
+  const L = String(text || '').split('\n').map((s) => ({ s, ds: datesOf(s), sh: [...s.replace(DATE_G, ' ').matchAll(SHORT_G)].map((m) => m[0]), as: amtsOf(s), tot: TOTAL_RE.test(s), money: /\d,\d{3}|\.\d{2}(?!\d)|₪|ש["'״׳]{0,2}ח/.test(s.replace(DATE_G, ' ')) }));
+  const all = new Set(L.flatMap((x) => x.ds));
+  const uniq = new Set(L.filter((x) => x.money && x.as.length).flatMap((x) => [...new Set(x.ds.concat(x.sh))].map((d) => d + '|' + x.as.join(','))));
+  const P = (Array.isArray(pays) ? pays : []).slice(0, 100).map((p) => ({ amt: p && p.amt, d: p && p.d, a: agOf(p && p.amt) })).filter((p) => p.a != null);
+  const sum = P.reduce((t, p) => t + p.a, 0);
+  const rows = [], lost = [], used = {}, seen = new Set();
+  let drop = 0;
+  for (const p of P) {
+    const a = p.a, at = L.filter((x) => x.as.includes(a));
+    if (!at.length) { lost.push(p.amt); continue; }
+    if (P.length > 2 && a * 2 === sum && at.some((x) => x.tot)) continue; // סה"כ = סכום כל השאר – לא תשלום
+    if (at.every((x) => x.tot && !x.ds.length && !x.sh.length && x.as.length === 1)) { drop++; continue; } // שורת סה"כ בלבד
+    const near = [...new Set(at.flatMap((x) => x.ds))];
+    const d = near.includes(p.d) ? p.d : near.length === 1 && !seen.has(a + '|' + near[0]) ? near[0]
+      : all.has(p.d) || (at.some((x) => x.sh.length || !near.length) && L.some((x) => shortHit(x.s, p.d))) ? p.d : '';
+    const times = at.reduce((t, x) => t + x.as.filter((v) => v === a).length, 0);
+    used[a] = (used[a] || 0) + 1;
+    // אותו סכום יותר פעמים ממה שכתוב – רק כשלכל פעם תאריך אחר שכתוב במייל ("4 העברות של 500 בתאריכים…")
+    if (used[a] > times && (!d || seen.has(a + '|' + d))) { drop++; continue; }
+    seen.add(a + '|' + d);
+    rows.push(Object.assign({ amt: p.amt }, d ? { d } : {}));
+  }
+  return { rows, lost, drop, n: uniq.size };
+}
+// סוג המסמך והשיוך לכל שורה. חשבונית פתוחה בדיוק בסכום → משויכת; השאר – קבלה בלבד (זכות) רק כשהמנהל ביקש קבלות.
+// st כמו ב-docPick, ובנוסף credit – המנהל כתב "כזכות". → { t:'rc', only, rows:[{ amt:אגורות, alloc:[{inv, amt}] }] } | { ask, q }
+function docPickRows(rows, facts, st) {
+  const f = facts || {};
+  st = st || {};
+  if (f.lang !== 'he') return ask('lang');
+  if (st.force === 'ir' || st.force === 'inv') return ask('rows-ir');
+  if (st.bt === 'patur' && st.force !== 'rc') return ask('patur');
+  let left = (Array.isArray(st.open) ? st.open : []).filter((x) => x && typeof x.id === 'string' && Number.isInteger(x.open) && x.open > 0);
+  const out = [], ags = rows.map((r) => agOf(r.amt));
+  for (const a of ags) {
+    const ex = left.filter((x) => x.open === a);
+    const amb = ex.length > ags.filter((v) => v === a).length - out.filter((o) => o.amt === a).length;
+    if (amb && !st.credit) return ask('multi-match');
+    const v = amb ? null : ex[0]; // כמה מתאימות והמנהל כתב "כזכות" – לא מנחשים לאיזו
+    if (v) left = left.filter((x) => x !== v);
+    out.push({ amt: a, alloc: v ? [{ inv: v.id, amt: a }] : [] });
+  }
+  const un = out.some((o) => !o.alloc.length);
+  if (un && st.force !== 'rc') return ask('rows-kind');
+  if (un && left.length && !st.credit) return ask('rows-open');
+  return { t: 'rc', only: un, rows: out };
+}
+const wantCredit = (own) => String(own || '').split('\n').some((l) => /(?:^|[^א-ת])כזכות(?![א-ת])/.test(l) && !/(?:^|[^א-ת])(?:לא|בלי)\s+(?:לרשום\s+)?כזכות/.test(l));
+// קבלות / חשבוניות מס קבלה שכבר קיימות ללקוח באותו סכום: כל מסמך קיים "מכסה" שורה אחת. מסמך שהופק יותר משבוע לפני התשלום – לא אותו תשלום
+// docs: [{ id, no, d, gross }] → [{ i: מיקום השורה, id, no, d }]
+function rowDups(rows, docs) {
+  const free = (docs || []).slice(), out = [];
+  rows.forEach((r, i) => {
+    const lim = r.d ? new Date(Date.parse(r.d) - 7 * 864e5).toISOString().slice(0, 10) : '';
+    const k = free.findIndex((x) => x.gross === agOf(r.amt) && String(x.d || '') >= lim);
+    if (k >= 0) { const x = free.splice(k, 1)[0]; out.push({ i, id: x.id, no: x.no, d: x.d }); }
+  });
+  return out;
+}
+// תשובת המנהל לשאלה על קבלות קיימות: 'skip' / 'all' / '' (לא ברור – שואלים שוב)
+function dupAns(a) {
+  // שלילה ("לא להפיק הכל", "לא לדלג") – לא נחשבת כמילה עצמה
+  const s = String(a || '').replace(/(?<![א-ת])(?:לא|אל|בלי)\s+(?:\S+\s+){0,2}?\S*(?:הכל|הכול|כולן|כולם|דלג)\S*/g, ' ');
+  const sk = /דלג|רק\s+(?:את\s+)?(?:מה\s+)?ש?ה?חסר/.test(s), al = /הכל|הכול|כולן|כולם|בכל זאת/.test(s);
+  return sk && !al ? 'skip' : al && !sk ? 'all' : '';
 }
 
 // ---------- autoNo ----------
@@ -341,4 +440,4 @@ function ruleFor(from, rules, cards) {
   return hit.length === 1 ? hit[0] : null;
 }
 
-module.exports = { billToOf, custMails, nameNorm, STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docWant, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };
+module.exports = { RC_MAX, ymdOk, payRows, docPickRows, wantCredit, rowDups, dupAns, billToOf, custMails, nameNorm, STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docWant, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };

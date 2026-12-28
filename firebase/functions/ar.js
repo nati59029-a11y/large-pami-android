@@ -502,6 +502,15 @@ async function sendDoc(db, w, doc, ch, to, auto, buf, cfg, isVoid, deps) {
   const text = `שלום רב${nm ? ' ל' + nm : ''},\n\n${attTxt(title)} ${title} מס׳ ${doc.no} על סך ${amtHe(amt)}.${doc.draft ? '\n(טיוטה – לא מסמך רשמי)' : ''}${deps && deps.note ? '\n' + deps.note : ''}\n\nתודה רבה,\n${cfg.name || ''}`;
   return S.sendMail(w.bizId, { to, subject: `${title} ${doc.no}${cfg.name ? ' – ' + cfg.name : ''}`, text, replyTo: cfg.mail, fromName: cfg.name || '', pdf: buf, fileName: docName(doc, isVoid), by: w.uid, now }, deps && deps.mail);
 }
+// 28.12.2026 (כמה קבלות מאותו מייל, secretary-th.js): מייל אחד עם כל הקבלות – קובץ לכל קבלה. כולן של אותו לקוח
+async function sendDocs(db, w, docs, to, cfg, deps) {
+  const files = [];
+  for (const d of docs) files.push({ fileName: docName(d, false), pdf: await docBuf(db, w, d, cfg, false) });
+  const nm = (docs[0].custSnap && docs[0].custSnap.name) || '';
+  const L = docs.map((d) => `• ${titleOf(d)} מס׳ ${d.no} על סך ${amtHe(ag2(d.gross))}${d.note ? ' – ' + d.note : ''}`);
+  const text = `שלום רב${nm ? ' ל' + nm : ''},\n\nמצורפות ${docs.length} קבלות על סך כולל של ${amtHe(ag2(docs.reduce((t, d) => t + d.gross, 0)))}:\n${L.join('\n')}${docs.some((d) => d.draft) ? '\n(טיוטה – לא מסמך רשמי)' : ''}\n\nתודה רבה,\n${cfg.name || ''}`;
+  return S.sendMail(w.bizId, { to, subject: `${docs.length} קבלות${cfg.name ? ' – ' + cfg.name : ''}`, text, replyTo: cfg.mail, fromName: cfg.name || '', files, by: w.uid, now: Date.now() }, deps && deps.mail);
+}
 async function docRecord(db, id, recs) {
   if (!recs.length) return;
   const ref = db.doc('ardoc/' + id);
@@ -645,7 +654,9 @@ async function arReceipt(request) {
 // o.billTo (פנימי בלבד, 1.12.2026 – "תטפלי בזה"): קבלה "על שם" אחר – רק השם / ח.פ / כתובת במסמך; הלקוח, החוב וההקצאות – של הלקוח המקורי
 // o.pa (פנימי בלבד, 16.12.2026 – קבלה אוטומטית מאסמכתא, secretary-pa.js): { proof } – האסמכתא חובה, ההקצאה חובה, וכל חשבונית בהקצאה
 // חייבת להיות פתוחה בדיוק בסכום שמוקצה לה (אם עובד רשם בינתיים תשלום – נכשל, ואין קבלה כפולה). בלי o.pa – בדיוק כמו קודם
+// o.memo (פנימי, 28.12.2026): הערה שמודפסת על הקבלה ("עבור העברה מיום…"). o.hold: בלי השליחה האוטומטית לפי הכרטיס – המתקשר שולח את כל הקבלות יחד
 async function rcCore(w, input, o) {
+  const memo = o && o.memo ? txtIn(o.memo, 200, 'הערה') : '';
   const sec = secOf(o && o.sec);
   const billTo = billToOf(o && o.billTo);
   const pa = o && o.pa != null ? paOf(o.pa) : null;
@@ -705,7 +716,7 @@ async function rcCore(w, input, o) {
         return [v, x.amt];
       });
     } else plan = invs.slice().sort((a, b) => String(a.d.dueX || a.d.due || a.d.d).localeCompare(String(b.d.dueX || b.d.due || b.d.d))).map((v) => [v, v.d.open]);
-    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}), ...(pa ? { pa: { proof: pa.proof } } : {}) });
+    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(memo ? { note: memo } : {}), ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}), ...(pa ? { pa: { proof: pa.proof } } : {}) });
     for (const [v, a] of plan) { if (r.d.open <= 0) break; B.alloc(r, v, a); }
     if (pf.ok) pf.use(r.id);
     // תיקון סבב 1 (הערה 2): קבלה שסוגרת במלואה את החשבונית של הזמנה – ההזמנה עוברת ל"שולם" / "הושלם" (נשלחה), כמו "שולם".
@@ -724,7 +735,7 @@ async function rcCore(w, input, o) {
     res = { id: r.id, no: r.d.no, draft: r.d.draft, gross: amt, left: r.d.open, alloc: B.allocs.map((a) => ({ inv: a.inv, amt: a.amt })), bal: c.ar.bal };
     tx.set(markRef(db, reqId), { k: 'arReceipt', key: cid, r: res, t: B.now, by: w.uid });
   }, { maxAttempts: 50 });
-  if (!res.dup) { try { res.sent = await afterIssue(w, res.id); } catch (e) { logger.error('ar: arReceipt after failed', { name: e && e.name, msg: String(e && e.message).slice(0, 200) }); } }
+  if (!res.dup && !(o && o.hold)) { try { res.sent = await afterIssue(w, res.id); } catch (e) { logger.error('ar: arReceipt after failed', { name: e && e.name, msg: String(e && e.message).slice(0, 200) }); } }
   return res;
 }
 
@@ -1388,4 +1399,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const FNS = { arOc, arPdf, arSend, setArCfg, arIssue, arReceipt, arCredit, arVoidRc, arProof, arProofGet, arDoc, arMonthly, setArOff, arStatement, setRemCfg };
 const SENDS = ['arOc', 'arSend', 'arIssue', 'arReceipt', 'arCredit', 'arVoidRc', 'arDoc', 'arMonthly', 'arStatement']; // שולחות: סוד ווטסאפ + סודות המייל
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(SENDS.includes(k) ? { secrets: [WA_ACCESS_TOKEN, require('./lib/wa-tok').WA_TOK_KEY].concat(S.MAIL_SECRETS), timeoutSeconds: 120, memory: '512MiB' } : { memory: '512MiB' }, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { sigOf, linesOf, fileOf, ilDay, afterIssue, docRender, docBuf, docOf, docName, sendDoc, docRecord, CHS, wantDoc, sniffMime, refTxt, rfTxt, cfgOf, bizOf, stmtBuild, monBuild, monSend, targets, custOf, logoOf, WA_ACCESS_TOKEN, docDirect, rcCore, bankIn } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { sigOf, linesOf, fileOf, ilDay, afterIssue, docRender, docBuf, docOf, docName, sendDoc, sendDocs, docRecord, CHS, wantDoc, sniffMime, refTxt, rfTxt, cfgOf, bizOf, stmtBuild, monBuild, monSend, targets, custOf, logoOf, WA_ACCESS_TOKEN, docDirect, rcCore, bankIn } });

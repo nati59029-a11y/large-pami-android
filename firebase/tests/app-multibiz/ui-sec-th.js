@@ -61,7 +61,7 @@ async function open(browser, www, S) {
       if (op === 'refine') return ok({ ok: true, draft: S.draft });
       if (/^th/.test(op)) {
         if (S.old || S.badOp) return bad(route, 'bad-op');
-        if (op === 'thPlan') { S.th = S.askFirst ? mkTh({ st: 'ask', q: 'מצאתי שני לקוחות בשם דנה. לאיזה להפיק?', steps: [{ k: 'askMgr', a: { text: 'x' }, st: 'new' }], cands: [{ id: 'c1', name: 'דנה כהן', bn: '' }], warn: [], miss: [] }) : mkTh(); return ok({ ok: true, th: S.th }); }
+        if (op === 'thPlan') { S.th = S.askFirst ? mkTh({ st: 'ask', q: 'מצאתי שני לקוחות בשם דנה. לאיזה להפיק?', steps: [{ k: 'askMgr', a: { text: 'x' }, st: 'new' }], cands: [{ id: 'c1', name: 'דנה כהן', bn: '' }], warn: [], miss: [] }) : S.plan || mkTh(); return ok({ ok: true, th: S.th }); }
         if (op === 'thAns') { if (body.ver !== S.th.ver) return bad(route, 'plan-stale'); S.th = mkTh({ ver: 2, qa: [{ q: 'q', a: body.a, at: now }] }); return ok({ ok: true, th: S.th }); }
         if (op === 'thEdit') { if (body.ver !== S.th.ver) return bad(route, 'plan-stale'); S.th = mkTh({ ver: S.th.ver + 1, warn: [], steps: body.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })) }); return ok({ ok: true, th: S.th }); }
         if (op === 'thGo') { S.th = mkTh({ st: 'done', ver: S.th.ver, cust: 'c1', custN: 'דנה כהן', warn: [], steps: S.th.steps.map((s) => Object.assign({}, s, { st: 'ok', res: s.k === 'doc' ? { id: 'd1', no: 1042, t: 'ir', draft: false } : s.k === 'send' ? { to: 'dana@firm.example', sent: true } : {} })) }); return ok({ ok: true, th: S.th }); }
@@ -139,6 +139,28 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     const pl = all(bodies, (b) => b.op === 'thPlan');
     check(n + 'לחיצה – תוכנית אחת, בלי ביצוע ובלי שליחה', pl.length === 1 && (dreq ? /מבקש קבלה/ : /^לטפל במייל/).test(pl[0][1].note) && !all(bodies, (b) => b.op === 'thGo').length && !bodies.some((b) => b[0] === 'secMailSend') && !!(await page.$('#secThBox')), pl);
     check(n + 'בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- כמה קבלות ממייל אחד (28.12.2026) ----
+  {
+    const rc = (amt, d) => ({ k: 'doc', a: { t: 'rc', amt, vm: 'inc', d, pay: { method: 'transfer' } }, st: 'new' });
+    const S = { plan: mkTh({ warn: ['rc-only'], pick: { t: 'rc' }, steps: [mkTh().steps[0], rc(35614.5, '2026-05-10'), rc(1831.67, '2026-06-08'), rc(17000, '2026-09-29'), rc(20272, '2026-10-09'), rc(12936.38, '2026-11-01'), { k: 'send', a: { to: 'dana@firm.example' }, st: 'new' }, { k: 'done', a: {}, st: 'new' }] }) };
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page); await openNote(page); await page.click('[data-a=secThAsk]'); await H.settle(page, 700);
+    const p = await txt(page, '#secThBox');
+    check('כמה קבלות: 5 שורות, תאריך לכל אחת, סך הכל, ומייל אחד', (p.match(/להפיק קבלה על/g) || []).length === 5 && /תשלום מיום 10\/05\/2026/.test(p) && /5 קבלות נפרדות/.test(p) && /87,654\.55/.test(p) && /כל 5 הקבלות במייל אחד/.test(p), p.slice(0, 500));
+    check('כמה קבלות: בלי גלילה לרוחב', await noHs(page));
+    if (shots) await page.screenshot({ path: path.join(shots, 'th-multi-360.png'), fullPage: true });
+    await page.click('#secThBox [data-a=secThEd]'); await H.settle(page, 300);
+    check('כמה קבלות, עריכה: 44px ובלי גלילה לרוחב', (await small(page, '#dlg input:not([type=checkbox]), #dlg select, #dlg button')).length === 0 && await noHs(page));
+    await page.check('#secThBox [data-i="1"][data-rm]'); await page.fill('#secThCq', 'אמש'); await page.click('#secThBox [data-a=secThCs]'); await H.settle(page, 400); await page.selectOption('#secThBox [data-f=cust]', '');
+    check('כמה קבלות, עריכה: סימון ההסרה נשמר אחרי חיפוש לקוח', await page.isChecked('#secThBox [data-i="1"][data-rm]')); await page.fill('#secThBox [data-i="2"][data-f=amt]', '1800'); await page.fill('#secThBox [data-i="2"][data-f=d]', '2026-06-09');
+    await page.click('#secThBox [data-a=secThSave]'); await H.settle(page, 600);
+    const e = all(bodies, (b) => b.op === 'thEdit').pop()[1].steps.filter((s) => s.k === 'doc');
+    check('כמה קבלות, עריכה: הסרה, סכום ותאריך נשלחים; השאר לא השתנה', e.length === 4 && e[0].a.amt === 1800 && e[0].a.d === '2026-06-09' && e[1].a.amt === 17000 && e[1].a.d === '2026-09-29' && e.every((s) => s.a.t === 'rc' && s.a.pay.method === 'transfer'), e);
+    await page.click('#secThBox [data-a=secThGo]'); await H.settle(page, 300);
+    check('כמה קבלות: האישור מציג כמות וסכום כולל', /יופקו 4 קבלות נפרדות, סך הכל ₪52,008\.38/.test(await txt(page, '#dlg')), await txt(page, '#dlg'));
+    check('כמה קבלות: בלי שגיאות JS', errs.length === 0, errs);
     await ctx.close();
   }
   // ---- חלון ההתראה ----

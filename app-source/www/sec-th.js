@@ -11,7 +11,7 @@ const DT={inv:'חשבונית מס',ir:'חשבונית מס קבלה',rc:'קבל
 const IDB={mail:'לפי כתובת המייל בכרטיס',vat:'לפי ח"פ מהמייל',mgr:'נבחר על ידך',name:'לפי השם שציינת',hist:'לפי טיפול קודם במייל מאותו שולח',rule:'לפי כלל קבוע'};
 const ER={'branch-limited':'הפעולה אינה זמינה למנהל עם הגבלת סניפים','not-manager':'הפעולה למנהלים בלבד','plan-stale':'התוכנית השתנתה בינתיים – נטענה מחדש','plan-miss':'חסרים פרטים בתוכנית – אפשר להשלים בעריכה','th-ask':'המזכירה מחכה לתשובה שלך לפני ביצוע','th-done':'המייל כבר טופל לפי התוכנית','th-started':'חלק מהתוכנית כבר בוצע. אפשר להמשיך או לבטל','in-progress':'הביצוע כבר בדרך – נסו שוב בעוד רגע','sus':'המייל מסומן כחשוד – המזכירה לא מטפלת בו','saving':'מצב חיסכון – אפשר לטפל במייל בעצמך','bad-to':'כתובת היעד חייבת להיות מכרטיס הלקוח או מהשולח','not-paid':'הלקוח לא כתב ששילם – אפשר חשבונית מס בלבד','paid':'הלקוח כתב ששילם – חשבונית מס קבלה או קבלה','need-cust':'קבלה – צריך לבחור לקוח או לפתוח לקוח חדש','bad-plan':'התוכנית לא תקינה','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','bad-answer':'התשובה חייבת להיות באורך 1 עד 500 תווים','no-ask':'אין שאלה פתוחה','no-th':'אין תוכנית טיפול למייל הזה','no-from':'אין כתובת שולח תקינה'};
 Object.assign(ER,{busy:'עסוק, נסו שוב',deadline:'עסוק, נסו שוב','form-ask':'חסרים פרטים בטופס – ענו על השאלות בכרטיס הטופס','form-stale':'הטופס השתנה מאז התצוגה המקדימה. נטענה גרסה חדשה – בדקו ואשרו שוב','form-sent':'הטופס כבר נשלח','bad-fver':'צריך לפתוח את התצוגה המקדימה של הטופס לפני האישור','form-bad':'לא הצלחתי לפתוח או למלא את הקובץ'});
-Object.assign(ER,{'bad-billto':'פרטי "על שם" לא תקינים: שם חובה (עד 120 תווים), ח"פ / ע.מ. – 9 ספרות','bad-q':'כתבו לפחות 2 תווים'});
+Object.assign(ER,{'bad-billto':'פרטי "על שם" לא תקינים: שם חובה (עד 120 תווים), ח"פ / ע.מ. – 9 ספרות','bad-q':'כתבו לפחות 2 תווים','no-rows':'כל הקבלות הוסרו. כדי לא להפיק כלום – "לא לטפל"'});
 let SUP=null;const S={};/* mailId -> {th,busy,edit,sid:{v,s},nid} */
 const E=s=>esc(s),X=()=>window.__sec||{};
 const sidN=()=>{try{const a=new Uint8Array(12);crypto.getRandomValues(a);return 's'+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')}catch(e){return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)}};
@@ -27,10 +27,12 @@ const err=e=>((e&&/bad-billto/.test(String(e.message||''))&&ER['bad-billto'])||e
 const fail=(id,e)=>{if(e&&e.reason==='bad-op'){SUP=false;S[id]=null;paint(id);const b=window.__secNml&&document.getElementById('secNMl');if(b&&document.getElementById('secThB'))b.innerHTML=window.__secNml.ask();return}
  toast(err(e));if(e&&e.reason==='plan-stale')reload(id)};
 async function reload(id){try{const r=await fnCall('secMail',{op:'get',id});if(r&&r.th!==undefined){st(id).th=r.th;st(id).edit=0;paint(id)}}catch(e){}}
+/* 28.12.2026: כמה קבלות מאותו מייל – קבלה לכל שורת תשלום */
+const docsOf=th=>((th&&th.steps)||[]).filter(s=>s.k==='doc'),dH=d=>String(d||'').split('-').reverse().join('/'),dSum=L=>L.reduce((t,s)=>t+sum(s.a||{}),0);
 function stepT(s,th){const a=s.a||{};
  if(s.k==='cust'){const c=a.card||{};return 'לפתוח לקוח חדש: '+[c.bn||c.ct,c.vat&&'ח"פ '+c.vat,c.phone,c.mail,c.city,c.st].filter(Boolean).join(' · ')}
- if(s.k==='doc'){return 'להפיק '+(DT[a.t]||a.t)+' על '+mny(sum(a))+(a.vm==='ex'?' (לפני מע"מ)':' (כולל מע"מ)')+(a.pay?' · '+(PM[a.pay.method]||a.pay.method):'')+((a.lines||[]).length?' · '+a.lines.map(l=>l.n).join(', '):'')+(a.billTo&&a.billTo.name?' · על שם: '+a.billTo.name+(a.billTo.bn?' ('+a.billTo.bn+')':'')+(a.billTo.addr?', '+a.billTo.addr:''):'')}
- if(s.k==='send')return 'לשלוח את המסמך אל '+(a.to||'');
+ if(s.k==='doc'){return 'להפיק '+(DT[a.t]||a.t)+' על '+mny(sum(a))+(a.vm==='ex'?' (לפני מע"מ)':' (כולל מע"מ)')+(a.pay?' · '+(PM[a.pay.method]||a.pay.method):'')+(a.d?' · תשלום מיום '+dH(a.d):'')+((a.lines||[]).length?' · '+a.lines.map(l=>l.n).join(', '):'')+(a.billTo&&a.billTo.name?' · על שם: '+a.billTo.name+(a.billTo.bn?' ('+a.billTo.bn+')':'')+(a.billTo.addr?', '+a.billTo.addr:''):'')}
+ if(s.k==='send'){const n=docsOf(th).length;return n>1?'לשלוח את כל '+n+' הקבלות במייל אחד אל '+(a.to||''):'לשלוח את המסמך אל '+(a.to||'')}
  if(s.k==='reply')return 'לשלוח ללקוח תשובה: '+(a.text||'');
  if(s.k==='askCust')return 'לשאול את הלקוח: '+(a.text||'');
  if(s.k==='askMgr')return 'לשאול אותך: '+(a.text||'');
@@ -41,7 +43,7 @@ function stepT(s,th){const a=s.a||{};
 function resT(s){const r=s.res||{};if(s.st==='fail')return '✗ נכשל'+(s.why?' ('+s.why+')':'');if(s.st==='skip'||r.skip)return '✓ דולג – כבר בוצע';if(s.st!=='ok')return '';
  if(s.k==='cust')return '✓ נפתח לקוח';if(s.k==='doc')return '✓ מסמך '+(r.no!=null?'מספר '+r.no:'')+(r.draft?' (טיוטה)':'')+(r.dup?' (כבר קיים)':'');if(s.k==='send')return '✓ נשלח';if(s.k==='web')return r.res==='unsure'?'⚠ נלחץ "שליחה" – לבדוק באתר':'✓ נשלח באתר';return '✓ בוצע'}
 const SL={form:'מילוי טופס',fsend:'שליחת הטופס',web:'שליחת הטופס באתר',cust:'פתיחת לקוח חדש',doc:'הפקת מסמך',send:'שליחת המסמך',reply:'תשובה ללקוח',askCust:'שאלה ללקוח',done:'סימון כטופל'};
-const WN={'method-other':'אמצעי התשלום לא זוהה – יירשם "אחר". אפשר לשנות בעריכה.','cust-mgr':'בחרת את הלקוח בעריכה, והדיוק הזכיר לקוח אחר – הלקוח לא שונה. אפשר לבחור לקוח אחר בעריכה.','rc-only':'קבלה בלבד, לפי הבקשה שלך: לא תופק חשבונית מס, והסכום יירשם כזכות בכרטיס הלקוח. צריך גם חשבונית מס? כתבו בדיוק "חשבונית מס קבלה".','to-unverified':'השולח לא מזוהה: הכתובת לא מאומתת ולא בכרטיס לקוח. הטופס יישלח אליה רק אחרי שתסמנו שבדקתם.'},MS={phone:'חסר טלפון ללקוח החדש – יש להשלים בעריכה.',cust:'חסר לקוח – יש לבחור בעריכה.'};
+const WN={'rows-more':'במייל נראים יותר תשלומים ממה שבתוכנית. בדקו מה חסר. לקבלה על כל תשלום כתבו ב"לדייק": קבלה נפרדת לכל שורה.','rows-nod':'לחלק מהקבלות לא נמצא תאריך תשלום. אפשר להשלים בעריכה.','rows-cut':'המייל ארוך, וייתכן שלא כל התשלומים נקראו. בדקו שכל השורות מופיעות.','method-other':'אמצעי התשלום לא זוהה – יירשם "אחר". אפשר לשנות בעריכה.','cust-mgr':'בחרת את הלקוח בעריכה, והדיוק הזכיר לקוח אחר – הלקוח לא שונה. אפשר לבחור לקוח אחר בעריכה.','rc-only':'קבלה בלבד, לפי הבקשה שלך: לא תופק חשבונית מס, והסכום יירשם כזכות בכרטיס הלקוח. צריך גם חשבונית מס? כתבו בדיוק "חשבונית מס קבלה".','to-unverified':'השולח לא מזוהה: הכתובת לא מאומתת ולא בכרטיס לקוח. הטופס יישלח אליה רק אחרי שתסמנו שבדקתם.'},MS={phone:'חסר טלפון ללקוח החדש – יש להשלים בעריכה.',cust:'חסר לקוח – יש לבחור בעריכה.'};
 function custT(th){if(th.cust)return 'לקוח קיים: '+E(th.custN||th.cust)+(th.idBy?' <small class="note">('+E(IDB[th.idBy]||th.idBy)+')</small>':'');
  const nc=(th.steps||[]).some(s=>s.k==='cust');return nc?'לקוח חדש – ייפתח כרטיס (פרטים בצעד 1)':''}
 const bt=(a,t,x)=>`<button type="button" class="${x||'btn grow'}" data-a="${a}" style="min-height:44px">${t}</button>`;
@@ -51,13 +53,14 @@ function viewH(id){const o=st(id),th=o.th;if(!th)return '';const stp=th.st,busy=
  const sh=L.length?`<ol style="margin:6px 0;padding-inline-start:22px">${L.map(s=>{const r=resT(s);return `<li style="margin:4px 0;overflow-wrap:anywhere" dir="auto">${E(stepT(s,th))}${r?`<div class="note" style="margin:2px 0">${E(r)}</div>`:''}</li>`}).join('')}</ol>`:'';
  const wh=wr.length?`<div class="secin1" style="margin:6px 0;border-color:var(--bad)" role="note">${wr.map(w=>'<div>⚠ '+E(w)+'</div>').join('')}</div>`:'';
  const cu=custT(th),ch=cu?`<p class="note" style="margin:4px 0">${cu}</p>`:'';
+ const DL=docsOf(th),tot=DL.length>1?`<p style="margin:4px 0" id="secThTot"><b>${DL.length} קבלות נפרדות · סך הכל ${mny(dSum(DL))}</b></p>`:'';
  let h=`<b>התוכנית של המזכירה</b>${th.note?`<p class="note" style="margin:4px 0" dir="auto">הבקשה: ${E(th.note)}</p>`:''}`;
  if(stp==='ask'){
   h+=`<div class="secin1" style="margin:6px 0" role="note"><b>❓ המזכירה שואלת:</b> <span dir="auto">${E(th.q)}</span></div>`;
   if((th.cands||[]).length)h+=`<div class="chips" style="margin:6px 0">${th.cands.map(c=>`<button type="button" class="chip" data-a="secThCand" data-v="${E(c.name||c.bn)}" style="min-height:44px">${E(c.name||c.bn)}</button>`).join('')}</div>`;
   h+=`<textarea class="secin" id="secThAns" data-keep="th|${E(id)}|a|${+th.ver||0}" maxlength="500" dir="auto" aria-label="תשובה למזכירה" placeholder="התשובה שלך">${E(o.ans||'')}</textarea><div class="row" style="margin-top:6px">${bt('secThAns','שליחת תשובה')}${bt('secThNo','לא לטפל','btn g grow')}</div>`;
   return h}
- h+=ch+sh+wh;
+ h+=ch+tot+sh+wh;
  /* 30.11.2026: טופס לשולח לא מזוהה – סימון מפורש לפני שליחה */
  if(th.unv&&stp!=='ask'&&stp!=='done'&&stp!=='wait')h+=`<label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;gap:8px;margin:6px 0"><input type="checkbox" data-c="secThUnv"${o.unvOk?' checked':''}> <span>בדקתי את הטופס ואת הכתובת <bdi dir="ltr">${E(th.from||'')}</bdi> – אפשר לשלוח</span></label>`;
  if(!o.edit&&stp!=='done'&&window.__secForm)h+=window.__secForm.panelH(id,th);
@@ -85,6 +88,7 @@ function editH(th){const L=(th.steps||[]),o=st(th.id);EK='th|'+E(th.id)+'|e|'+(+
   +`<label class="note" style="display:block;margin:6px 0 2px">חיפוש לקוח קיים (שם, מייל או ח"פ)</label><div class="row"><input class="secin grow" id="secThCq" style="min-height:44px" maxlength="80" dir="auto" value="${E(o.cq||'')}"><button type="button" class="btn g" data-a="secThCs" style="min-height:44px">חיפוש</button></div>${o.cs&&!o.cs.length?'<p class="note" style="margin:4px 0">לא נמצא לקוח</p>':''}${o.cPart?'<p class="note" style="margin:4px 0">ייתכן שלא כל הלקוחות נסרקו – אפשר לחפש מילה מדויקת יותר.</p>':''}${L.some(s=>s.k==='cust')?'<p class="note" style="margin:4px 0">בחירת לקוח קיים תסיר את הצעד "פתיחת לקוח חדש".</p>':''}</div>`;
  L.forEach((s,i)=>{const a=s.a||{};h+=`<div class="card" style="margin:8px 0"><b>${i+1}. ${E(SL[s.k]||s.k)}</b>`;
   if(s.k==='cust'){const c=a.card||{};h+=inp(i,'bn','bn'in c?c.bn:'','שם העסק')+inp(i,'ct',c.ct,'איש קשר')+inp(i,'vat',c.vat,'ח"פ / ע.מ.','ltr','inputmode="numeric"')+inp(i,'phone',c.phone,'טלפון','ltr','inputmode="tel"')+inp(i,'mail',c.mail,'מייל','ltr')+inp(i,'city',c.city,'עיר')+inp(i,'st',c.st,'כתובת')}
+  else if(s.k==='doc'&&docsOf(th).length>1)h+=inp(i,'amt',a.amt,'סכום (₪)','ltr','inputmode="decimal"')+inp(i,'d',a.d,'תאריך התשלום','ltr','type="date"')+sel(i,'m',(a.pay||{}).method||'other','אמצעי תשלום',Object.keys(PM).map(k=>[k,PM[k]]))+`<label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="secThRm" data-i="${i}" data-rm="1"${o.rm&&o.rm[i]?' checked':''}> <span>בלי הקבלה הזו</span></label>`;
   else if(s.k==='doc'){h+=sel(i,'t',a.t,'סוג מסמך',Object.keys(DT).map(k=>[k,DT[k]]));
    if(a.t==='rc')h+=inp(i,'amt',a.amt,'סכום (₪)','ltr','inputmode="decimal"');else(a.lines||[]).forEach((l,j)=>{h+=inp(i,'n'+j,l.n,'שורה '+(j+1)+' – תיאור')+inp(i,'q'+j,l.q,'כמות','ltr','inputmode="decimal"')+inp(i,'p'+j,l.p,'מחיר ליחידה (₪)','ltr','inputmode="decimal"')});
    if(a.t!=='inv')h+=sel(i,'m',(a.pay||{}).method||'other','אמצעי תשלום',Object.keys(PM).map(k=>[k,PM[k]]));
@@ -96,18 +100,20 @@ function editH(th){const L=(th.steps||[]),o=st(th.id);EK='th|'+E(th.id)+'|e|'+(+
  return h+`<div class="row">${bt('secThSave','שמירת שינויים')}${bt('secThEx','ביטול','btn g grow')}</div>`}
 function paint(id){const x=X(),c=x.ml&&x.ml.card;if(c&&c.mail&&x.ml.cur===id&&S[id]&&S[id].ctx==='card')c.th=S[id].th||null;const b=box();if(b&&b.dataset.id===id)b.innerHTML=viewH(id)}
 function collect(id){const th=st(id).th,b=box(),v=(i,f)=>{const e=b.querySelector(`[data-i="${i}"][data-f="${f}"]`);return e?e.value.trim():undefined},nm=x=>Number(String(x).replace(',','.'));
- const steps=th.steps.map((s,i)=>{const a=JSON.parse(JSON.stringify(s.a||{}));
+ const mu=docsOf(th).length>1,rm=i=>mu&&!!b.querySelector(`[data-i="${i}"][data-rm]:checked`);
+ const steps=th.steps.map((s,i)=>{if(rm(i))return null;const a=JSON.parse(JSON.stringify(s.a||{}));
   if(s.k==='cust'){const c={};['bn','ct','vat','phone','mail','city','st'].forEach(f=>{const x=v(i,f);if(x)c[f]=x});a.card=c}
+  else if(s.k==='doc'&&mu){const d=v(i,'d');a.amt=nm(v(i,'amt'));a.pay=Object.assign({},a.pay||{},{method:v(i,'m')||(a.pay||{}).method||'other'});if(d)a.d=d;else delete a.d}
   else if(s.k==='doc'){const t=v(i,'t')||a.t,wasRc=a.t==='rc',out={t,vm:a.vm};let amt=a.amt,lines=a.lines;
    if(wasRc)amt=nm(v(i,'amt'));else lines=(a.lines||[]).map((l,j)=>({n:v(i,'n'+j),q:nm(v(i,'q'+j)),p:nm(v(i,'p'+j))}));
-   if(t==='rc')out.amt=wasRc?amt:sum({lines});else out.lines=wasRc?[{n:'תשלום לפי פנייה במייל',q:1,p:amt}]:lines;
+   if(t==='rc'){out.amt=wasRc?amt:sum({lines});if(a.d)out.d=a.d}else out.lines=wasRc?[{n:'תשלום לפי פנייה במייל',q:1,p:amt}]:lines;
    if(t!=='inv')out.pay=Object.assign({},a.pay||{},{method:v(i,'m')||(a.pay||{}).method||'other'});
    const bn=v(i,'btn');if(bn)out.billTo={name:bn,bn:(v(i,'btb')||'').replace(/\D/g,''),addr:v(i,'bta')||''};
    return {k:s.k,a:out}}
   else if(s.k==='send'||s.k==='fsend'){const x=v(i,'to');if(x)a.to=x;if(s.k==='fsend'){const t=v(i,'text');if(t!==undefined)a.text=t}}
   else if(s.k==='reply'||s.k==='askCust'){const x=v(i,'text');if(x!==undefined)a.text=x}
   return {k:s.k,a}});
- return steps}
+ return steps.filter(Boolean)}
 const MAXN=500;
 async function act(id,fn,done){const o=st(id);if(o.busy)return;o.busy=1;paint(id);try{const r=await fn();if(r&&r.th){o.th=r.th;o.edit=0}if(done)await done(r)}catch(e){fail(id,e)}finally{o.busy=0;paint(id)}}
 function mailId(){const b=box();return b&&b.dataset.id||''}
@@ -123,7 +129,7 @@ const rerr=()=>{try{rerender()}catch(e){}};
 ACT.secThCand=el=>{const t=document.getElementById('secThAns');if(t){t.value=el.dataset.v;t.focus()}};
 ACT.secThAns=()=>{const id=mailId(),t=document.getElementById('secThAns'),a=t?t.value.trim():'';if(!id)return;if(!a)return toast('כתבו תשובה למזכירה');if(a.length>MAXN)return toast(ER['bad-answer']);const o=st(id);o.ans=a;
  act(id,()=>fnCall('secMail',{op:'thAns',id,ver:o.th.ver,a}),()=>{o.ans='';keepDel('th|'+id+'|a|')})};
-ACT.secThEd=()=>{const id=mailId();if(!id)return;st(id).edit=1;paint(id)};
+ACT.secThEd=()=>{const id=mailId();if(!id)return;st(id).edit=1;st(id).rm={};paint(id)};
 ACT.secThEx=()=>{const id=mailId();if(!id)return;const o=st(id);keepDel('th|'+id+'|e|');o.edit=0;o.cPick=null;paint(id)};
 const keepDel=p=>{try{window.__keepT.del(p)}catch(e){}};
 ACT.secThRe=()=>{const id=mailId();if(id)reload(id)};
@@ -131,6 +137,7 @@ ACT.secThSave=()=>{const id=mailId();if(!id)return;const o=st(id),b=box(),data={
  /* "על שם": בדיקה מקומית עם הודעה בעברית (השרת בודק שוב) */
  const bv=f=>{const e=b.querySelector(`[data-f="${f}"]`);return e?e.value.trim():''};if(!bv('btn')&&(bv('btb')||bv('bta')))return toast('"על שם": כתבו שם למסמך, או רוקנו את כל השדות');if(bv('btn')&&bv('btb')&&!/^\d{9}$/.test(bv('btb').replace(/\D/g,'')))return toast(ER['bad-billto']);
  if(c&&c.value&&c.value!==o.th.cust)data.cust=c.value;if(c&&c.value)data.steps=data.steps.filter(s=>s.k!=='cust');/* לקוח קיים – בלי פתיחת לקוח חדש */
+ if(docsOf(o.th).length&&!data.steps.some(s=>s.k==='doc'))return toast(ER['no-rows']);
  act(id,()=>fnCall('secMail',data),()=>{keepDel('th|'+id+'|e|');o.cs=null;o.cq='';o.cPick=null;o.cPart=false;toast('התוכנית עודכנה')})};
 ACT.secThCs=async el=>{const id=mailId();if(!id)return;const o=st(id),q=(document.getElementById('secThCq')||{}).value||'',c=box().querySelector('[data-f="cust"]');o.cq=q.trim();if(c)o.cPick=c.value;if(o.cq.length<2)return toast('כתבו לפחות 2 תווים');
  el.disabled=true;try{const r=await fnCall('secMail',{op:'thCust',id,q:o.cq});o.cs=r&&Array.isArray(r.cands)?r.cands:[];o.cPart=!!(r&&r.part);if(o.cs.length===1)o.cPick=o.cs[0].id}catch(e){fail(id,e)}finally{el.disabled=false;paint(id)}};
@@ -143,7 +150,7 @@ ACT.secThClose=()=>{const id=mailId(),o=S[id];closeDlg();if(o&&o.nid&&window.__s
 ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||(th.miss||[]).length)return;const SF=window.__secForm,hasF=(th.steps||[]).some(s=>s.k==='form')&&SF&&!SF.isOff();if(hasF&&SF.block(th,id))return toast('קודם עברו על הטופס וענו על השאלות');if(th.unv&&!o.unvOk&&(th.steps||[]).some(s=>s.k==='fsend'&&s.st!=='ok'&&s.st!=='skip'))return toast('קודם סמנו שבדקתם את הטופס ואת הכתובת');
  const d=(th.steps||[]).find(s=>s.k==='doc'),sn=(th.steps||[]).find(s=>s.k==='send'),nc=(th.steps||[]).some(s=>s.k==='cust');
  const wf=(th.steps||[]).some(s=>s.k==='web'),wh=(()=>{const f=(th.steps||[]).find(s=>s.k==='form'),u=f&&f.a&&f.a.src&&f.a.src.u;try{return u?new URL(u).hostname:''}catch(e){return ''}})();
- const msg=wf?'לשלוח עכשיו את הטופס באתר '+wh+'? הוא יישלח עם הערכים שבצילום. אי אפשר לבטל שליחה של טופס.':'לבצע עכשיו? '+[nc&&'ייפתח לקוח חדש',d&&'יופק מסמך ('+(DT[d.a.t]||'')+') על '+mny(sum(d.a)),sn&&'יישלח אל '+sn.a.to].filter(Boolean).join(', ')+'. אי אפשר לבטל מסמך אחרי ההפקה.';
+ const msg=wf?'לשלוח עכשיו את הטופס באתר '+wh+'? הוא יישלח עם הערכים שבצילום. אי אפשר לבטל שליחה של טופס.':'לבצע עכשיו? '+[nc&&'ייפתח לקוח חדש',d&&(docsOf(th).length>1?'יופקו '+docsOf(th).length+' קבלות נפרדות, סך הכל '+mny(dSum(docsOf(th))):'יופק מסמך ('+(DT[d.a.t]||'')+') על '+mny(sum(d.a))),sn&&'יישלח אל '+sn.a.to].filter(Boolean).join(', ')+'. אי אפשר לבטל מסמך אחרי ההפקה.';
  if(!o.sid||o.sid.v!==th.ver)o.sid={v:th.ver,s:sidN()};const sd=o.sid.s,ver=th.ver;
  ask(msg,async()=>{
   /* ask() החליף את החלון: בחלון ההתראה מציגים את התוצאה בחלון חדש */
@@ -220,4 +227,5 @@ window.__secTh={
   return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0"><b>תטפלי בזה</b><p class="note" style="margin:4px 0 6px">המזכירה תכין תוכנית (פתיחת לקוח, מסמך, שליחה) ותראה לך אותה. שום דבר לא יבוצע בלי אישור שלך.</p><textarea class="secin" id="secThNote" data-keep="th|${E(id)}|n" maxlength="500" dir="auto" aria-label="הנחיה למזכירה" placeholder="אפשר להוסיף הנחיה (לא חובה)"></textarea><button type="button" class="btn w" data-a="secThCard" data-id="${E(id)}" style="margin-top:6px;min-height:44px">תטפלי בזה</button></div>`},
  noteH,rulesH,repaint:paint,_s:S};
 if(typeof CHG!=='undefined')CHG.secThUnv=el=>{const id=mailId();if(id)st(id).unvOk=!!el.checked};
+if(typeof CHG!=='undefined')CHG.secThRm=el=>{const id=mailId();if(id)(st(id).rm=st(id).rm||{})[el.dataset.i]=!!el.checked};
 })();

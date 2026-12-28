@@ -34,6 +34,7 @@ const TPL_RE = /^[a-z0-9_]{1,100}$/;
 const LANG_RE = /^[a-z]{2}(_[A-Z]{2})?$/;
 const MAIL_LIMITS = [{ k: 'h', win: 3600e3, max: 30 }, { k: 'd', win: 864e5, max: 200 }]; // הנחה
 const PDF_MAX = 10 * 1024 * 1024;
+const ALL_MAX = 17 * 1024 * 1024; // כל הקבצים במייל אחד (מגבלת 25MB אחרי קידוד)
 const TEXT_MAX = 4000;
 
 const reasonOf = (e) => String((e && e.details && e.details.reason) || (e && typeof e.code === 'string' && e.code) || 'error').slice(0, 40);
@@ -121,7 +122,8 @@ async function sendMail(bizId, a, deps) {
   const D = Object.assign(mailDeps(), deps || {});
   const to = String(a.to || '').trim().toLowerCase();
   if (!EMAIL_RE.test(to) || to.length > 254) return rec('mail', to, now, false, { why: 'bad-to' });
-  if (!Buffer.isBuffer(a.pdf) || !a.pdf.length || a.pdf.length > PDF_MAX) return rec('mail', to, now, false, { why: 'bad-pdf' });
+  const files = Array.isArray(a.files) && a.files.length ? a.files : [{ fileName: a.fileName, pdf: a.pdf }]; // files (28.12.2026): כמה מסמכים במייל אחד
+  if (files.some((f) => !Buffer.isBuffer(f.pdf) || !f.pdf.length || f.pdf.length > PDF_MAX) || files.reduce((t, f) => t + f.pdf.length, 0) > ALL_MAX) return rec('mail', to, now, false, { why: 'bad-pdf' });
   const sec = D.secrets();
   if (!sec) return rec('mail', to, now, false, { why: 'no-secrets' });
   const sm = D.smtp() || {};
@@ -134,7 +136,7 @@ async function sendMail(bizId, a, deps) {
   const mail = {
     from: { name: fromName, address: smtp.from }, to, subject: IM.headerSafe(a.subject), text,
     html: '<div dir="rtl" style="font-family:Arial,sans-serif;white-space:pre-wrap">' + IM.esc(text) + '</div>',
-    attachments: [{ filename: String(a.fileName || 'document.pdf').replace(/[\\/"\r\n]/g, '-').slice(0, 100), content: a.pdf, contentType: 'application/pdf' }],
+    attachments: files.map((f) => ({ filename: String(f.fileName || 'document.pdf').replace(/[\\/"\r\n]/g, '-').slice(0, 100), content: f.pdf, contentType: 'application/pdf' })),
   };
   if (replyTo) mail.replyTo = replyTo;
   try {

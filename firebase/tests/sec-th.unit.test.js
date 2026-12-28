@@ -246,3 +246,74 @@ describe('1.12.2026: "על שם", כתובות הכרטיס, שם לקוח, פר
     assert.equal(K.bankFact('IBAN IL62-0108-0000-0009-9999-999', ''), 'IBAN IL62-0108-0000-0009-9999-999');
   });
 });
+
+describe('כמה תשלומים במייל אחד – קבלה לכל שורה (28.12.2026)', () => {
+  const T = ['נא לשלוח קבלות חסרות על העברות שקיבלתם', 'תאריך פרעון שם מוטב סכום', '10/05/2026 לארג פעמי 35,614.50', "08/06/2026 לארג' פעמי 1,831.67", "29/09/2026 לארג' פעמי 17,000.00", "09/10/2026 לארג' פעמי 20,272.00", "01/11/2026 לארג' פעמי 12,936.38", '0533145567'].join('\n');
+  const P = [{ amt: 35614.5, d: '2026-05-10' }, { amt: 1831.67, d: '2026-06-08' }, { amt: 17000, d: '2026-09-29' }, { amt: 20272, d: '2026-10-09' }, { amt: 12936.38, d: '2026-11-01' }];
+  const st = (o) => Object.assign({ bt: 'osek', rate: 18, open: [], force: 'rc' }, o || {});
+  const he = { lang: 'he', paid: true };
+  it('כל השורות נקראות, והתאריך נלקח מהשורה גם כשהמודל הפך יום וחודש', () => {
+    assert.deepEqual(S.payRows(P, T), { rows: P, lost: [], drop: 0, n: 5 });
+    assert.equal(S.payRows([{ amt: 1831.67, d: '2026-08-06' }], T).rows[0].d, '2026-06-08');
+  });
+  it('סכום שלא כתוב – ב-lost; שורת סה"כ ושורה שהמודל חזר עליה – לא נספרות', () => {
+    assert.deepEqual(S.payRows([{ amt: 999 }], T).lost, [999]);
+    const r = S.payRows(P.concat([{ amt: 87654.55 }, P[0]]), T + '\nסה"כ 87,654.55');
+    assert.deepEqual(r.rows, P);
+  });
+  it('טבלה שכל תא בה בשורה נפרדת; שנה בשתי ספרות; שתי שורות זהות באמת', () => {
+    assert.deepEqual(S.payRows([{ amt: 100, d: '2026-05-10' }], '10.5.26\n100.00').rows, [{ amt: 100, d: '2026-05-10' }]);
+    assert.equal(S.payRows([{ amt: 100 }, { amt: 100 }], '1/5/2026 100.00\n1/5/2026 100.00').rows.length, 2);
+  });
+  it('כמה תשלומים בשורה אחת, סה"כ בשורת תשלום, אותו סכום בכמה תאריכים, תאריך בלי שנה (ממצאי הבודק)', () => {
+    const a = S.payRows([{ amt: 1000, d: '2026-11-01' }, { amt: 2000, d: '2026-11-08' }, { amt: 3000 }], 'שילמנו 1,000 ש"ח ב-01/11/2026 ו-2,000 ש"ח ב-08/11/2026, סה"כ 3,000 ש"ח');
+    assert.deepEqual(a.rows, [{ amt: 1000, d: '2026-11-01' }, { amt: 2000, d: '2026-11-08' }]); assert.equal(a.drop, 0);
+    assert.equal(S.payRows([{ amt: 1000 }, { amt: 500 }], '01/11/2026 סה"כ 1,000 ₪\n02/11/2026 סה"כ 500 ₪').rows.length, 2);
+    const f = ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22'].map((d) => ({ amt: 500, d }));
+    assert.deepEqual(S.payRows(f, '4 העברות של 500 ₪ בתאריכים: 1/11/2026, 8/11/2026, 15/11/2026, 22/11/2026').rows, f);
+    const r = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), [, m, d] = r.split('-').map(Number);
+    assert.equal(S.payRows([{ amt: 1000, d: r }], d + '/' + m + ' - 1,000 ₪').rows[0].d, r);
+    assert.equal(S.payRows([{ amt: 1000, d: '2020-11-01' }], '1/11 - 1,000 ₪').rows[0].d, undefined);
+    assert.equal(S.payRows(P.slice(0, 2), T).n, 5);
+  });
+  it('סוג המסמך: קבלות בלבד רק כשהמנהל ביקש; חשבונית פתוחה באותו סכום – משויכת', () => {
+    const a = S.docPickRows(P, he, st());
+    assert.equal(a.only, true); assert.equal(a.rows.length, 5); assert.deepEqual(a.rows[0], { amt: 3561450, alloc: [] });
+    assert.equal(S.docPickRows(P, he, st({ force: '' })).ask, 'rows-kind');
+    assert.equal(S.docPickRows(P, he, st({ force: 'ir' })).ask, 'rows-ir');
+    const inv = [{ id: 'invO1', no: 1, open: 1700000 }];
+    assert.deepEqual(S.docPickRows(P, he, st({ open: inv })).rows[2].alloc, [{ inv: 'invO1', amt: 1700000 }]);
+    const two = inv.concat([{ id: 'invO2', no: 2, open: 555 }]);
+    assert.equal(S.docPickRows(P, he, st({ open: two })).ask, 'rows-open');
+    assert.equal(S.docPickRows(P, he, st({ open: two, credit: true })).rows.length, 5);
+  });
+  it('שתי חשבוניות באותו סכום: שני תשלומים – אחת לכל אחד; תשלום אחד – שאלה', () => {
+    const o = [{ id: 'a1', no: 1, open: 10000 }, { id: 'a2', no: 2, open: 10000 }];
+    assert.deepEqual(S.docPickRows([{ amt: 100 }, { amt: 100 }], he, st({ force: '', open: o })).rows.map((r) => r.alloc[0].inv), ['a1', 'a2']);
+    assert.equal(S.docPickRows([{ amt: 100 }, { amt: 50 }], he, st({ open: o })).ask, 'multi-match');
+  });
+  it('קבלות קיימות: כל מסמך מכסה שורה אחת; מסמך ישן מהתשלום – לא אותו תשלום', () => {
+    const ds = [{ id: 'rcO1', no: 1, d: '2026-05-12', gross: 3561450 }, { id: 'rcO2', no: 2, d: '2026-01-01', gross: 183167 }];
+    assert.deepEqual(S.rowDups(P, ds), [{ i: 0, id: 'rcO1', no: 1, d: '2026-05-12' }]);
+    assert.equal(S.rowDups([P[0], P[0]], ds).length, 1);
+    assert.deepEqual(['לדלג', 'להפיק הכל', 'לא לדלג, להפיק הכל', 'מה?'].map(S.dupAns), ['skip', 'all', 'all', '']);
+    assert.deepEqual(['לא להפיק הכל', 'אל תפיקי הכל, רק את החסרות', 'לא לדלג', 'רק את החסרות'].map(S.dupAns), ['', 'skip', '', 'skip']);
+  });
+  it('docWant ברבים, "כזכות"', () => {
+    assert.equal(S.docWant('תשלחי להם קבלות לפי הנתונים שרשום'), 'rc');
+    assert.equal(S.docWant('חשבוניות מס קבלה'), 'ir');
+    assert.equal(S.docWant('קבלות, לא חשבוניות מס'), 'rc');
+    assert.equal(S.wantCredit('כזכות'), true); assert.equal(S.wantCredit('לא כזכות'), false); assert.equal(S.wantCredit('בזכות אבות'), false);
+  });
+  it('cleanPlan: כמה קבלות – כן; ערבוב סוגים, יותר מ-15, תאריך לא קיים, שליחה באמצע – לא', () => {
+    const d = (o) => ({ k: 'doc', a: Object.assign({ t: 'rc', amt: 5, vm: 'inc', pay: { method: 'transfer' } }, o || {}) });
+    const send = { k: 'send', a: { to: 'a@b.example' } }, C = { to: ['a@b.example'] };
+    const w = (L) => { const r = S.cleanPlan(L, C); return r.ok ? 'ok' : r.errs[0].why; };
+    assert.equal(w([d({ d: '2026-05-10' }), d(), send, { k: 'done' }]), 'ok');
+    assert.equal(w([...Array(15).fill(d()), send, { k: 'done' }]), 'ok');
+    assert.equal(w(Array(16).fill(d())), 'too-many');
+    assert.equal(w([d(), { k: 'doc', a: { t: 'ir', vm: 'inc', lines: [{ n: 'x', q: 1, p: 1 }], pay: { method: 'cash' } } }]), 'two-docs');
+    assert.equal(w([d({ d: '2026-02-30' })]), 'bad-date');
+    assert.equal(w([d(), send, d()]), 'send-no-doc');
+  });
+});

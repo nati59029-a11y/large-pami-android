@@ -36,6 +36,14 @@ const NOTE_MAX = 500;
 const QA_MAX = 10;
 const HIST_MAX = 30;
 const docReq = (id) => 'th' + id.slice(1, 35) + 'd'; // מזהה בקשה קבוע למסמך של המייל (arcfg/req_*): ניסיון חוזר / שני טריגרים → אותו מסמך
+// כמה קבלות מאותו מייל (th.multi): מזהה קבוע לכל קבלה לפי המייל, תאריך התשלום, הסכום, והמופע (שתי שורות זהות) – ניסיון חוזר לא מפיק פעמיים
+function rowReqs(id, L) {
+  const n = {};
+  return L.map((a) => { const k = (a.d || '') + '|' + S.agOf(a.amt); n[k] = (n[k] || 0) + 1; return 'thr' + require('node:crypto').createHash('sha256').update(id + '|' + k + '|' + n[k]).digest('hex').slice(0, 34); });
+}
+const docArgs = (steps) => (steps || []).filter((s) => s.k === 'doc').map((s) => s.a || {});
+const heDay = (d) => d.split('-').reverse().join('/');
+const mny = (v) => '₪' + v.toLocaleString('he-IL', { maximumFractionDigits: 2 });
 const sendIdOf = (id, ver, i) => ('th' + ver + 's' + i + id.slice(1, 21)).slice(0, 64);
 const why = (e) => String((e && e.details && e.details.reason) || (e && e.code) || 'error').slice(0, 40);
 const verOf = (v) => { if (!Number.isInteger(v) || v < 1) throw bad('bad-ver', 'גרסה לא תקינה'); return v; };
@@ -49,6 +57,7 @@ const TH_SYS = ['SEC-CHAT-V1 MAIL-TH', 'את המזכירה העסקית. המנ
   'הכלי היחיד: planMailActions. קראי לו פעם אחת.',
   'acts – הפעולות הנדרשות: reply (תשובה ללקוח), askCust (שאלה ללקוח – למשל ח"פ חסר), askMgr (שאלה למנהל – כשלא ברור מה לעשות), cust (לפתוח לקוח חדש), doc (להפיק מסמך – חשבונית / קבלה), send (לשלוח את המסמך ללקוח), done (לסמן כטופל), form (למלא טופס שמצורף למייל או שבקישור במייל), fsend (לשלוח את הטופס הממולא בתשובה).',
   'facts – רק מה שכתוב במייל: paid (הלקוח כותב ששילם), amt (סכום בשקלים כולל מע"מ, רק אם כתוב), method (transfer / card / cash / chq / other), ref (מספר חשבונית שהלקוח מזכיר), want (inv – חשבונית לתשלום בהמשך, rc – קבלה, ir – חשבונית מס קבלה, ? – לא ברור), lang (שפת המייל: he / en / ...). אל תמציאי סכומים.',
+  'pays (בתוך facts) – כשבמייל רשומים כמה תשלומים נפרדים (רשימה או טבלה של העברות): כל השורות, בלי לדלג על אף אחת, כל שורה בנפרד – amt (סכום בשקלים) ו-d (תאריך התשלום, YYYY-MM-DD; במייל בעברית הסדר הוא יום/חודש/שנה). בלי שורת סה"כ. המערכת מפיקה קבלה לכל שורה. מנהל שביקש רק חלק מהשורות – רק אותן; מנהל שביקש קבלה אחת על הכל – בלי pays, ו-amt הוא הסכום הכולל.',
   'כשהמנהל כותב איזה מסמך הוא רוצה ("קבלה ולא חשבונית מס") – זו הוראה ברורה; הקוד מקיים אותה. אל תשאלי על כך ב-ask.',
   'אל תבחרי סוג מסמך ואל תכתבי כתובת יעד – הקוד מחליט לפי הנתונים בעסק. line – תיאור קצר לשורת החשבונית (עד 80 תווים, בלי מספרים ארוכים).',
   'card – פרטי הלקוח רק אם כתובים במייל: bn (שם העסק), vat (ח"פ / ע.מ), ct (איש קשר), phone, city, st (רחוב ומספר).',
@@ -59,7 +68,7 @@ const TH_SYS = ['SEC-CHAT-V1 MAIL-TH', 'את המזכירה העסקית. המנ
   'דיוקים של המנהל (מסומנים "דיוק") מצטברים: התוכנית החדשה צריכה לקיים את כולם יחד, לא רק את האחרון. אם מופיעה "התוכנית הקודמת" – שני רק מה שהמנהל ביקש.'].join('\n');
 const TH_DECL = [{ name: 'planMailActions', description: 'מחזירה תוכנית טיפול במייל (לא מבצעת). המנהל מאשר לפני ביצוע.', parameters: { type: 'object', properties: {
   acts: { type: 'array', items: { type: 'string', enum: S.STEPS.slice() } },
-  facts: { type: 'object', properties: { paid: { type: 'boolean' }, amt: { type: 'number' }, method: { type: 'string', enum: S.PAYM.slice() }, ref: { type: 'string' }, want: { type: 'string', enum: ['inv', 'rc', 'ir', '?'] }, lang: { type: 'string' } } },
+  facts: { type: 'object', properties: { paid: { type: 'boolean' }, amt: { type: 'number' }, method: { type: 'string', enum: S.PAYM.slice() }, ref: { type: 'string' }, pays: { type: 'array', items: { type: 'object', properties: { amt: { type: 'number' }, d: { type: 'string' } } } }, want: { type: 'string', enum: ['inv', 'rc', 'ir', '?'] }, lang: { type: 'string' } } },
   line: { type: 'string' },
   card: { type: 'object', properties: { bn: { type: 'string' }, vat: { type: 'string' }, ct: { type: 'string' }, phone: { type: 'string' }, city: { type: 'string' }, st: { type: 'string' } } },
   reply: { type: 'string' }, ask: { type: 'string' }, custName: { type: 'string' },
@@ -114,7 +123,7 @@ function hasAmt(text, amt) {
 async function aiPlan(db, xs, o) {
   const mt = await C.meter(db, '_mail', 'fast', true, SG().BIG_RATE);
   if (mt.saving) { await C.settle(db, '_mail', mt, -mt.reserved, false).catch(() => {}); return { saving: true }; }
-  let r;
+  let r, cut = xs.some((x) => String(x.text || '').length > 4000); // cut – המודל לא קיבל את כל המייל
   try {
     // 1.12.2026 (תיקון חריגת זמן): בחריגת זמן – ניסיון אחד נוסף עם קלט מקוצר (small): גוף המייל בלי ציטוטים ועד 1500 תווים, התוכנית הקודמת עד 600
     const mk = (small) => {
@@ -124,10 +133,10 @@ async function aiPlan(db, xs, o) {
         + (o.prev ? '\n<<התוכנית הקודמת (מהמערכת)>>\n' + String(o.prev).slice(0, small ? 600 : 1500) : '');
     };
     r = await AI.chatRetry({ tier: 'fast', system: TH_SYS, turns: [{ role: 'u', text: mk(false) }], tools: TH_DECL, timeoutMs: AI_T.call },
-      () => ({ turns: [{ role: 'u', text: mk(true) }], timeoutMs: AI_T.retry }), o.tag || 'thPlan', o.ai, { dl: o.dl }); // dl – מועד הסיום של mailWork (סבב בדיקה 1)
+      () => { cut = xs.some((x) => noQuote(x.text).length > 1500); return { turns: [{ role: 'u', text: mk(true) }], timeoutMs: AI_T.retry }; }, o.tag || 'thPlan', o.ai, { dl: o.dl }); // dl – מועד הסיום של mailWork (סבב בדיקה 1)
   } catch (e) { await C.settle(db, '_mail', mt, -mt.reserved, false).catch(() => {}); throw e; }
   await C.settle(db, '_mail', mt, AI.costMc('fast', r.usage || {}) - mt.reserved, false).catch(() => {});
-  const out = { denied: [] };
+  const out = { denied: [], cut };
   for (const cc of (r.calls || []).slice(0, 3)) {
     if (cc.name !== 'planMailActions') { out.denied.push(String(cc.name).slice(0, 40)); continue; }
     if (!out.args) out.args = cc.args && typeof cc.args === 'object' ? cc.args : {};
@@ -148,6 +157,49 @@ function factsOf(f) {
   return o;
 }
 const txt1 = (v, n) => { const t = S.cleanTxt(typeof v === 'string' ? v.replace(/\s+/g, ' ') : v, 100000); return t ? t.slice(0, n) : ''; };
+
+// קבלות וחשבוניות מס קבלה של הלקוח, לבדיקת כפילות לפני כמה קבלות מאותו מייל. skip – מזהי בקשה של התוכנית עצמה (הופקו בניסיון קודם)
+async function paidDocs(db, cid, rows, skip) {
+  const from = new Date(Math.min(...rows.map((r) => (r.d ? Date.parse(r.d) - 7 * 864e5 : Date.now() - 365 * 864e5)))).toISOString().slice(0, 10);
+  const s = await db.collection('ardoc').where('cust', '==', cid).where('d', '>=', from).limit(1000).get();
+  return s.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((d) => ['rc', 'ir'].includes(d.t) && !d.void && !skip.includes(d.req)).map((d) => ({ id: d.id, no: d.no, d: d.d, gross: d.gross }));
+}
+// שורות התשלום → { q } (שאלה למנהל) או { pick, rows, dupOk }
+async function rowsPlan(db, id, pr, facts, st, cust, qa) {
+  let rows = pr.rows;
+  if (pr.lost.length) return { q: 'הסכומים האלה לא כתובים במייל: ' + pr.lost.slice(0, 5).map(mny).join(', ') + '. כתבו לי את הסכומים והתאריכים הנכונים' };
+  if (rows.length > S.RC_MAX) return { q: 'במייל יש ' + rows.length + ' תשלומים, ואני מפיקה עד ' + S.RC_MAX + ' קבלות בפעם אחת. לאילו תשלומים להפיק? אפשר לכתוב תאריכים' };
+  let dupOk = [];
+  if (cust) {
+    const dups = S.rowDups(rows, await paidDocs(db, cust, rows, rowReqs(id, rows)));
+    if (dups.length) {
+      const q = 'ללקוח כבר יש ' + (dups.length === 1 ? 'קבלה' : dups.length + ' קבלות') + ' באותו סכום: ' + dups.slice(0, 5).map((x) => mny(rows[x.i].amt) + (rows[x.i].d ? ' מיום ' + heDay(rows[x.i].d) : '') + ' – מסמך ' + x.no + ' מ-' + heDay(x.d)).join('; ') + (dups.length > 5 ? '; ועוד ' + (dups.length - 5) : '')
+        + '. כתבו "לדלג" כדי להפיק רק את החסרות, או "להפיק הכל"';
+      const an = (qa || []).filter((v) => v && v.q === q).pop(); // רק תשובה לשאלה הזו בדיוק
+      const w = an ? S.dupAns(an.a) : '';
+      if (!w) return { q };
+      dupOk = dups.map((x) => x.id);
+      if (w === 'skip') rows = rows.filter((_, i) => !dups.some((x) => x.i === i));
+      if (!rows.length) return { q: 'לכל התשלומים שבמייל כבר יש קבלות, ולכן אין מה להפיק. מה לעשות עם המייל?' };
+    }
+  }
+  const p = S.docPickRows(rows, facts, st);
+  if (p.ask) return { q: p.q };
+  const rq = rowReqs(id, rows);
+  return { pick: { t: 'rc', only: p.only, rows: p.rows.map((r, i) => ({ req: rq[i], alloc: r.alloc })) }, rows, dupOk };
+}
+// לפני ביצוע של כמה קבלות (כשעוד לא הופק כלום): קבלה באותו סכום שהמנהל לא ראה, או חשבונית שכבר שולמה → לתכנן מחדש, לא להפיק חצי מהרשימה
+async function rowsCheck(db, id, v) {
+  const L = docArgs(v.steps);
+  if (!v.cust || !L.length) return;
+  const rq = rowReqs(id, L), ok = v.dupOk || [];
+  const dups = S.rowDups(L, (await paidDocs(db, v.cust, L, rq)).filter((x) => !ok.includes(x.id)));
+  if (dups.length) throw pre('dup-rc', 'ללקוח כבר יש קבלה על ' + mny(L[dups[0].i].amt) + ' (מסמך ' + dups[0].no + '). שום דבר לא הופק. כתבו ב"לדייק": לבדוק שוב');
+  const al = ((v.pick || {}).rows || []).filter((r) => rq.includes(r.req)).flatMap((r) => r.alloc || []);
+  if (!al.length) return;
+  const open = await openOf(db, v.cust);
+  if (al.some((x) => !open.some((o) => o.id === x.inv && o.open >= x.amt))) throw pre('alloc-old', 'אחת החשבוניות של הלקוח השתנתה מאז שהתוכנית הוכנה. שום דבר לא הופק. כתבו ב"לדייק": לבדוק שוב');
+}
 
 // ---------- מצב הלקוח בעסק (בקוד) ----------
 // זיהוי: כתובת השולח קודם (ח"פ מגוף המייל יכול להיות של צד שלישי – למשל של מי שהחשבונית על שמו), ורק אחר כך ח"פ מהמייל.
@@ -232,7 +284,8 @@ function warnOf(steps) {
 // own – טקסט שמקורו בבעל העסק בלבד (ההוראה שלו + תשובות ודיוקים ב-qa), רק בתכנון שהמנהל הפעיל (by). ריק בתכנון בלי מנהל (תשובת לקוח, כלל)
 const BILL_RE = /על\s*שם|חד[\s-]*פעמי|שם\s*אחר|bill\s*to|in\s+the\s+name/i;
 // pv (23.12.2026): { L: מיילים קודמים, seen: המייל, מה שהמנהל כתב והשאלות שכבר נענו } – סכום שלא כתוב ב-seen לא נכנס למסמך בלי אישור מפורש של המנהל
-async function build(db, th, args, own, pv) {
+// txt – טקסט המיילים ומה שבעל העסק כתב: סכומים ותאריכים של כמה תשלומים נבדקים מולו (S.payRows)
+async function build(db, th, args, own, pv, txt) {
   const a = args || {};
   const acts = new Set((Array.isArray(a.acts) ? a.acts : []).filter((k) => S.STEPS.includes(k)));
   const facts = factsOf(a.facts);
@@ -264,13 +317,24 @@ async function build(db, th, args, own, pv) {
   if (acts.has('askMgr') || !acts.size) q = txt1(a.ask, 500) || 'לא ברור לי מה לעשות עם המייל הזה. מה לעשות?';
   const wantForm = acts.has('form') || acts.has('web'); // מילוי טופס (שלב 4) – קודם למסמך: תוכנית [form, fsend, done] בלבד
   const wantDoc = acts.has('doc') && !acts.has('askCust') && !wantForm;
+  const pays = a.facts && Array.isArray(a.facts.pays) ? a.facts.pays : [];
+  const pr = S.payRows(pays, txt);
+  const multi = wantDoc && facts.paid === true && (pr.rows.length > 1 || (pays.length > 1 && pr.lost.length > 0));
+  if (wantDoc && facts.amt == null && !multi && pr.rows.length === 1) facts.amt = pr.rows[0].amt;
   if (!q && wantDoc && out.cands.length) q = 'מצאתי כמה לקוחות שמתאימים למייל. לאיזה מהם להפיק את המסמך?';
   if (!q && wantDoc) {
     const [off, oc] = await Promise.all([db.doc('arcfg/off').get(), db.doc('ordcfg/main').get()]);
     const st = { open: out.cust ? await openOf(db, out.cust) : [], bt: off.exists ? off.get('bt') : '', ws: !!(cd && cd.wholesale === true), amin: off.exists ? off.get('amin') : null, rate: oc.exists ? oc.get('vat') : null, force: S.docWant(own) };
-    const p = S.docPick(facts, st);
-    if (p.ask) q = p.q; else out.pick = p;
-    if (!q && pv && !hasAmt(pv.seen, facts.amt)) {
+    if (multi) {
+      const m = await rowsPlan(db, th.in, pr, facts, Object.assign(st, { credit: S.wantCredit(own) }), out.cust, th.qa);
+      if (m.q) q = m.q; else { out.pick = m.pick; out.rows = m.rows; out.dupOk = m.dupOk; facts.pays = m.rows; }
+    } else {
+      const p = S.docPick(facts, st);
+      if (p.ask) q = p.q; else out.pick = p;
+    }
+    // במייל יותר תשלומים ממה שבתוכנית – אומרים למנהל, לא מדלגים בשקט
+    if (facts.paid === true && (pr.n > Math.max(1, multi ? pr.rows.length : 1) || pr.drop > 0)) out.more = true;
+    if (!q && !multi && pv && !hasAmt(pv.seen, facts.amt)) {
       const m = pv.L.slice().reverse().find((v) => hasAmt(v.subj + '\n' + v.text, facts.amt)), sum = '₪' + facts.amt.toLocaleString('he-IL', { maximumFractionDigits: 2 });
       q = m ? 'הסכום לא כתוב במייל הזה. מצאתי ' + sum + ' במייל קודם מ-' + dayIL(m.t) + (m.subj ? ' ("' + m.subj.slice(0, 60) + '")' : '') + '. להפיק על הסכום הזה?' : 'הסכום ' + sum + ' לא כתוב במייל הזה ולא במיילים הקודמים. הוא נכון?';
       out.pick = null;
@@ -298,12 +362,13 @@ async function build(db, th, args, own, pv) {
     if (wantDoc) {
       const p = out.pick;
       if (!out.cust) steps.push({ k: 'cust', a: { card } });
-      const amt = p.amt / 100;
+      const amt = p.amt / 100; // בכמה קבלות – לא בשימוש
       const da = p.t === 'rc' ? { t: 'rc', amt, vm: 'inc' } : { t: p.t, vm: 'inc', lines: [{ n: txt1(a.line, 80).replace(/\d{8,}/g, '') || 'תשלום לפי פנייה במייל', q: 1, p: amt }] };
       if (p.t !== 'inv') da.pay = { method: p.method || 'other' };
       const bt = a.billTo && typeof a.billTo === 'object' ? S.billToOf({ name: a.billTo.name, bn: typeof a.billTo.bn === 'string' ? a.billTo.bn.replace(/\D/g, '') : '', addr: a.billTo.addr || '' }) : null;
       if (bt && !/\d{8,}/.test(bt.name) && own && BILL_RE.test(own)) da.billTo = bt; // "על שם" חד-פעמי – רק כשבעל העסק ביקש בטקסט שלו (ליקוי 2); הפרטים יכולים לבוא מהמייל
-      steps.push({ k: 'doc', a: da });
+      if (out.rows) for (const r of out.rows) steps.push({ k: 'doc', a: Object.assign({ t: 'rc', amt: r.amt, vm: 'inc', pay: { method: facts.method || 'other' } }, r.d ? { d: r.d } : {}, da.billTo ? { billTo: da.billTo } : {}) });
+      else steps.push({ k: 'doc', a: da });
       steps.push({ k: 'send', a: { to: tgt } });
     } else if (acts.has('cust') && !out.cust) steps.push({ k: 'cust', a: { card } });
     const rt = typeof a.reply === 'string' ? a.reply : '';
@@ -315,7 +380,7 @@ async function build(db, th, args, own, pv) {
   const cp = S.cleanPlan(steps, { to: wantForm ? fto : to, urls: web ? [wu] : [] });
   if (wantForm) out.to = fto;
   if (web) out.urls = [wu];
-  if (!cp.ok) { out.errs = cp.errs.map((e) => e.why).slice(0, 5); steps = [{ k: 'askMgr', a: { text: 'לא הצלחתי לבנות תוכנית תקינה למייל הזה. מה לעשות?' } }]; out.pick = null; } else steps = cp.steps;
+  if (!cp.ok) { out.errs = cp.errs.map((e) => e.why).slice(0, 5); steps = [{ k: 'askMgr', a: { text: 'לא הצלחתי לבנות תוכנית תקינה למייל הזה. מה לעשות?' } }]; out.pick = null; out.rows = null; } else steps = cp.steps;
   out.steps = steps; if (!wantForm) out.to = to;
   return out;
 }
@@ -338,7 +403,7 @@ async function plan(db, id, x, base, o) {
   if (r.saving) throw pre('saving', 'מצב חיסכון – הגעתם לתקרת העלות. אפשר לטפל במייל בעצמך.');
   // כלל לקוח (שלב 5): תיאור שורת החשבונית – הקבוע שהמנהל כתב בכלל (החלטת סבב 2), לא מה שהמודל הציע
   const own = o.by ? [o.note].concat((o.qa || []).map((v) => v && v.a)).filter((v) => typeof v === 'string').join('\n') : ''; // טקסט של בעל העסק בלבד
-  const b = await build(db, th, o.fix ? o.fix(r.args) : r.args, own, pv && pv.L.length ? { L: pv.L, seen: o.xs.map((v) => (v.subj || '') + '\n' + (v.text || '')).join('\n') + '\n' + own + '\n' + (o.qa || []).map((v) => v.q || '').join('\n') } : null); // o.fix – כלל לקוח: תיאור השורה מהכלל ושאלה ללקוח מתבנית (ruleFix)
+  const b = await build(db, th, o.fix ? o.fix(r.args) : r.args, own, pv && pv.L.length ? { L: pv.L, seen: o.xs.map((v) => (v.subj || '') + '\n' + (v.text || '')).join('\n') + '\n' + own + '\n' + (o.qa || []).map((v) => v.q || '').join('\n') } : null, o.xs.map((v) => v.text || '').join('\n') + '\n' + own); // o.fix – כלל לקוח: תיאור השורה מהכלל ושאלה ללקוח מתבנית (ruleFix)
   const ver = (o.prevVer || 0) + 1;
   // מילוי טפסים שלב 4: הטופס מוכן כבר בתכנון (תצוגה מקדימה + שאלות למנהל). לא נתמך → המזכירה שואלת את המנהל. שום דבר לא נשלח כאן
   // סבב 2 (ליקוי 2): בלי "כן" של המנהל לא פותחים ולא ממלאים. מסלול אוטומטי (כלל לקוח / תשובת לקוח ב-secMailWork, by ריק) – רק שואלים "למלא?"
@@ -353,7 +418,8 @@ async function plan(db, id, x, base, o) {
   const ask = b.steps[0].k === 'askMgr';
   const doc = { in: id, cur: o.cur || id, thr: th.thr, from: th.from, name: String(th.name).slice(0, 100), auth: th.auth, st: ask ? 'ask' : 'plan', ver, note: o.note, by: o.by, at: base.at || now, upd: now,
     qa: (o.qa || []).slice(-QA_MAX), steps: b.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), facts: b.facts, pick: b.pick || null, cust: b.cust, custN: b.custN, idBy: b.idBy, cands: b.cands, to: b.to,
-    warn: warnOf(b.steps).concat(b.pick && b.pick.only ? ['rc-only'] : [], b.unv ? ['to-unverified'] : [], b.mgrKeep ? ['cust-mgr'] : []), mgrKeep: b.mgrKeep || '', unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
+    warn: warnOf(b.steps).concat(b.pick && b.pick.only ? ['rc-only'] : [], b.unv ? ['to-unverified'] : [], b.mgrKeep ? ['cust-mgr'] : [], b.rows && !ask && r.cut ? ['rows-cut'] : [], !ask && b.more ? ['rows-more'] : [], !ask && b.rows && b.rows.some((x) => !x.d) ? ['rows-nod'] : []), mgrKeep: b.mgrKeep || '', unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
+  if (b.rows && !ask) { doc.multi = true; doc.dupOk = b.dupOk; } // כמה קבלות מאותו מייל; dupOk – קבלות קיימות באותו סכום שהמנהל כבר ראה
   if (b.urls) doc.urls = b.urls; // טופס באתר: הקישור שנבחר מהמייל (thEdit לא יכול להחליף אותו בכתובת אחרת)
   if (o.rule) doc.rule = o.rule; // נוצר מכלל לקוח (sec_crule) – לבד או לאישור
   const ref = db.doc('sec_th/' + id);
@@ -380,7 +446,7 @@ const docAmt = (a) => a.t === 'rc' ? a.amt : (a.lines || []).reduce((t, l) => t 
 function sumOf(v) {
   const L = (v.steps || []).map((x) => {
     const a = x.a || {};
-    if (x.k === 'doc') return DOCL[a.t] + ' על ₪' + Math.round(docAmt(a) * 100) / 100 + (a.billTo ? ' על שם ' + a.billTo.name + (a.billTo.bn ? ' (' + a.billTo.bn + ')' : '') : '');
+    if (x.k === 'doc') return DOCL[a.t] + ' על ₪' + Math.round(docAmt(a) * 100) / 100 + (a.d ? ' (תשלום מיום ' + heDay(a.d) + ')' : '') + (a.billTo ? ' על שם ' + a.billTo.name + (a.billTo.bn ? ' (' + a.billTo.bn + ')' : '') : '');
     if (x.k === 'send') return 'שליחה אל ' + a.to;
     if (x.k === 'askMgr' || x.k === 'reply' || x.k === 'askCust') return STL[x.k] + ': ' + String(a.text || '').slice(0, 150);
     return STL[x.k] || x.k;
@@ -391,9 +457,10 @@ function chgOf(v, d) {
   const out = [];
   if ((v.cust || '') !== (d.cust || '')) out.push(d.cust ? 'הלקוח: ' + (d.custN || d.cust) : 'הלקוח לא נבחר');
   const k0 = (v.steps || []).map((x) => x.k).join(','), k1 = (d.steps || []).map((x) => x.k).join(',');
-  if (k0 !== k1) out.push('הצעדים: ' + (d.steps || []).map((x) => STL[x.k] || x.k).join(', '));
+  if (k0 !== k1) out.push('הצעדים: ' + [...new Set((d.steps || []).map((x) => STL[x.k] || x.k))].join(', '));
   const a0 = ((v.steps || []).find((x) => x.k === 'doc') || {}).a, a1 = ((d.steps || []).find((x) => x.k === 'doc') || {}).a;
-  if (a1 && (!a0 || a0.t !== a1.t || docAmt(a0) !== docAmt(a1))) out.push('המסמך: ' + DOCL[a1.t] + ' על ₪' + Math.round(docAmt(a1) * 100) / 100);
+  const D0 = docArgs(v.steps), D1 = docArgs(d.steps);
+  if (D1.length > 1) { if (JSON.stringify(D0) !== JSON.stringify(D1)) out.push(D1.length + ' קבלות נפרדות, סך הכל ' + mny(Math.round(D1.reduce((t, x) => t + docAmt(x), 0) * 100) / 100)); } else if (a1 && (!a0 || a0.t !== a1.t || docAmt(a0) !== docAmt(a1))) out.push('המסמך: ' + DOCL[a1.t] + ' על ₪' + Math.round(docAmt(a1) * 100) / 100);
   if (a1 && JSON.stringify((a0 || {}).billTo || null) !== JSON.stringify(a1.billTo || null)) out.push(a1.billTo ? 'על שם: ' + a1.billTo.name + (a1.billTo.bn ? ' (' + a1.billTo.bn + ')' : '') : 'בלי "על שם"');
   if (d.mgrKeep) out.push('הלקוח נשאר ' + (d.custN || '') + ' (בחרת אותו בעריכה) – לא שיניתי ל-' + d.mgrKeep + '. אפשר לבחור לקוח אחר בעריכה');
   if (d.st === 'ask' && d.q) out.push('המזכירה שואלת: ' + (d.q.text || ''));
@@ -492,6 +559,11 @@ async function thOp(who, db, input, op, now) {
   if (d && d.a.t === 'rc' && !cust && !steps.some((s) => s.k === 'cust')) throw pre('need-cust', 'קבלה – צריך לבחור לקוח או לפתוח לקוח חדש');
   const doc = { ver: v.ver + 1, st: 'plan', steps: steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), cust, custN, idBy, to, warn: warnOf(steps).concat(d && d.a.t === 'rc' && (!cust || (v.warn || []).includes('rc-only')) ? ['rc-only'] : []), miss: missOf(steps, { cust }), q: null, upd: now, edBy: who.uid };
   if (d && v.pick && v.pick.t !== d.a.t) doc.pick = null; // המנהל שינה את סוג המסמך – ההקצאה של docPick כבר לא חלה
+  if (v.multi && d && d.a.t === 'rc') { // השיוך מחושב מחדש לפי מה שנשמר: חשבונית פתוחה בדיוק בסכום, אחרת זכות – לעולם לא "מהמוקדמת" (הייתה סוגרת חשבונית של שורה אחרת)
+    const L = docArgs(steps), rq = rowReqs(id, L), p = S.docPickRows(L, { lang: 'he' }, { open: cust ? await openOf(db, cust) : [], force: 'rc', credit: true });
+    doc.pick = { t: 'rc', only: p.only, rows: p.rows.map((r, i) => ({ req: rq[i], alloc: r.alloc })) };
+    doc.warn = warnOf(steps).concat(p.only ? ['rc-only'] : [], (v.warn || []).filter((x) => x === 'rows-more' || x === 'rows-cut'), L.some((a) => !a.d) ? ['rows-nod'] : []);
+  }
   const ref = db.doc('sec_th/' + id);
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
@@ -513,6 +585,7 @@ async function goOp(who, db, id, v0, input, now, o) {
   const sid = input.sid;
   const ref = db.doc('sec_th/' + id);
   if (!au && v0.ver === ver && (v0.steps || []).some((s) => (s.k === 'form' || s.k === 'web') && s.st !== 'ok' && s.st !== 'skip')) await FM().goCheck(db, id, input.fver); // טופס עם שאלות / גרסה שלא נצפתה – לא מתחילים
+  if (v0.multi === true && v0.ver === ver && ['plan', 'fail'].includes(v0.st) && !started(v0)) await rowsCheck(db, id, v0);
   const v = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw pre('no-th', 'אין תוכנית טיפול למייל הזה');
@@ -528,6 +601,7 @@ async function goOp(who, db, id, v0, input, now, o) {
     if (au && (t.rule !== o.rule || t.by || t.edBy)) throw pre('not-rule', 'התוכנית לא נוצרה מהכלל'); // לבד – רק תוכנית שהכלל עצמו בנה, בלי עריכה של מנהל
     if (au && (t.steps || []).some((s) => (s.k === 'askCust' && !tplOk(s.a)) || s.k === 'reply')) throw pre('not-rule', 'לבד – רק שאלה מהתבנית הקבועה'); // ליקוי 1: בלי טקסט חופשי של המודל
     if (au && (t.steps || []).some((s) => s.k === 'form' || s.k === 'fsend' || s.k === 'web')) throw pre('not-rule', 'טופס – רק בלחיצת מנהל'); // מילוי טפסים: גם עם כלל קבוע
+    if (au && t.multi === true) throw pre('not-rule', 'כמה קבלות מאותו מייל – רק בלחיצת מנהל');
     tx.update(ref, Object.assign({ st: 'run', sid, runAt: now, runBy: who.uid, upd: now }, au ? { auto: true } : {}));
     tx.set(db.doc('sec_in/' + id), { th: 'run' }, { merge: true });
     return t;
@@ -537,6 +611,7 @@ async function goOp(who, db, id, v0, input, now, o) {
   const w = { uid: who.uid, role: 'manager', bizId: who.bizId, biz: who.biz, mine: null, name: '' };
   const ctx = { id, th: v, cust: v.cust || '', custN: v.custN || '', doc: v.doc || '', rule: au ? o.rule : '', fver: input.fver }; // fver – גרסת הטופס שהמנהל ראה // sec.rule במסמך – רק כשהופק לבד לפי הכלל
   const steps = (v.steps || []).map((s) => Object.assign({}, s));
+  ctx.steps = steps;
   let failed = false;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
@@ -589,7 +664,16 @@ async function runStep(who, w, db, ctx, s, i, ver) {
     if (await stopOn(db)) throw pre('stop', '"עצור הכל" מופעל – לא מפיקים (ההפקה עלולה לשלוח לבד לפי הכרטיס)'); // תיקון בודק סבב 1, ליקוי 2
     const sec = ctx.rule ? { in: id, rule: ctx.rule } : { in: id }; // rule – המסמך הופק מתוכנית של כלל לקוח
     let r;
-    if (a.t === 'rc') {
+    if (a.t === 'rc' && ctx.th.multi === true) { // כמה קבלות מאותו מייל: מזהה ושיוך לכל שורה, תאריך התשלום כהערה, והשליחה – במייל אחד בצעד "send"
+      const reqId = rowReqs(id, docArgs(ctx.steps))[ctx.steps.slice(0, i).filter((x) => x.k === 'doc').length];
+      const inp = { reqId, cust: ctx.cust, amt: a.amt, method: a.pay.method };
+      if (a.pay.conf) inp.conf = a.pay.conf;
+      if (a.pay.last4) inp.last4 = a.pay.last4;
+      const pr = ((ctx.th.pick || {}).rows || []).find((x) => x.req === reqId);
+      inp.alloc = ((pr || {}).alloc || []).map((x) => ({ inv: x.inv, amt: x.amt / 100 })); // ריק = הכל כזכות
+      r = await AR().rcCore(w, inp, Object.assign({ sec, hold: ctx.steps.some((x) => x.k === 'send') }, a.d ? { memo: 'עבור ' + (a.pay.method === 'transfer' ? 'העברה' : 'תשלום') + ' מיום ' + heDay(a.d) } : {}, a.billTo ? { billTo: a.billTo } : {}));
+      r.t = 'rc';
+    } else if (a.t === 'rc') {
       const pk = ctx.th.pick;
       const inp = { reqId: docReq(id), cust: ctx.cust, amt: a.amt, method: a.pay.method };
       if (a.pay.conf) inp.conf = a.pay.conf;
@@ -609,6 +693,18 @@ async function runStep(who, w, db, ctx, s, i, ver) {
   if (s.k === 'send') {
     if (!ctx.doc) throw pre('no-doc', 'אין מסמך לשליחה');
     if (!(ctx.th.to || []).includes(a.to)) throw pre('bad-to', 'כתובת היעד לא מהכרטיס ולא מהשולח המאומת');
+    const mids = ctx.steps.filter((x) => x.k === 'doc' && x.st === 'ok' && x.res && x.res.id).map((x) => x.res.id);
+    if (mids.length > 1) {
+      const docs = [];
+      for (const d of mids) docs.push(await AR().docOf(db, d));
+      const hit = (d) => (Array.isArray(d.sent) ? d.sent : []).find((x) => x && x.ok === true && x.th === id);
+      const was = docs.map(hit).find(Boolean); // המייל האחד כבר יצא – רק משלימים את הרישום במסמכים שנשארו
+      if (!was && (await stopOn(db))) throw pre('stop', '"עצור הכל" מופעל – לא שולחים');
+      const r = was || (await AR().sendDocs(db, w, docs, a.to, await AR().cfgOf(db), _t.mail ? { mail: _t.mail } : undefined));
+      for (const d of docs) if (!hit(d)) await AR().docRecord(db, d.id, [Object.assign({}, r, { auto: false, by: who.uid, th: id })]);
+      if (!r.ok) throw pre(String(r.why || 'send').slice(0, 30), 'שליחת הקבלות נכשלה');
+      return was ? { skip: true, to: String(was.to || '').slice(0, 254) } : { to: a.to, sent: true, n: docs.length };
+    }
     const doc = await AR().docOf(db, ctx.doc);
     const sent = Array.isArray(doc.sent) ? doc.sent : [];
     // כבר נשלח: בצעד הזה (th), או אוטומטית אחרי ההפקה לפי הכרטיס (afterIssue, auto) – לא שולחים שוב, גם לא לכתובת אחרת (תיקון בודק סבב 1, ליקוי 3)
@@ -768,6 +864,7 @@ const RWHY = Object.freeze({
   'dup-mail': 'כבר הופק מסמך למייל הזה', 'dup-7d': 'כבר הופק ללקוח מסמך באותו סכום ב-7 הימים האחרונים', 'day-cap': 'הגעתי למכסת המסמכים לבד להיום', 'rule-day-cap': 'הגעתי למכסת הכלל להיום',
   steps: 'התוכנית כוללת פעולות שלא מבוצעות לבד', miss: 'חסרים פרטים', rto: 'המייל מבקש תשובה לכתובת אחרת', ask: 'המזכירה שואלת אותך', pmAsk: 'טרם הוגדרה הרשאה – נשלחה אליך שאלה',
   pmApr: 'לפי מסך ההרשאות – באישור', pmDeny: 'לפי מסך ההרשאות – אסור לבד', pmStop: '"עצור הכל" פעיל', pmOwner: 'בעל הכלל לא ידוע', fail: 'הביצוע נכשל',
+  rows: 'במייל רשומים כמה תשלומים',
   pf: 'הקובץ במייל כבר טופל כאסמכתא של לקוח (קבלה אוטומטית מאסמכתא)',
 });
 const whyTxt = (no) => [...new Set(no.map((k) => RWHY[k] || k))].join('; ');
@@ -964,6 +1061,7 @@ async function ruleTry(db, id, x, doc, m, now) {
     if (isAsk) no = no.filter((k) => !['pick', 'rule-t', 'draft', 'alloc', 'dup-mail', 'day-cap'].includes(k)); // שאלה ללקוח – בלי תנאי המסמך
     if (isDoc ? ks.join(',') !== 'doc,send,done' : !isAsk) no.push('steps');
     if ((doc.miss || []).length) no.push('miss');
+    if ((doc.warn || []).includes('rows-more')) no.push('rows'); // במייל כמה תשלומים – לא לבד
     // 16.12.2026: קובץ מהמייל כבר טופל כאסמכתא של לקוח (secretary-pa.js – arproof עם המקור) – לא מפיקים מסמך נוסף לבד
     if (typeof x.gid === 'string' && x.gid && !(await db.collection('arproof').where('src.in', '==', x.gid).limit(1).get()).empty) no.push('pf');
     if (isAsk) {
@@ -1008,7 +1106,7 @@ async function ruleTry(db, id, x, doc, m, now) {
   await db.collection('sec_log').doc().set(SG().glog('', 'auto', 'thRuleNo', { tgt: id, note: rule.id + ':' + no.join('+').slice(0, 200) }));
   if (!no.includes('ask')) {
     const pk = doc.pick || {};
-    const what = pk.t ? DOC_L[pk.t] + ' על ₪' + (pk.amt / 100).toLocaleString('he-IL') : 'טיפול במייל';
+    const what = pk.t ? (pk.rows ? pk.rows.length + ' קבלות' : DOC_L[pk.t]) + ' על ' + mny(Math.round(docArgs(doc.steps).reduce((t, a) => t + docAmt(a), 0) * 100) / 100) : 'טיפול במייל';
     const title = rule.mode === 'offer' ? 'הלקוח ' + custN + ' ביקש – להפיק?' : 'המזכירה לא טיפלה לבד – ממתין לאישורך';
     await WA.notifyMgrs(db, 'cruleno|' + id + '|' + doc.ver, title, 'מייל מהלקוח ' + custN + ': הוכנה תוכנית (' + what + ') לפי הכלל הקבוע.' + (rule.mode === 'offer' ? '' : ' לא בוצע לבד: ' + whyTxt(no) + '.') + ' אפשר לאשר בלחיצה.', now).catch(() => {});
   }

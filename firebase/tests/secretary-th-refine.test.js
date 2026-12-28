@@ -418,3 +418,134 @@ describe('(9) מיילים קודמים עם השולח', () => {
     assert.equal(q.r.th.st, 'ask'); assert.match(JSON.stringify(q.r.th.q), /ולא במיילים הקודמים/);
   });
 });
+
+describe('(28.12.2026) כמה תשלומים במייל אחד – קבלה לכל שורה', () => {
+  const TXT = 'נא לשלוח קבלות חסרות על העברות שקיבלתם\n10/05/2026 פעמי 35,614.50\n08/06/2026 פעמי 1,831.67\n29/09/2026 פעמי 17,000.00\n09/10/2026 פעמי 20,272.00\n01/11/2026 פעמי 12,936.38';
+  const PAYS = [[35614.5, '2026-05-10'], [1831.67, '2026-06-08'], [17000, '2026-09-29'], [20272, '2026-10-09'], [12936.38, '2026-11-01']].map(([amt, d]) => ({ amt, d }));
+  const ARGS = { acts: ['cust', 'doc', 'send', 'done'], facts: { paid: true, method: 'transfer', want: 'rc', lang: 'he', pays: PAYS }, card: { bn: 'חסדי בדיקה', vat: '514444444', phone: '0501234567' } };
+  const rcs = async () => (await coll(`b/${A}/ardoc`)).filter((d) => d.t === 'rc').sort((a, b) => a.no - b.no);
+  const start = async (note) => { const x = await mail({ text: TXT }); thQ = [ARGS]; model(); const p = await sm(M1, { op: 'thPlan', id: x.id, note: note || 'תשלחי להם קבלות לפי הנתונים שרשום' }); assert.ok(p.ok, p.msg); return { x, th: p.r.th }; };
+  const go = (x, th, s) => sm(M1, { op: 'thGo', id: x.id, ver: th.ver, sid: s || sid() });
+  const old = (o) => put(`b/${A}/ardoc/rcD900`, Object.assign({ t: 'rc', ser: 'D', no: 900, d: '2026-05-12', cust: 'c1', gross: 3561450, open: 0, draft: true, at: 1, req: 'manual-1' }, o || {}));
+
+  it('לקוח חדש: 5 קבלות נפרדות עם תאריך התשלום, מייל אחד עם 5 קבצים, לחיצה חוזרת לא מכפילה', async () => {
+    const { x, th } = await start();
+    assert.equal(th.st, 'plan', th.q);
+    assert.deepEqual(th.steps.map((s) => s.k), ['cust', 'doc', 'doc', 'doc', 'doc', 'doc', 'send', 'done']);
+    assert.ok(th.warn.includes('rc-only'));
+    const s = sid(), g = await go(x, th, s);
+    assert.ok(g.ok, g.msg); assert.equal(g.r.th.st, 'done', JSON.stringify(g.r.th.steps));
+    const R = await rcs();
+    assert.deepEqual(R.map((d) => d.gross), PAYS.map((p) => Math.round(p.amt * 100)));
+    assert.deepEqual(R.map((d) => d.note), ['10/05/2026', '08/06/2026', '29/09/2026', '09/10/2026', '01/11/2026'].map((d) => 'עבור העברה מיום ' + d));
+    assert.equal(new Set(R.map((d) => d.req)).size, 5);
+    assert.equal(sent.length, 1); assert.equal(sent[0].attachments.length, 5); assert.equal(sent[0].to, CUST);
+    assert.match(sent[0].text, /5 קבלות/); assert.match(sent[0].text, /87,654\.55/);
+    assert.ok(R.every((d) => d.sent.length === 1 && d.sent[0].ok));
+    const c = await get(`b/${A}/cust/${R[0].cust}`);
+    assert.equal(c.ar.bal, -8765455);
+    assert.ok((await go(x, th, s)).r.already);
+    assert.equal((await rcs()).length, 5); assert.equal(sent.length, 1);
+  });
+
+  it('המייל נכשל → fail; "לנסות שוב" שולח את אותן קבלות בלי להפיק שוב', async () => {
+    const { x, th } = await start();
+    failMail = 1;
+    const g = await go(x, th);
+    assert.equal(g.r.th.st, 'fail'); assert.equal((await rcs()).length, 5); assert.equal(sent.length, 0);
+    const g2 = await go(x, g.r.th);
+    assert.equal(g2.r.th.st, 'done'); assert.equal((await rcs()).length, 5); assert.equal(sent.length, 1);
+  });
+
+  it('נפילה אחרי הפקה ולפני הרישום: הצעדים חזרו ל"חדש" → אותן קבלות, בלי כפילות ובלי מייל שני', async () => {
+    await cust('c1', { name: 'חסדי', mail: CUST });
+    const { x, th } = await start();
+    assert.ok((await go(x, th)).ok);
+    const t = await get(`b/${A}/sec_th/${x.id}`);
+    await put(`b/${A}/sec_th/${x.id}`, { st: 'fail', steps: t.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })) });
+    const g = await go(x, th);
+    assert.ok(g.ok, g.msg); assert.equal(g.r.th.st, 'done');
+    assert.equal((await rcs()).length, 5); assert.equal(sent.length, 1);
+  });
+
+  it('קבלה קיימת באותו סכום: שאלה → "לדלג" מפיק 4; "להפיק הכל" מפיק 5', async () => {
+    await cust('c1', { name: 'חסדי', mail: CUST }); await old();
+    const { x, th } = await start();
+    assert.equal(th.st, 'ask'); assert.match(th.q, /כבר יש קבלה באותו סכום: ₪35,614\.5/);
+    const a = await sm(M1, { op: 'thAns', id: x.id, ver: th.ver, a: 'לא יודע' });
+    assert.equal(a.r.th.st, 'ask');
+    const b = await sm(M1, { op: 'thAns', id: x.id, ver: a.r.th.ver, a: 'לדלג' });
+    assert.equal(b.r.th.st, 'plan', b.r.th.q); assert.equal(b.r.th.steps.filter((s) => s.k === 'doc').length, 4);
+    const y = await start();
+    const c = await sm(M1, { op: 'thAns', id: y.x.id, ver: y.th.ver, a: 'להפיק הכל' });
+    assert.equal(c.r.th.steps.filter((s) => s.k === 'doc').length, 5);
+    const g = await go(y.x, c.r.th);
+    assert.equal(g.r.th.st, 'done', g.msg); assert.equal((await rcs()).length, 6);
+  });
+
+  it('קבלה שהופקה ידנית אחרי התכנון → הביצוע נעצר ושום דבר לא מופק', async () => {
+    await cust('c1', { name: 'חסדי', mail: CUST });
+    const { x, th } = await start();
+    await old();
+    const g = await go(x, th);
+    assert.equal(g.reason, 'dup-rc'); assert.equal((await rcs()).length, 1); assert.equal(sent.length, 0);
+    assert.equal((await get(`b/${A}/sec_th/${x.id}`)).st, 'plan');
+  });
+
+  it('כרטיס עם שליחה אוטומטית: עדיין מייל אחד; עריכה – הסרת קבלה ושינוי סכום', async () => {
+    await cust('c1', { name: 'חסדי', mail: CUST, snd: { ch: 'mail', docs: ['rc'], auto: true, rc: true } });
+    const { x, th } = await start();
+    const steps = th.steps.map((s) => ({ k: s.k, a: s.a })).filter((_, i) => i !== 1);
+    steps[0].a = Object.assign({}, steps[0].a, { amt: 100 });
+    const e = await sm(M1, { op: 'thEdit', id: x.id, ver: th.ver, steps });
+    assert.ok(e.ok, e.msg);
+    const g = await go(x, e.r.th);
+    assert.equal(g.r.th.st, 'done', JSON.stringify(g.r.th.steps));
+    assert.deepEqual((await rcs()).map((d) => d.gross), [10000, 1700000, 2027200, 1293638]);
+    assert.equal(sent.length, 1); assert.equal(sent[0].attachments.length, 4);
+  });
+
+  it('חשבונית פתוחה באותו סכום – הקבלה נרשמת עליה; בלי "קבלות" מהמנהל – שאלה; המודל מחזיר שורה אחת בלבד – אזהרה', async () => {
+    const q = await start('לטפל במייל לפי הבקשה');
+    assert.equal(q.th.st, 'ask'); assert.match(q.th.q, /קבלה נפרדת לכל תשלום/);
+    const x = await mail({ text: TXT });
+    thQ = [Object.assign({}, ARGS, { facts: { paid: true, amt: 35614.5, method: 'transfer', want: 'rc', lang: 'he' } })];
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תפיקי קבלה' });
+    assert.ok(p.r.th.warn.includes('rows-more'), JSON.stringify(p.r.th.warn));
+  });
+
+  it('שיוך לחשבונית פתוחה: שורה תואמת סוגרת את החשבונית, והשאר כזכות', async () => {
+    await cust('c1', { name: 'חסדי', mail: CUST });
+    const w = { uid: M1, role: 'manager', bizId: A, biz: {}, mine: null, name: '' };
+    const T = require('../functions/lib/tenant');
+    const iv = await T.runInBiz({ biz: { bizId: A, dataRoot: 'b' }, bizId: A, prefix: 'b/' + A + '/' }, () => require('../functions/ar.js')._core.docDirect(w, { reqId: 'inv-test-0001', cust: 'c1', t: 'inv', vm: 'inc', lines: [{ n: 'שירות', q: 1, p: 17000 }] }));
+    const { x, th } = await start();
+    assert.equal(th.st, 'plan', th.q);
+    const g = await go(x, th);
+    assert.equal(g.r.th.st, 'done', JSON.stringify(g.r.th.steps));
+    assert.equal((await get(`b/${A}/ardoc/${iv.id}`)).open, 0);
+    const al = await coll(`b/${A}/aralloc`);
+    assert.equal(al.length, 1); assert.equal(al[0].amt, 1700000);
+  });
+
+  it('ממצאי הבודק: עריכת תאריך לא סוגרת חשבונית אחרת; המודל מחזיר 2 מתוך 5 – אזהרה', async () => {
+    await cust('c1', { name: 'חסדי', mail: CUST });
+    const w = { uid: M1, role: 'manager', bizId: A, biz: {}, mine: null, name: '' };
+    const T = require('../functions/lib/tenant');
+    const mk = (r, p) => T.runInBiz({ bizId: A, prefix: 'b/' + A + '/', biz: { bizId: A, dataRoot: 'b' } }, () => require('../functions/ar.js')._core.docDirect(w, { reqId: r, cust: 'c1', t: 'inv', vm: 'inc', lines: [{ n: 'שירות', q: 1, p }] }));
+    const o = await mk('inv-test-0001', 500), b = await mk('inv-test-0002', 17000);
+    const { x, th } = await start('תפיקי קבלות, מה שלא תואם כזכות');
+    assert.equal(th.st, 'plan', th.q);
+    const steps = th.steps.map((s) => ({ k: s.k, a: s.a }));
+    steps[0].a = Object.assign({}, steps[0].a, { d: '2026-05-11' });
+    const e = await sm(M1, { op: 'thEdit', id: x.id, ver: th.ver, steps });
+    const g = await go(x, e.r.th);
+    assert.equal(g.r.th.st, 'done', JSON.stringify(g.r.th.steps));
+    assert.equal((await get(`b/${A}/ardoc/${o.id}`)).open, 50000, 'חשבונית שלא תואמת נשארת פתוחה');
+    assert.equal((await get(`b/${A}/ardoc/${b.id}`)).open, 0);
+    const y = await mail({ text: TXT, from: 'אחר <other@cust.example>' });
+    thQ = [Object.assign({}, ARGS, { facts: Object.assign({}, ARGS.facts, { pays: PAYS.slice(0, 2) }) })];
+    const p = await sm(M1, { op: 'thPlan', id: y.id, note: 'תפיקי קבלות' });
+    assert.equal(p.r.th.steps.filter((s) => s.k === 'doc').length, 2); assert.ok(p.r.th.warn.includes('rows-more'));
+  });
+});
