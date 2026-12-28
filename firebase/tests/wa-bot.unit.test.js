@@ -232,3 +232,11 @@ test('אפיון חוזר שאין בו מה לשאול – מסתיים בלי 
 test('ניסוח: שלילה, הבטחות ומועדים', () => { for (const t of ['יש הנחה', 'נחזיר לכם את הכסף', 'בטוח תתקבלו לעבודה', 'נשלח לכם היום']) assert.equal(B.textOk(t, 'אין הנחה. שולחים בדואר.'), false, t); assert.equal(B.textOk('אין הנחה כרגע', 'אין הנחה. שולחים'), true); });
 test('הסרת פרטים: חתימה, משפחה ושמות נפוצים', () => { for (const t of ['זה יעקב ישראלי', 'תודה, בברכה, משה כהן', 'משפחת פרידמן', 'אני רחל אברהם', 'אפשר משלוח לחזון איש 12?']) assert.doesNotMatch(B.strip(t, []), /יעקב|ישראלי|משה|כהן|פרידמן|רחל|אברהם|חזון/, t + ' ← ' + B.strip(t, [])); for (const t of ['יש משלוח לירושלים?', 'מתי מקבלים תשובה?', 'כמה עולה סדנה?']) assert.equal(B.strip(t, []), t); });
 test('יותר מ-60 קבוצות – השאלות העודפות נשארות', () => { const it = Array.from({ length: 70 }, (_, i) => ({ q: 'שאלה מספר ' + i, a: '' })); let k = 0; const m = B.mergeGroups({ L: it.map((x, i) => ({ q: x.q, ids: [i], cat: -1 })) }, [], [], it, [], 1, () => 'g' + k++); assert.equal(m.G.length, 60); assert.equal(m.full.size, 10); });
+
+test('"החזרה לעוזרת" ממסך השיחות משחררת גם את הבוט, והמסך מראה שהוא שותק', () => world(async (E) => {
+  await E.say('3 צלחות', { nm: 'orderTurn', intent: 'order', ops: [{ op: 'add', txt: 'צלחת גדולה לבנה', qty: 3 }] }); const C = F('secretary-wa-bot')._core, O = F('secretary-wa-ord')._core;
+  await O.human(E.db, C1, ME, E.now); assert.equal(await C.paused(E.db, C1, Date.now()), true);
+  const W = F('orders')._core, w0 = W.who; W.who = async () => ({ uid: ME, role: 'manager', biz: E.biz, m: {}, isMgr: true });
+  try { await O.secWaOrd({ data: { op: 'back', wa: C1, how: 'keep' } }, { now: E.now + 5, token: 't', send: async () => ({ wamid: 'z' }) }); } finally { W.who = w0; }
+  assert.equal(await C.paused(E.db, C1, Date.now()), false); assert.equal((await E.doc('sec_wo/' + C1)).man, false);
+}, { wo: WOC, seed: async (put) => { await put('prod/p1', { name: 'צלחת גדולה לבנה', price: 15, on: true }); } }));

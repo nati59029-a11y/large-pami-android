@@ -222,6 +222,9 @@ async function saveCard(db, env, card, x, now) {
   return ref.id;
 }
 // עובד כתב ללקוח (מהאפליקציה או מהטלפון): הבוט שותק 12 שעות, והתשובה נשמרת לשאלה הפתוחה – כהצעה לאפיון הבא בלבד
+// מסך השיחות: האם הבוט שותק עכשיו בשיחה הזו; "החזרה לעוזרת" משחררת גם אותו
+async function paused(db, wa, now) { const [s, c] = await db.getAll(bs(db, wa), cfgRef(db)); return s.exists && B.inBot(B.cfgOf(c.data()), wa) && manOn(s.data(), now); }
+const release = (db, wa) => db.runTransaction(async (tx) => { const r = bs(db, wa), s = await tx.get(r); if (s.exists && (s.get('man') || s.get('wait'))) tx.update(r, { man: false, wait: false, manBy: '', manAt: 0, ak: false }); });
 async function staffSpoke(db, wa, text) {
   const cs = await cfgRef(db).get();
   if (!cs.exists || cs.get('on') !== true) return;
@@ -484,4 +487,4 @@ const wrap = (fn) => T.scoped(async (request) => {
   }
 });
 exports.secWaBot = onCall({ secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 180, memory: '512MiB' }, wrap((r) => secWaBot(r)));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { gate, first, turn, staffSpoke, forOrders, daily, secWaBot, history, scan } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { gate, first, turn, staffSpoke, paused, release, forOrders, daily, secWaBot, history, scan } });

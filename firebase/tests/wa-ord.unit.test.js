@@ -275,10 +275,10 @@ test('מעבר לנציג: אישור אחד עם "המשך עם העוזרת", 
 test('מעבר לנציג: עובד ענה או לקח את השיחה – המזכירה שקטה, גם בלחיצה על כפתור ישן ובמקביל', () => world({}, async (E) => {
   const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'המשך עם העוזרת' };
   for (const by of [() => C.human(E.db, WA1, 'u9'), () => C.answered(E.db, WA1, 'שלום, כאן דוד'), () => staff(E, (call) => call({ op: 'take', wa: WA1 }))]) {
-    await staff(E, (call) => call({ op: 'back', wa: WA1 })).catch(() => {}); await E.say('נציג'); await by(); const n = E.sent.length;
+    await staff(E, (call) => call({ op: 'back', wa: WA1, how: 'keep' })).catch(() => {}); await E.say('נציג'); assert.equal((await E.card()).need, 'agent'); await by(); const n = E.sent.length;
     await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n); assert.equal((await E.card()).man, true);
   }
-  await staff(E, (call) => call({ op: 'back', wa: WA1 })); await E.say('צלחת', P1(1)); await E.say('נציג'); // עובד עונה בין הלחיצה לשמירה
+  await staff(E, (call) => call({ op: 'back', wa: WA1, how: 'keep' })); await E.say('צלחת', P1(1)); await E.say('נציג'); // עובד עונה בין הלחיצה לשמירה
   const n = E.sent.length, g = E.db.runTransaction.bind(E.db); let k = 0;
   E.db.runTransaction = async (f) => { if (++k === 2) await g(async (tx) => { const ref = E.db.doc('sec_wo/' + WA1); await tx.get(ref); tx.update(ref, { man: true, manBy: 'u9', need: '' }); }); return g(f); };
   try { await E.say(bot); } finally { E.db.runTransaction = g; }
@@ -286,7 +286,7 @@ test('מעבר לנציג: עובד ענה או לקח את השיחה – המ�
 }));
 test('מעבר לנציג: עובד עונה בזמן שהודעת המעבר נשלחת, או מהטלפון – המזכירה שקטה', () => world({}, async (E) => {
   const C = F('secretary-wa-ord')._core, bot = { btn: 'wo:none:0:bot', t: 'x' }; await E.say('צלחת', P1(2));
-  const quiet = async (k) => { const n = E.sent.length; await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n, k); const c = await E.card(); assert.equal(c.man, true, k); assert.notEqual(c.need, 'agent', k); await staff(E, (call) => call({ op: 'back', wa: WA1 })); };
+  const quiet = async (k) => { const n = E.sent.length; await E.say('תודה'); await E.say(bot); assert.equal(E.sent.length, n, k); const c = await E.card(); assert.equal(c.man, true, k); assert.notEqual(c.need, 'agent', k); await staff(E, (call) => call({ op: 'back', wa: WA1, how: 'keep' })); assert.equal((await E.card()).man, false, k); };
   await E.say('נציג', null, { send: async (t, p, to, pl) => { E.sent.push(pl); await C.human(E.db, WA1, 'u9'); return { wamid: 'z' }; } }); assert.equal((await E.card()).manBy, 'u9'); await quiet('בשליחה');
   const g = E.db.runTransaction.bind(E.db); let k = 0; E.db.runTransaction = async (f) => { const r = await g(f); if (++k === 1) await C.human(E.db, WA1, 'u9'); return r; };
   try { await E.say('נציג'); } finally { E.db.runTransaction = g; } await quiet('לפני השמירה');
@@ -741,3 +741,90 @@ test('עובד מוחק שורה ולוחץ "שליחת סיכום" – התשו
     E.now += 5000; await E.say('2א', null, NOAI); assert.ok((await C1(E)).items[1].pid, mode);
   }, LIST);
 });
+
+// ---------- 28.12.2026: העוזרת קוראת את ההתכתבות עם הנציג ----------
+const chat = async (E, d, x, o) => { E.now += 2000; const id = (o && o.id) || 'w' + (++E.n) + 'conv'; await E.db.doc('wam/' + id).set(Object.assign({ wa: WA1, wamid: 'x' + id, d, t: Math.floor(E.now / 1000) * 1000, u: E.now, ty: 'text', x, src: d === 'o' ? 'app' : 'live' }, o || {})); await E.db.doc('sec_wo/' + WA1).set({ lastIn: E.now }, { merge: true }); return id; };
+const back = async (E, a, how) => { let v, seen = null; const O = F('orders')._core, w0 = O.who; O.who = async () => ({ uid: 'u1', role: 'manager', mine: null, name: 'עובד', bizId: T.scope().bizId, biz: T.scope().biz, branches: [], activeBr: [] });
+  try { v = await F('secretary-wa-ord')._core.secWaOrd({ data: { op: 'back', wa: WA1, how } }, { now: E.now, token: 't', send: async (tk, p, to, pl) => { E.sent.push(pl); return { wamid: 'w' + E.sent.length }; }, ai: async (b) => { seen = b.turns[0].text; const r = typeof a === 'function' ? await a() : a; if (!r) throw new Error('AI לא היה אמור לרוץ'); return { calls: [{ name: 'catchUp', args: r }], usage: {} }; } }); } finally { O.who = w0; } return { v, seen }; };
+const CU = (o) => Object.assign({ ops: [], price: false, cancel: false, closed: false }, o), human = (E) => F('secretary-wa-ord')._core.human(E.db, WA1, 'u9', Math.floor(E.now / 1000) * 1000);
+const PD = Object.assign(add(['צלחת גדולה לבנה', 2]), { name: 'דוד' });
+test('חזרה מהנציג: ההתכתבות נכנסת להזמנה, הלקוח מקבל סיכום חדש, ואין אישור אוטומטי', () => world({}, async (E) => {
+  await E.say('צלחות', PD); const old = E.sent[E.sent.length - 1].wi.btn[0].id; const h = await chat(E, 'i', 'טופל כבר'); await E.db.doc('sec_wo/' + WA1).update({ seen: [h] });
+  await chat(E, 'o', 'אפשר לעזור?'); await human(E); await chat(E, 'i', 'תוסיף 3 כוסות 12 אונקיות ותעשה 5 צלחות. מאשר!'); await chat(E, 'o', 'רשמתי', { src: 'phone' }); await human(E); await chat(E, 'i', 'מתי זה מוכן?');
+  const n = E.sent.length, { v, seen } = await back(E, CU({ ops: [{ op: 'set', line: 1, qty: 5 }, { op: 'add', txt: 'כוס קרטון 12 אונקיות', qty: 3 }], note: 'ליום חמישי', open: 'מתי זה מוכן?' }));
+  const [a, b] = seen.split('<<ההתכתבות החדשה'); assert.match(a, /צלחת גדולה לבנה \| כמות: 2/); assert.match(a, /טופל כבר/); assert.doesNotMatch(b, /טופל כבר/); assert.match(b, /העסק: אפשר לעזור/); assert.match(b, /הלקוח: תוסיף 3 כוסות/); assert.match(b, /העסק: רשמתי/);
+  assert.deepEqual(v.back, { ch: true, open: 'מתי זה מוכן?', miss: 0, sent: true }); assert.equal(E.sent.length, n + 1); assert.match(E.sent[n].text, /לפי ההתכתבות עם הנציג/); assert.match(E.sent[n].text, /117\.00/);
+  let c = await E.card(); assert.equal(c.man, false); assert.equal(c.mf, undefined); assert.equal(c.cart.note, 'ליום חמישי'); assert.equal((await E.ords()).length, 0);
+  let r = await E.say({ btn: old, t: 'מאשר' }); assert.match(r.m.text, /השתנתה/); assert.equal((await E.ords()).length, 0);
+  await E.tap('אישור ההזמנה'); const L = await E.ords(); assert.equal(L.length, 1); assert.equal(L[0].gross, 117);
+}));
+test('חזרה מהנציג: בלי הזמנה פתוחה – נפתחת לפי ההתכתבות; ושתי חזרות לא מוסיפות פעמיים', () => world({}, async (E) => {
+  await E.say('נציג'); await chat(E, 'o', 'שלום'); await human(E); await chat(E, 'i', 'שתי צלחות גדולות');
+  await back(E, CU({ ops: [{ op: 'add', txt: 'צלחת גדולה לבנה', qty: 2 }, { op: 'set', line: 4, qty: 9 }] })); let c = await E.card(); assert.deepEqual(c.cart.items.map((l) => [l.pid, l.qty]), [['p1', 2]]); assert.equal(c.man, false);
+  const n = E.sent.length; let q = await back(E, null); assert.equal(q.seen, null); assert.equal(E.sent.length, n); assert.equal((await E.card()).cart.items[0].qty, 2);
+  await chat(E, 'o', 'עוד משהו?'); await human(E); await chat(E, 'i', 'לא תודה'); q = await back(E, CU()); assert.doesNotMatch(q.seen.split('<<ההתכתבות החדשה')[1], /שתי צלחות/); assert.equal(E.sent.length, n); assert.equal((await E.card()).cart.items[0].qty, 2);
+}));
+test('חזרה מהנציג: מחיר מיוחד, ביטול, הזמנה סגורה או תקלה – העובד מחליט ושום דבר לא משתנה', () => world({}, async (E) => {
+  await E.say('צלחות', PD); await chat(E, 'o', 'בשבילך 10 שקל לצלחת'); await human(E); await chat(E, 'i', 'מעולה'); const n = E.sent.length;
+  for (const [k, a] of [['price', CU({ price: true, ops: [{ op: 'set', line: 1, qty: 7 }] })], ['cancel', CU({ cancel: true, ops: [{ op: 'clear' }] })], ['closed', CU({ closed: true })], ['fail', async () => { throw new Error('x'); }]]) {
+    const { v } = await back(E, a); assert.equal(v.back.hold, k); assert.ok(v.back.msg); const c = await E.card(); assert.equal(c.man, true, k); assert.equal(c.cart.items[0].qty, 2, k); assert.equal(E.sent.length, n, k); assert.equal(c.lk, undefined);
+  }
+  await back(E, CU({ price: true, ops: [{ op: 'set', line: 1, qty: 7 }] }), 'price'); let c = await E.card(); assert.equal(c.cart.items[0].qty, 7); assert.equal(c.man, false); assert.match(E.sent[E.sent.length - 1].text, /105\.00/);
+  await human(E); await back(E, null, 'keep'); c = await E.card(); assert.equal(c.man, false); assert.equal(c.cart.items.length, 1); await human(E); await back(E, null, 'drop'); c = await E.card(); assert.equal(c.man, false); assert.equal(c.cart, null); assert.equal((await E.ords()).length, 0);
+}));
+test('חזרה מהנציג: הודעה שהגיעה בזמן הקריאה נכללת, עיבוד מאוחר שלה לא מוסיף שוב; תמונה מדווחת; הקלטה לפי התמלול', () => world({}, async (E) => {
+  await E.say('צלחות', PD); await chat(E, 'o', 'כן?'); await human(E); const v1 = await chat(E, 'i', '', { ty: 'audio' }); await E.db.doc('sec_in/' + v1).set({ tr: 'תוסיף מפית כחולה' }); await chat(E, 'i', '', { ty: 'image' });
+  let k = 0; const { v, seen } = await back(E, async () => { if (!k++) await chat(E, 'i', 'ועוד כוס', { id: 'mLATEabcdefg' }); return CU({ ops: [{ op: 'add', txt: 'מפית כחולה', qty: 1 }].concat(k > 1 ? [{ op: 'add', txt: 'כוס קרטון 12 אונקיות', qty: 1 }] : []) }); });
+  assert.equal(k, 2); assert.match(seen, /תוסיף מפית כחולה/); assert.match(seen, /ועוד כוס/); assert.equal(v.back.miss, 1); let c = await E.card(); assert.equal(c.cart.items.length, 3); assert.ok(c.seen.includes('mLATEabcdefg'));
+  const x = { from: WA1, pnid: '12345678', t: E.now, type: 'text', text: 'ועוד כוס', st: 'new' }; await E.db.doc('sec_in/mLATEabcdefg').set(x);
+  const r = await F('secretary-wa-ord')._core.turn(E.db, 'mLATEabcdefg', x, { now: E.now, token: 't', waitMs: 0, send: async () => { throw new Error('לא אמור להישלח'); }, ai: async () => { throw new Error('AI'); } }, x.text, '', 'he', []); assert.equal(r, null); c = await E.card(); assert.equal(c.cart.items.length, 3);
+}));
+test('"המשך עם העוזרת" של הלקוח: מה שכתב בזמן ההמתנה נכנס להזמנה, פעם אחת', () => world({}, async (E) => {
+  await E.say('צלחות', PD); await E.say('נציג'); const r = await E.say('תוסיפו גם מפית כחולה'); await chat(E, 'i', 'תוסיפו גם מפית כחולה', { id: r.id }); await chat(E, 'i', 'עוד לא עובדה');
+  let t = ''; await E.say('המשך עם העוזרת', null, { ai: async (b) => { t = b.turns[0].text.split('<<ההתכתבות החדשה')[1]; return { calls: [{ name: 'catchUp', args: CU({ ops: [{ op: 'add', txt: 'מפית כחולה', qty: 1 }] }) }], usage: {} }; } });
+  assert.match(t, /מפית כחולה/); assert.doesNotMatch(t, /עוד לא עובדה/); const c = await E.card(); assert.equal(c.man, false); assert.equal(c.cart.items.length, 2); assert.match(E.sent[E.sent.length - 1].text, /מה שכתבתם בינתיים/);
+}));
+const part2 = (t) => String(t || '').split('<<ההתכתבות החדשה')[1] || '';
+const late = async (E, id, text, t, o) => { const x = { from: WA1, pnid: '12345678', t, type: 'text', text, st: 'new' }; await E.db.doc('sec_in/' + id).set(x); return F('secretary-wa-ord')._core.turn(E.db, id, x, Object.assign({ now: E.now, token: 't', waitMs: 0, wo: { ord: true }, send: async () => ({ wamid: 'z' }), ai: async () => { throw new Error('AI'); } }, o || {}), text, '', 'he', []); };
+const NAP = [{ op: 'add', txt: 'מפית כחולה', qty: 1 }];
+test('חזרה מהנציג: הודעה שנכתבה רגע לפני שהנציג ענה לא הולכת לאיבוד, גם בכרטיס ישן', () => world({}, async (E) => {
+  await E.say('צלחות', PD); let id = await chat(E, 'i', 'תוסיפו גם מפית', { id: 'mEARLYabcdef' }), t = Math.floor(E.now / 1000) * 1000;
+  const p = late(E, id, 'תוסיפו גם מפית', t, { waitMs: 60 }); await new Promise((ok) => setTimeout(ok, 15)); await chat(E, 'o', 'כאן'); await human(E); assert.equal(await p, null);
+  let q = await back(E, CU({ ops: NAP })); assert.match(part2(q.seen), /תוסיפו גם מפית/); assert.equal((await E.card()).cart.items.length, 2);
+  q = await back(E, null); assert.equal(q.seen, null); // כבר נקראה
+  await human(E); await E.db.doc('sec_wo/' + WA1).update({ mf: FieldValue.delete() }); id = await chat(E, 'i', 'ועוד כוס', { id: 'mOLDcardabc' }); t = E.now; E.now += 1500; await late(E, id, 'ועוד כוס', t);
+  q = await back(E, CU()); assert.match(part2(q.seen), /ועוד כוס/); assert.doesNotMatch(part2(q.seen), /מפית/);
+}));
+test('חזרה מהנציג: נעצרה אחרי עדכון, או נציג שכתב בזמן "המשך" של הלקוח – לא נקרא פעמיים, והלקוח מקבל סיכום', () => world({}, async (E) => {
+  await E.say('צלחות', PD); await chat(E, 'o', 'כן?'); await human(E); await chat(E, 'i', 'תוסיפו מפית כחולה'); const G = F('secretary-google')._core, q0 = G.ordQuote; let q;
+  G.ordQuote = async () => { throw new Error('tmp'); }; try { q = await back(E, CU({ ops: NAP })); } finally { G.ordQuote = q0; } assert.ok(q.v.back.stop); const n = E.sent.length; assert.equal((await E.card()).man, true);
+  q = await back(E, null); assert.equal(q.v.back.sent, true); assert.equal(E.sent.length, n + 1); assert.match(E.sent[n].text, /מפית כחולה/); assert.equal((await E.card()).cart.items[1].qty, 1);
+  await E.say('נציג'); const r = await E.say('ועוד כוס'); await chat(E, 'i', 'ועוד כוס', { id: r.id });
+  await E.say('המשך עם העוזרת', null, { ai: async () => { await human(E); await chat(E, 'o', 'אני כאן'); return { calls: [{ name: 'catchUp', args: CU({ ops: [{ op: 'add', txt: 'כוס קרטון 12 אונקיות', qty: 1 }] }) }], usage: {} }; } });
+  let c = await E.card(); assert.equal(c.man, true); assert.equal(c.cart.items.length, 3); q = await back(E, CU()); assert.doesNotMatch(part2(q.seen), /ועוד כוס/); assert.match(part2(q.seen), /אני כאן/);
+}));
+test('"המשך עם העוזרת" ותקלה בקריאה, או תמונה – אומרים ללקוח שלא נקרא', () => world({}, async (E) => {
+  await E.say('צלחות', PD); await E.say('נציג'); await E.say('תוסיפו מפית'); let r = await E.say('המשך עם העוזרת', null, { ai: async () => { throw new Error('x'); } }); assert.match(r.m.text, /לא הצלחתי לקרוא/); assert.equal((await E.card()).man, false);
+  await E.say('נציג'); const i = await E.say({ img: 1 }); void i; r = await E.say('המשך עם העוזרת'); assert.match(r.m.text, /תמונה|לא הצלחתי/);
+}));
+test('חזרה מהנציג: הודעה בין הקריאה לשמירה – לקוח: קוראים שוב; נציג: השיחה נשארת אצלו', () => world({}, async (E) => {
+  const G = F('secretary-google')._core, q0 = G.ordQuote; await E.say('צלחות', PD);
+  for (const who of ['i', 'o']) { await chat(E, 'o', 'כן?'); await human(E); await chat(E, 'i', 'תעשו 5 ' + who); let once = 0, k = 0, q; const n = E.sent.length;
+    G.ordQuote = async (...x) => { if (!once++) { await chat(E, who, 'הודעה בחלון ' + who); if (who === 'o') await human(E); } return q0(...x); };
+    try { q = await back(E, async () => { k++; return CU({ ops: [{ op: 'set', line: 1, qty: who === 'i' ? 5 : 8 }] }); }); } finally { G.ordQuote = q0; } const c = await E.card();
+    if (who === 'i') { assert.equal(k, 2); assert.match(part2(q.seen), /הודעה בחלון i/); assert.equal(c.man, false); assert.equal(c.cart.items[0].qty, 5); assert.equal(E.sent.length, n + 1); } else { assert.equal(q.v.back.hold, 'busy'); assert.equal(c.man, true); assert.equal(c.cart.items[0].qty, 5); assert.equal(E.sent.length, n); } }
+}));
+test('חזרה מהנציג: רשימה ארוכה נקראת כולה; ארוכה מדי או יותר מ-40 שורות – עוצרים; "מאשר" לנציג – סיכום לאישור', () => world({}, async (E) => {
+  await E.say('צלחות', PD); await chat(E, 'o', 'מה צריך?'); await human(E); await chat(E, 'i', Array.from({ length: 35 }, (_, i) => (i + 1) + ' חבילות מוצר מספר ' + (100 + i) + ' לבן').join('\n')); for (let i = 0; i < 80; i++) await chat(E, i % 2 ? 'i' : 'o', 'הודעה ' + i);
+  let q = await back(E, CU({ ops: Array.from({ length: 40 }, (_, i) => ({ op: 'add', txt: 'מוצר ' + i, qty: 1 })) })); assert.equal((q.seen.match(/מוצר מספר/g) || []).length, 35); assert.match(q.seen, /הודעה 0/); assert.equal(q.v.back.hold, 'big'); assert.equal((await E.card()).cart.items.length, 1);
+  for (let i = 0; i < 5; i++) await chat(E, 'i', 'מילה '.repeat(800)); q = await back(E, null); assert.equal(q.v.back.hold, 'long'); assert.equal((await E.card()).man, true); await back(E, null, 'keep'); assert.equal((await E.card()).man, false);
+  await chat(E, 'o', 'הכול נכון?'); await human(E); await chat(E, 'i', 'מאשר'); const n = E.sent.length; q = await back(E, CU({ ok: true })); assert.doesNotMatch(part2(q.seen), /מילה/); assert.equal(E.sent.length, n + 1); assert.match(E.sent[n].text, /לאשר את הסיכום/); assert.equal((await E.ords()).length, 0); await E.tap('אישור ההזמנה'); assert.equal((await E.ords()).length, 1);
+}));
+test('חזרה מהנציג: הודעה שעובדה באיחור גדול (שבת), ובקשת נציג חוזרת באותו סבב – לא הולכות לאיבוד', () => world({}, async (E) => {
+  await E.say('צלחות', PD); let id = await chat(E, 'i', 'תוסיפו גם מפית', { id: 'mSHABATabcd' }), t = E.now; E.now += 20 * 36e5; await chat(E, 'o', 'שבוע טוב'); await human(E); assert.equal(await late(E, id, 'תוסיפו גם מפית', t), null);
+  let q = await back(E, CU({ ops: NAP })); assert.match(part2(q.seen), /תוסיפו גם מפית/); assert.equal((await E.card()).cart.items.length, 2); q = await back(E, null); assert.equal(q.seen, null);
+  await E.say('נציג'); await chat(E, 'i', 'נציג', { id: 'zzagent' }); let r = await E.say('המשך עם העוזרת'); assert.doesNotMatch(r.m.text, /לא הצלחתי/); // לא נכתב כלום בינתיים – בלי קריאה מיותרת
+  await E.say('נציג'); id = 'mAGAINabcdef'; await chat(E, 'i', 'תוסיפו כוס ותעבירו אותי לנציג', { id }); await E.db.doc('sec_wo/' + WA1).update({ q: [{ id: 'mBOTxabcdefg', t: E.now - 500, text: 'המשך עם העוזרת' }] });
+  await late(E, id, 'תוסיפו כוס ותעבירו אותי לנציג', E.now, { ai: async () => ({ calls: [{ name: 'orderTurn', args: { intent: 'agent' } }], usage: {} }) }); assert.equal((await E.card()).man, true);
+  q = await back(E, CU()); assert.match(part2(q.seen), /תוסיפו כוס/); assert.doesNotMatch(part2(q.seen), /מפית/);
+}));

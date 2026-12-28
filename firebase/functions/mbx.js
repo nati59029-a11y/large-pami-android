@@ -304,6 +304,14 @@ function canSee(c, x) {
   if (c.vis === 'hide') return c.vby ? c.vby === x.uid || x.sa : x.mgr;
   return c.vis === 'show' || x.cfg.waDef === 'show' || x.mgr;
 }
+// 28.12.2026: מצב העוזרת בשיחה (הזמנות מווצאפ) – כדי להחזיר לה את השיחה או לקחת אותה ישר מהמסך הזה. null = לא מנהלת את הלקוח הזה
+async function botOut(db, x, n) {
+  if (obj(x.who.biz.features).orders !== true) return null;
+  const WO = require('./lib/wa-ord'), [s, g] = await db.getAll(db.doc('sec_wo/' + n), db.doc('sec_cfg/wo'));
+  if (!s.exists || !g.exists) return null;
+  const d = s.data(), man = d.man === true || await require('./secretary-wa-bot')._core.paused(db, n, Date.now()).catch(() => false); if (!man && !WO.forWho(WO.cfgOf(g.data()), n)) return null;
+  return { man, need: d.need ? WO.WHY[d.need] || '' : '', cart: !!(d.cart && d.cart.items && d.cart.items.length) };
+}
 const chatOut = (c, x) => Object.assign({ wa: c.wa, show: W.waShow(c.wa), name: c.cn || c.name || '', t: c.lt || 0, x: c.lx || '', d: c.ld || '', un: c.un || 0, open: W.inWindow(c.lastIn, Date.now()) }, x.mgr ? { vis: c.vis === 'hide' || c.vis === 'show' ? c.vis : '', staff: c.vis === 'show' || (c.vis !== 'hide' && x.cfg.waDef === 'show') } : {});
 const msgOut = (id, m) => { const o = { id, d: m.d, t: m.t, ty: m.ty, x: m.x || '' }; if (m.md) o.f = { fn: m.md.fn || '', mime: m.md.mime || '' }; for (const k of ['st', 'byN', 'loc', 'rx', 'del', 'ed', 'src', 'err']) if (m[k] !== undefined) o[k] = m[k]; if (m.q) o.q = W.msgId(m.q); return o; };
 async function chatOf(x, wa) {
@@ -377,7 +385,7 @@ async function mbxWa(request) {
     const L = s.docs.map((d) => msgOut(d.id, d.data())).sort((a, b) => a.t - b.t);
     if (!since && c && c.un && x.wa === 'w' && input.peek !== true) await readMark(x, n, cref, c);
     const tp = !c || !W.inWindow(c.lastIn, now) ? WAC().waCfgOf(await db.doc('sec_cfg/wa').get()).tpls.map((t) => ({ name: t.name, label: t.label || t.name })) : [];
-    return { ok: true, L, more: !since && s.size >= 60, u: s.docs.reduce((a, d) => Math.max(a, d.get('u') || 0), since || now - 5000), chat: c ? chatOut(c, x) : { wa: n, show: W.waShow(n), name: '', open: false, un: 0 }, tpls: tp, w: x.wa === 'w', mgr: x.mgr };
+    return { ok: true, L, more: !since && s.size >= 60, u: s.docs.reduce((a, d) => Math.max(a, d.get('u') || 0), since || now - 5000), chat: c ? chatOut(c, x) : { wa: n, show: W.waShow(n), name: '', open: false, un: 0 }, tpls: tp, bot: await botOut(db, x, n).catch(() => null), w: x.wa === 'w', mgr: x.mgr };
   }
   if (op === 'vis') {
     if (!x.mgr) throw deny('not-manager', 'רק מנהל העסק יכול לחסום או לפתוח שיחה');
@@ -433,8 +441,8 @@ async function mbxWa(request) {
     const t = Date.now(), m = { wa: n, wamid, d: 'o', t, src: 'app', st: 'sent', by: x.uid, byN: x.name, c: content };
     await S.putLive(db, m, t).catch(() => {});
     await log(db, x, 'mbxWSend', { tgt: n, note: content.ty });
-    await require('./secretary-wa-ord')._core.human(db, n, x.uid).catch(() => {}); if (content.ty === 'text' && op === 'send') await require('./secretary-wa-ord')._core.answered(db, n, content.x).catch(() => {}); // עובד ענה בעצמו – המזכירה עוצרת בשיחת ההזמנה הזו
-    return { ok: true, m: msgOut(id, S.docOf(m, t)) };
+    await require('./secretary-wa-ord')._core.human(db, n, x.uid, t).catch(() => {}); if (content.ty === 'text' && op === 'send') await require('./secretary-wa-ord')._core.answered(db, n, content.x).catch(() => {}); // עובד ענה בעצמו – המזכירה עוצרת בשיחת ההזמנה הזו
+    return { ok: true, m: msgOut(id, S.docOf(m, t)), bot: await botOut(db, x, n).catch(() => null) };
   });
 }
 async function readMark(x, n, cref, c) {
