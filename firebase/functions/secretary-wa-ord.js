@@ -1399,5 +1399,5 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-exports.secWaOrd = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY], timeoutSeconds: 120, memory: '512MiB' }, wrap('secWaOrd', (r) => secWaOrd(r)));
+exports.secWaOrd = onCall({ secrets: [AI.GEMINI_API_KEY, WA_ACCESS_TOKEN, WT.WA_TOK_KEY], timeoutSeconds: 120, memory: '512MiB' }, wrap('secWaOrd', (r) => secWaOrd(r)));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { maskIn, remTick, remind, gate, turn, human, answered, phoned, sentDraft, secWaOrd, sess, compute, calcOf } });
