@@ -22,11 +22,16 @@ jobs:
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
           BASE='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
           mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-220; }
-          W='resource.type="cloud_run_revision" AND timestamp>="2026-12-29T12:20:00Z" AND timestamp<="2026-12-29T13:12:00Z"'
-          F='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.n,jsonPayload.name,jsonPayload.code,jsonPayload.status,textPayload,httpRequest.status)'
-          echo "== secwawork / secremind / mbxwork, all app logs in the window =="
-          gcloud logging read "$W AND (resource.labels.service_name=\"secwawork\" OR resource.labels.service_name=\"mbxwork\") AND NOT log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 150 --order=asc --format="$F" | mask
-          echo "== warnings+errors, sec*/mbx*, same window =="
-          gcloud logging read "$W AND severity>=WARNING" --project "$PROJECT" --limit 150 --order=asc --format="$F" | mask
-          echo "== turn failed / work failed / ai, 72h, by hour and reason =="
-          gcloud logging read "resource.type=\"cloud_run_revision\" AND timestamp>=\"$(date -u -d '-72 hours' +%Y-%m-%dT%H:%M:%SZ)\" AND severity>=WARNING AND (resource.labels.service_name=\"secwawork\")" --project "$PROJECT" --limit 2000 --format='value(timestamp,jsonPayload.message,jsonPayload.reason)' | sed -E 's/^(.{13})[^\t]*/\1/' | sort | uniq -c | mask
+          A='resource.type="cloud_run_revision" AND timestamp>="'$(date -u -d '-96 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
+          now=$(date -u +%FT%TZ); echo "now $now"
+          (gcloud logging read "$A AND jsonPayload.status=402 OR ($A AND jsonPayload.code=402)" --project "$PROJECT" --limit 3000 --format='value(timestamp,resource.labels.service_name,jsonPayload.message)' > a.txt) &
+          (gcloud logging read "$A AND resource.labels.service_name=\"scandocument\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 3000 --format='value(timestamp,httpRequest.status)' > b.txt) &
+          (gcloud logging read "$A AND resource.labels.service_name=\"scandocument\" AND severity>=WARNING AND NOT log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 20 --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.status,jsonPayload.code,textPayload)' > c.txt) &
+          (gcloud logging read "$A AND severity>=WARNING AND (jsonPayload.message:\"provider error\" OR jsonPayload.reason=\"ai-error\")" --project "$PROJECT" --limit 1000 --format='value(timestamp,resource.labels.service_name,jsonPayload.message,jsonPayload.status,jsonPayload.reason)' > d.txt) &
+          wait
+          echo "== 402: first / last / by service"; sort a.txt | sed -n '1p;$p' | mask; cut -f2,3 a.txt | sort | uniq -c
+          echo "== 402 by hour"; cut -c1-13 a.txt | sort | uniq -c
+          echo "== scan by hour and status"; sed -E 's/^(.{13})[^\t]*/\1/' b.txt | sort | uniq -c | tail -40
+          echo "== scan: last ok / last requests"; grep -P '\t200' b.txt | sort | tail -1; sort b.txt | tail -5
+          echo "== scan app logs"; head -c 3000 c.txt | mask
+          echo "== provider errors by hour"; sed -E 's/^(.{13})[^\t]*/\1/' d.txt | sort | uniq -c | tail -40 | mask
