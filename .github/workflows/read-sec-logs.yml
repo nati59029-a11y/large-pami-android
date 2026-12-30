@@ -3,7 +3,7 @@ name: Read secretary function logs (read-only)
 # Prints time, function, severity and a short masked message (emails/numbers hidden). Changes nothing.
 on:
   push:
-    branches: ["claude/secretary-email-server-check-sr908b"]
+    branches: ["claude/nice-maxwell-ppfb9r"]
     paths: [".github/workflows/read-sec-logs.yml"]
 permissions:
   contents: read
@@ -20,32 +20,17 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
-          BASE='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
-          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-220; }
-          echo "== Requests per function (24h) =="
-          gcloud logging read "$BASE AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 2000 \
-            --format='value(resource.labels.service_name,httpRequest.status)' | sort | uniq -c | sort -rn
-          echo "== Errors/warnings (24h, newest first, max 60) =="
-          gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 60 \
-            --format='value(timestamp,resource.labels.service_name,severity,textPayload,jsonPayload.message,httpRequest.status)' | mask
-          echo "== Invoice / attachment failures with reason (24h, max 200) =="
-          gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"invoice\" OR jsonPayload.message:\"attachment\" OR jsonPayload.message:\"hist inv\")" --project "$PROJECT" --limit 200 \
-            --format='value(timestamp,resource.labels.service_name,jsonPayload.message,jsonPayload.reason)' | mask
-          echo "== Same, grouped by message and reason =="
-          gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"invoice\" OR jsonPayload.message:\"attachment\" OR jsonPayload.message:\"hist inv\")" --project "$PROJECT" --limit 2000 \
-            --format='value(jsonPayload.message,jsonPayload.reason)' | sort | uniq -c | sort -rn
-          echo "== OAuth callback / connect warnings+errors (72h) =="
-          B72='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-72 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
-          gcloud logging read "$B72 AND severity>=WARNING AND (resource.labels.service_name:\"oauth\" OR resource.labels.service_name:\"secgoogle\")" --project "$PROJECT" --limit 40 \
-            --format='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.why,textPayload,httpRequest.status)' | mask
-          echo "== google-scope by hour (72h) =="
-          gcloud logging read "$B72 AND jsonPayload.reason=\"google-scope\"" --project "$PROJECT" --limit 3000 \
-            --format='value(timestamp,jsonPayload.message)' | cut -c1-13,28- | sort | uniq -c
-          echo "== Gmail / Calendar API enabled? (read-only) =="
-          gcloud services list --enabled --project "$PROJECT" --format='value(config.name)' 2>&1 | grep -Ei 'gmail|calendar|denied|error' || echo "(gmail/calendar not in enabled list)"
-          echo "== Recent changes to services (audit, 72h) =="
-          gcloud logging read "protoPayload.serviceName=\"serviceusage.googleapis.com\" AND timestamp>=\"$(date -u -d '-72 hours' +%Y-%m-%dT%H:%M:%SZ)\"" --project "$PROJECT" --limit 20 \
-            --format='value(timestamp,protoPayload.methodName,protoPayload.resourceName)' 2>&1 | mask
-          echo "== Count by function and severity =="
-          gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 1000 \
-            --format='value(resource.labels.service_name,severity)' | sort | uniq -c | sort -rn
+          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{7,}/<num>/g' | cut -c1-260; }
+          A='resource.type="cloud_run_revision" AND timestamp>="2026-12-29T22:40:00Z"'
+          date -u +"now %FT%TZ"
+          (gcloud logging read "$A AND resource.labels.service_name=\"getlineboard\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 60 --format='value(timestamp,resource.labels.location,httpRequest.requestMethod,httpRequest.status,httpRequest.latency)' > a.txt) &
+          (gcloud logging read "$A AND resource.labels.service_name=\"getlineboard\" AND severity>=INFO AND NOT log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 40 --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.code,textPayload)' > b.txt) &
+          (gcloud logging read "$A AND severity>=WARNING AND jsonPayload.message:\"provider error\"" --project "$PROJECT" --limit 100 --format='value(timestamp,resource.labels.service_name,jsonPayload.status)' > c.txt) &
+          (gcloud logging read "$A AND resource.labels.service_name=\"scandocument\" AND httpRequest.requestMethod=\"POST\"" --project "$PROJECT" --limit 1000 --format='value(timestamp,httpRequest.status)' > d.txt) &
+          (gcloud logging read "$A AND timestamp>=\"2026-12-30T11:40:00Z\" AND log_id(\"run.googleapis.com/requests\") AND (httpRequest.status>=500 OR httpRequest.status=429)" --project "$PROJECT" --limit 500 --format='value(resource.labels.service_name,httpRequest.status)' > e.txt) &
+          wait
+          echo "== board requests"; mask < a.txt
+          echo "== board logs"; mask < b.txt
+          echo "== ai provider errors"; mask < c.txt | head -20
+          echo "== scans by hour"; sed -E 's/^(.{13})[^\t]*/\1/' d.txt | sort | uniq -c
+          echo "== 5xx/429 all services since 11:40Z"; sort e.txt | uniq -c
