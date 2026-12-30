@@ -3,7 +3,7 @@ name: Read secretary function logs (read-only)
 # Prints time, function, severity and a short masked message (emails/numbers hidden). Changes nothing.
 on:
   push:
-    branches: ["claude/secretary-email-server-check-sr908b"]
+    branches: ["claude/nice-maxwell-ppfb9r"]
     paths: [".github/workflows/read-sec-logs.yml"]
 permissions:
   contents: read
@@ -20,32 +20,22 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
-          BASE='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
-          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-220; }
-          echo "== Requests per function (24h) =="
-          gcloud logging read "$BASE AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 2000 \
-            --format='value(resource.labels.service_name,httpRequest.status)' | sort | uniq -c | sort -rn
-          echo "== Errors/warnings (24h, newest first, max 60) =="
-          gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 60 \
-            --format='value(timestamp,resource.labels.service_name,severity,textPayload,jsonPayload.message,httpRequest.status)' | mask
-          echo "== Invoice / attachment failures with reason (24h, max 200) =="
-          gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"invoice\" OR jsonPayload.message:\"attachment\" OR jsonPayload.message:\"hist inv\")" --project "$PROJECT" --limit 200 \
-            --format='value(timestamp,resource.labels.service_name,jsonPayload.message,jsonPayload.reason)' | mask
-          echo "== Same, grouped by message and reason =="
-          gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"invoice\" OR jsonPayload.message:\"attachment\" OR jsonPayload.message:\"hist inv\")" --project "$PROJECT" --limit 2000 \
-            --format='value(jsonPayload.message,jsonPayload.reason)' | sort | uniq -c | sort -rn
-          echo "== OAuth callback / connect warnings+errors (72h) =="
-          B72='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-72 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
-          gcloud logging read "$B72 AND severity>=WARNING AND (resource.labels.service_name:\"oauth\" OR resource.labels.service_name:\"secgoogle\")" --project "$PROJECT" --limit 40 \
-            --format='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.why,textPayload,httpRequest.status)' | mask
-          echo "== google-scope by hour (72h) =="
-          gcloud logging read "$B72 AND jsonPayload.reason=\"google-scope\"" --project "$PROJECT" --limit 3000 \
-            --format='value(timestamp,jsonPayload.message)' | cut -c1-13,28- | sort | uniq -c
-          echo "== Gmail / Calendar API enabled? (read-only) =="
-          gcloud services list --enabled --project "$PROJECT" --format='value(config.name)' 2>&1 | grep -Ei 'gmail|calendar|denied|error' || echo "(gmail/calendar not in enabled list)"
-          echo "== Recent changes to services (audit, 72h) =="
-          gcloud logging read "protoPayload.serviceName=\"serviceusage.googleapis.com\" AND timestamp>=\"$(date -u -d '-72 hours' +%Y-%m-%dT%H:%M:%SZ)\"" --project "$PROJECT" --limit 20 \
-            --format='value(timestamp,protoPayload.methodName,protoPayload.resourceName)' 2>&1 | mask
-          echo "== Count by function and severity =="
-          gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 1000 \
-            --format='value(resource.labels.service_name,severity)' | sort | uniq -c | sort -rn
+          date -u +"now %FT%TZ"
+          echo "== billing account linked to the project"
+          gcloud billing projects describe "$PROJECT" --format='value(billingAccountName,billingEnabled)' 2>&1 | cut -c1-300 || true
+          echo "== API keys in the project (names only)"
+          gcloud services api-keys list --project "$PROJECT" --format='value(uid,displayName,createTime)' 2>&1 | cut -c1-200 || true
+          echo "== Gemini API requests counted in this project, by key id / code / hour (UTC)"
+          T=$(gcloud auth print-access-token)
+          curl -sS -G "https://monitoring.googleapis.com/v3/projects/$PROJECT/timeSeries" -H "Authorization: Bearer $T" \
+            --data-urlencode 'filter=metric.type="serviceruntime.googleapis.com/api/request_count" AND resource.type="consumed_api" AND resource.labels.service="generativelanguage.googleapis.com"' \
+            --data-urlencode "interval.startTime=$(date -u -d '-72 hours' +%FT%TZ)" --data-urlencode "interval.endTime=$(date -u +%FT%TZ)" \
+            --data-urlencode 'aggregation.alignmentPeriod=21600s' --data-urlencode 'aggregation.perSeriesAligner=ALIGN_SUM' > m.json
+          python3 - <<'P'
+          import json
+          j=json.load(open('m.json'))
+          if 'error' in j: print('error',j['error'].get('status'),j['error'].get('message','')[:200])
+          for t in j.get('timeSeries',[]):
+              r=t['resource']['labels'];m=t['metric']['labels']
+              print(r.get('credential_id'),m.get('response_code'),r.get('method','').split('.')[-1],[(p['interval']['endTime'][5:13],p['value'].get('int64Value')) for p in t['points'] if p['value'].get('int64Value') not in (None,'0')])
+          P
