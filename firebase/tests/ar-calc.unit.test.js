@@ -69,6 +69,16 @@ describe('לקוח עסקי – חישובים טהורים (ar-calc)', () => {
     // מחיר ברירת מחדל שנמוך מהעלות – לא חוסם (לא העובד הוריד)
     assert.equal(AC.priceOk({ price: 5, def: 5, cost: 10, vm: 'inc', vat: 18, pct: 15 }).ok, true);
   });
+  it('nco (31.12.2026): מוצר בלי עלות – העובד קובע מחיר רק כשהמתג פעיל; 0 חסום; מוצר עם עלות – בלי שינוי', () => {
+    const b = { price: 13.9, base: 14.5, cost: null, vm: 'inc', vat: 18, pct: 15, on: true, biz: false };
+    assert.equal(AC.staffOk(b).why, 'no-cost');
+    assert.equal(AC.staffOk(Object.assign({}, b, { nco: false })).why, 'no-cost');
+    for (const vm of ['inc', 'ex']) assert.deepEqual(AC.staffOk(Object.assign({}, b, { nco: true, vm, biz: vm === 'ex' })), { ok: true, nco: true });
+    assert.equal(AC.staffOk(Object.assign({}, b, { nco: true, price: 0 })).why, 'zero');
+    assert.deepEqual(AC.staffOk(Object.assign({}, b, { nco: true, price: 15 })), { ok: true });
+    assert.equal(AC.staffOk(Object.assign({}, b, { nco: true, cost: 13 })).why, 'floor');
+    assert.equal(AC.staffOk(Object.assign({}, b, { nco: true, cost: 14 })).why, 'below-cost');
+  });
   it('סכומי הזמנה: ex / inc / הנחה, באגורות', () => {
     assert.deepEqual(AC.totals(100, 'ex', 18), { net: 100, vat: 18, gross: 118 });
     assert.deepEqual(AC.totals(118, 'inc', 18), { net: 100, vat: 18, gross: 118 });

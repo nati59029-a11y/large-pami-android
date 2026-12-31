@@ -879,6 +879,16 @@ describe('לקוח עסקי ומחירים – שלב 1 (14.11.2026)', () => {
     // pB בלי עלות: עובד לא מוריד מתחת למחיר הרגיל (הנחה)
     assert.equal((await mk(E1, PR, [{ pid: 'pB', qty: 1, price: 7 }])).reason, 'price-floor');
     assert.equal((await mk(E1, PR, [{ pid: 'pB', qty: 1, price: 7.5 }])).status, 'OK');
+    // 31.12.2026: מתג nco – מוצר בלי עלות בכל מחיר (לא 0); מוצר עם עלות – כרגיל; כיבוי מחזיר את החסימה
+    assert.equal((await call('setPriceCfg', E1, { nco: true })).reason, 'manager-only');
+    assert.equal((await call('setPriceCfg', MGR, { nco: 1 })).reason, 'bad-field');
+    r = await call('setPriceCfg', MGR, { nco: true }); assert.equal(r.status, 'OK', r.text); assert.equal(r.result.cfg.pct, 15); assert.equal(r.result.cfg.nco, true);
+    r = await mk(E1, PR, [{ pid: 'pB', qty: 1, price: 7 }]); assert.equal(r.status, 'OK', r.text);
+    assert.equal((await mk(E1, PR, [{ pid: 'pB', qty: 1, price: 0 }])).reason, 'price-floor');
+    assert.equal((await mk(E1, PR, [{ pid: 'pA', qty: 1, price: 4.59 }])).reason, 'price-floor');
+    r = await call('setPriceCfg', MGR, { pct: 15 }); assert.equal(r.result.cfg.nco, true); // שמירה בלי השדה – המתג נשאר
+    r = await call('setPriceCfg', MGR, { nco: false }); assert.equal(r.result.cfg.nco, undefined);
+    assert.equal((await mk(E1, PR, [{ pid: 'pB', qty: 1, price: 7 }])).reason, 'price-floor');
     // לקוח עסקי: היחידה לפני מע"מ – 4 ÷ 1.18 × 1.15 = 3.90
     assert.equal((await mk(E1, WS, [{ pid: 'pA', qty: 1, price: 3.89 }])).reason, 'price-floor');
     assert.equal((await mk(E1, WS, [{ pid: 'pA', qty: 1, price: 3.9 }])).status, 'OK');
