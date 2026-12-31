@@ -1011,12 +1011,13 @@ async function delCustPrice(request) {
 }
 // setPriceCfg({ pct?, pp?, cat?, disc? }) – מנהל. pct = X% לעסק (מינימום = עלות × (1+X%)), cat = X לקטגוריה/תת־קטגוריה, pp = מגבלה נפרדת ללקוח פרטי,
 // disc = הנחה כללית מקסימלית על הזמנה (%). null = הסרה. המסמך נשמר במלואו (מה שלא נשלח – נשאר). קיום המסמך = המגבלה פעילה.
+// nco:true – מוצר בלי עלות: העובד קובע מחיר בהזמנה בלי מינימום (31.12.2026; ברירת מחדל כבוי). מחיר קבוע ללקוח – לא מושפע, נבדק כרגיל.
 // off:true – מכבה את המגבלה (המסמך עובר ל-ordcfg/price_off, לשחזור; בלי מחיקה).
 const pctIn = (v, label) => { if (v === null) return null; if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1000 || Math.abs(Math.round(v * 100) - v * 100) > 1e-6) throw bad('bad-pct', label + ': אחוז בין 0 ל-1000'); return v; };
 async function setPriceCfg(request) {
   const w = await who(request); mgrOnly(w);
   const input = inputObject(request);
-  onlyKeys(input, ['pct', 'pp', 'cat', 'disc', 'off']);
+  onlyKeys(input, ['pct', 'pp', 'cat', 'disc', 'nco', 'off']);
   const db = T.tdb();
   const ref = db.doc('ordcfg/price'), offRef = db.doc('ordcfg/price_off');
   if (input.off !== undefined) {
@@ -1027,6 +1028,7 @@ async function setPriceCfg(request) {
   const up = {};
   for (const [k, l] of [['pct', 'אחוז מעל העלות'], ['pp', 'אחוז ללקוח פרטי'], ['disc', 'הנחה כללית']]) if (input[k] !== undefined) up[k] = pctIn(input[k], l);
   if (up.disc != null && up.disc > 100) throw bad('bad-pct', 'הנחה כללית: עד 100%');
+  if (input.nco !== undefined) { if (typeof input.nco !== 'boolean') throw bad('bad-field', 'nco: true / false בלבד'); up.nco = input.nco; }
   if (input.cat !== undefined) {
     if (input.cat !== null && (typeof input.cat !== 'object' || Array.isArray(input.cat))) throw bad('bad-cat', 'אחוז לקטגוריה לא תקין');
     const m = {};
@@ -1041,13 +1043,14 @@ async function setPriceCfg(request) {
     const base = s.exists ? s.data() : (o.exists ? o.data() : {});
     const d = {};
     for (const k of ['pct', 'pp', 'disc', 'cat']) { const v = up[k] !== undefined ? up[k] : base[k]; if (v !== null && v !== undefined) d[k] = v; }
+    if ((up.nco !== undefined ? up.nco : base.nco) === true) d.nco = true;
     d.upd = Date.now(); d.by = w.uid;
     tx.set(ref, d);
     res = d;
   });
   if (w.biz && w.biz.exists) await getFirestore().collection(`b/${w.bizId}/audit`).add({ by: w.uid, t: Date.now(), act: 'setPriceCfg', note: JSON.stringify(Object.assign({}, res, { upd: undefined, by: undefined })).slice(0, 500) });
   const cfg = { cat: res.cat || {} };
-  for (const k of ['pct', 'pp', 'disc']) if (res[k] != null) cfg[k] = res[k];
+  for (const k of ['pct', 'pp', 'disc', 'nco']) if (res[k] != null) cfg[k] = res[k];
   return { ok: true, cfg };
 }
 // ackPriceAlert({ id }) – מנהל מסמן שטיפל בהתראה (המסמך נשאר, st:'done')

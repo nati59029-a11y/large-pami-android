@@ -1182,7 +1182,7 @@ function siteLines(raw, old) {
 
 // =====================================================================================
 // 14.11.2026 (משימה 2026-11-14_הזמנות-לקוח-עסקי-וחשבוניות, שלב 1): מחיר ברירת מחדל ללקוח ומינימום מחיר – נאכף כאן, בשרת.
-//   ordcfg/price  { pct?, pp?, cat?:{<catId>:X}, disc?, upd }  – מגבלות המחיר (מנהל, setPriceCfg). המסמך קיים = המגבלה פעילה; חסר = בלי מינימום (כמו קודם).
+//   ordcfg/price  { pct?, pp?, cat?:{<catId>:X}, disc?, nco?, upd }  – מגבלות המחיר (מנהל, setPriceCfg). המסמך קיים = המגבלה פעילה; חסר = בלי מינימום (כמו קודם).
 //   cprice/{custId}_{pid}  { cust, pid, p?, n, vm, mg?, h:[{f,t,by,at}], by, at, del? } – מחיר קבוע ללקוח (customers.js). p חסר = נמחק (ההיסטוריה נשמרת).
 //     mg (סבב 3, החלטה 8) = true כשמנהל שמר – מאושר לעובד גם מתחת למינימום. חסר (רשומה ישנה) / false = עובד שמר – נבדק כרגיל.
 //   aralert/p_{pid}  { t:'cp', pid, n, from, to, cnt, custs, st:'new'|'done', at, by } – המחירון השתנה ויש ללקוחות מחיר קבוע (מנהל).
@@ -1280,7 +1280,7 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk, old) {
     if (f === 'nc' && kept.has(it)) return;
     const was = f === 'nc' ? take(it, same(it)) : null;
     const f1 = was ? 'ct' : f, base1 = was ? AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat }) : base;
-    const r = AC.staffOk({ price: it.price, base: base1, mcp: mcpOf(pc, it.pid, f1, p), cost: costs.get(it.pid), vm: pc.vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, pc.vm === 'ex', p.cat, p.sub), on: !!pc.cfg, biz: pc.vm === 'ex' });
+    const r = AC.staffOk({ price: it.price, base: base1, mcp: mcpOf(pc, it.pid, f1, p), cost: costs.get(it.pid), vm: pc.vm, vat: pc.vat, pct: AC.pctFor(pc.cfg, pc.vm === 'ex', p.cat, p.sub), on: !!pc.cfg, biz: pc.vm === 'ex', nco: !!pc.cfg && pc.cfg.nco === true });
     if (r.ok) return;
     const why = r.why === 'zero' ? ' – אי אפשר לתת במחיר 0' : r.why === 'below-cost' ? ' – מתחת לעלות' : r.why === 'no-cost' ? ` – למוצר אין עלות, אפשר רק ₪${r.min} ומעלה` : ` – המינימום ₪${r.min}`;
     throw new HttpsError('invalid-argument', `"${it.n}": אין אפשרות לתת במחיר הזה${why}`, { reason: 'price-floor', why: r.why, pid: it.pid, min: r.min });
